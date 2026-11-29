@@ -129,9 +129,9 @@ export function nexusClient(cfg, fetchImpl, { timeoutMs = 8000, now = Date.now, 
       const r = await fetchImpl(cfg.base + path, { method, signal: ctl.signal, body: body ? JSON.stringify(body) : undefined,
         headers: { authorization: `Bearer ${method !== 'GET' && path.startsWith('/v1/pallets') ? cfg.moveKey : cfg.key}`, ...(body ? { 'content-type': 'application/json' } : {}), ...(idem ? { 'idempotency-key': idem } : {}) } });
       let j = null; try { j = await r.json(); } catch { /* not JSON */ }
-      if (lose) return { status: 0, body: { ok: false, error: 'no_answer' }, lost: true };
+      if (lose) return { status: 0, body: { ok: false, error: 'no_answer' }, lost: true };   // test fault: Nexus answered (and applied it); the answer is dropped here
       // staging reads must come from the Nexus test environment itself; an answer without its marker is not used
-      if (cfg.mode === 'staging' && method === 'GET' && r.headers?.get?.('x-nexus-environment') !== 'test') return { status: 502, body: { ok: false, error: 'not_test_environment' } };   // test fault: Nexus answered (and applied it); the answer is dropped here
+      if (cfg.mode === 'staging' && method === 'GET' && r.headers?.get?.('x-nexus-environment') !== 'test') return { status: 502, body: { ok: false, error: 'not_test_environment' } };
       return { status: r.status, body: j && typeof j === 'object' ? j : { ok: false, error: 'bad_answer' } };
     } catch { return { status: 0, body: { ok: false, error: 'no_answer' } }; } finally { clearTimeout(timer); }
   }
