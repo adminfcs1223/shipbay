@@ -19,3 +19,11 @@ B10 repeat = duplicate, stock unchanged · B11 next pallet before labelling refu
 or photo refused · B13 1×100 with 20 held → 80 good, 20 deliberate extra + 3 wrong product quarantined, stock 80 · B14 empty pallet
 refused · B15 saved pallet photos kept, no attach after save, attach needs the uploaded file · B16 only the service login may call
 the trusted booking; RCV-OUT is not pickable.
+
+# Slice 3 — signature and finalize (dev, 2026-11-29): all as expected, rolled back
+S1 sign before every pallet is counted and labelled refused · S2 pallet still in RCV-OUT refused ("placed" = P-01..P-66 / STG-01/02)
+· PLACE RCV-OUT → P-07 through the existing move path: the 1,490 booked units moved with the pallet (ledger transfer, no new stock)
+· S3 stale location read (>30 s), a signature that is not a drawn path, and an empty assisted name refused · S4 signed; same key =
+duplicate; signature keeps the verified position · S5 second signature refused · S6 signature row cannot be changed ·
+F1 floor login cannot finalize · F2 note required · F3 admin finalizes: 10 units short on line 1 → booking "discrepancy", shortages
+kept on the booking, booking leaves the open list, session shows the final declaration and the signature · L session list.
