@@ -57,7 +57,7 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: any, init: any = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url);
   if (url.hostname === '127.0.0.1') return realFetch(input, init);
-  if (url.hostname !== 'ankoqruedjujyefhrmtw.supabase.co' || !url.pathname.startsWith('/functions/v1/nexus/')) throw new Error(`UNEXPECTED OUTBOUND CALL to ${url.hostname}`);
+  if (url.hostname !== 'avpoccnvjcavdzrebtpe.supabase.co' || !url.pathname.startsWith('/functions/v1/nexus/')) throw new Error(`UNEXPECTED OUTBOUND CALL to ${url.hostname}`);
   const path = url.pathname.replace('/functions/v1/nexus', ''); nexus.calls.push(`${init.method || 'GET'} ${path}`);
   if (nexus.mode === 'down') throw new TypeError('network down');
   const h = new Headers(init.headers); const r = nexusAnswer(init.method || 'GET', path, init.body ? JSON.parse(init.body) : null, h.get('idempotency-key'), h.get('authorization'));

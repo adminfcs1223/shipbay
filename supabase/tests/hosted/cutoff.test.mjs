@@ -48,7 +48,7 @@ async function run(role, uid, fn, args) {
   } catch (e) { await c.query('rollback'); throw e; } finally { c.release(); }
 }
 const port = { user: (token) => ({ rpc: (fn, args) => run('authenticated', U[token], fn, args) }), service: { rpc: (fn, args) => run('service_role', null, fn, args) } };
-const BASE = { NEXUS_BRIDGE_MODE: 'staging', NEXUS_STAGING_API_KEY: NEXUS_KEY, NEXUS_PALLET_MOVES: 'on', SUPABASE_URL: 'https://gdoaonsasbsperqjuurm.supabase.co' };
+const BASE = { NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: 'https://gdoaonsasbsperqjuurm.supabase.co', NEXUS_STAGING_URL: 'https://avpoccnvjcavdzrebtpe.supabase.co/functions/v1/nexus', NEXUS_STAGING_API_KEY: NEXUS_KEY, NEXUS_PALLET_MOVES: 'on', SUPABASE_URL: 'https://gdoaonsasbsperqjuurm.supabase.co' };
 /** one bridge instance = one running function with these settings (a new instance = a restart) */
 const bridgeWith = (env, opts = {}) => { const handle = makeBridge({ env, fetchImpl: nexusFetch, db: port, routes: palletRoutes, now, ...opts });
   return async (who, method, p, body, extra = {}) => { const r = await handle(new Request(`https://x.test/functions/v1/nexus-bridge${p}`, { method, headers: { ...(who ? { authorization: `Bearer ${who}`, 'content-type': 'application/json' } : {}), ...extra }, body: body ? JSON.stringify(body) : undefined })); return { ...(await r.json()), status: r.status }; }; };

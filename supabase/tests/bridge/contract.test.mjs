@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { makeBridge } from '../../functions/nexus-bridge/core.js';
 import { palletRoutes } from '../../functions/nexus-bridge/pallets.js';
 
-const ENV = { NEXUS_BRIDGE_MODE: 'staging', NEXUS_PALLET_MOVES: 'on', NEXUS_MOVES_UNTIL: new Date(Date.now() + 50 * 60000).toISOString(), NEXUS_MOVES_POSITIONS: Array.from({ length: 66 }, (_, i) => 'P-' + String(i + 1).padStart(2, '0')).concat(['STG-01', 'STG-02']).join(), NEXUS_STAGING_API_KEY: 'test-key', SUPABASE_URL: 'https://gdoaonsasbsperqjuurm.supabase.co' };
+const ENV = { NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: 'https://gdoaonsasbsperqjuurm.supabase.co', NEXUS_STAGING_URL: 'https://avpoccnvjcavdzrebtpe.supabase.co/functions/v1/nexus', NEXUS_PALLET_MOVES: 'on', NEXUS_MOVES_UNTIL: new Date(Date.now() + 50 * 60000).toISOString(), NEXUS_MOVES_POSITIONS: Array.from({ length: 66 }, (_, i) => 'P-' + String(i + 1).padStart(2, '0')).concat(['STG-01', 'STG-02']).join(), NEXUS_STAGING_API_KEY: 'test-key', SUPABASE_URL: 'https://gdoaonsasbsperqjuurm.supabase.co' };
 const OPS = {
   wms_putaway_begin: { op: 'op-a', kind: 'assign', pallet: 'PSKU-000777', to: 'P-50', from: null, key: 'SB-ASSIGN-1' },
   wms_move_begin: { op: 'op-m', kind: 'move', pallet: 'PSKU-000777', to: 'P-51', from: 'P-50', key: 'SB-MOVE-1' },
@@ -19,11 +19,11 @@ function rig(answer, { commitFails = false, pending = [] } = {}) {
   const sent = [], service = [];
   const fetchImpl = async (url, init) => {
     const path = url.replace(/^.*\/functions\/v1\/nexus/, '');
-    if (init.method === 'GET' && path === '/v1/map') return new Response(JSON.stringify({ ok: true, warehouse: 'HILLSBOROUGH-TEST' }), { status: 200 });
+    if (init.method === 'GET' && path === '/v1/map') return new Response(JSON.stringify({ ok: true, warehouse: 'HILLSBOROUGH-TEST' }), { status: 200, headers: { 'x-nexus-environment': 'test' } });
     sent.push({ path, method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : null });
     const a = typeof answer === 'function' ? answer(sent.length) : answer;
     if (a === 'timeout') throw new Error('aborted');
-    return new Response(JSON.stringify(a.body), { status: a.status });
+    return new Response(JSON.stringify(a.body), { status: a.status, headers: { 'x-nexus-environment': 'test' } });
   };
   const db = {
     user: () => ({ rpc: async (fn) => (fn === 'is_wms_staff' ? true : OPS[fn]) }),

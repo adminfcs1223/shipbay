@@ -12,12 +12,12 @@ test('database port: the user\'s own token for user calls, the service key only 
 });
 test('settings: off unless set to staging; the Nexus address is fixed and cannot be set from outside; both write switches default to off', () => {
   assert.equal(readConfig({}).error, 'bridge_off'); assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'production', NEXUS_STAGING_API_KEY: 'k' }).error, 'not_production_database'); assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'live', NEXUS_STAGING_API_KEY: 'k' }).error, 'mode_not_available');
-  const c = readConfig({ NEXUS_BRIDGE_MODE: 'staging', NEXUS_STAGING_API_KEY: 'k', NEXUS_BASE: 'https://evil.example', NEXUS_HOST: 'evil.example' });
+  const c = readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: 'https://gdoaonsasbsperqjuurm.supabase.co', NEXUS_STAGING_URL: 'https://avpoccnvjcavdzrebtpe.supabase.co/functions/v1/nexus', NEXUS_STAGING_API_KEY: 'k', NEXUS_BASE: 'https://evil.example', NEXUS_HOST: 'evil.example' });
   assert.equal(c.base, `https://${STAGING_HOST}/functions/v1/nexus`); assert.deepEqual([c.palletMoves, c.calendarWrites, c.floor], [false, false, 'HILLSBOROUGH-TEST']);
 });
 test('browser access: only listed origins get an answer they can read; an unknown path is 404 after sign-in', async () => {
   const db = { user: () => ({ rpc: async () => true }), service: { rpc: async () => null } };
-  const h = makeBridge({ env: { NEXUS_BRIDGE_MODE: 'staging', NEXUS_STAGING_API_KEY: 'k', BRIDGE_ALLOWED_ORIGINS: 'https://wms-dev.example.test' }, fetchImpl: async () => { throw new Error('no network in this test'); }, db, routes: [] });
+  const h = makeBridge({ env: { NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: 'https://gdoaonsasbsperqjuurm.supabase.co', NEXUS_STAGING_URL: 'https://avpoccnvjcavdzrebtpe.supabase.co/functions/v1/nexus', NEXUS_STAGING_API_KEY: 'k', BRIDGE_ALLOWED_ORIGINS: 'https://wms-dev.example.test' }, fetchImpl: async () => { throw new Error('no network in this test'); }, db, routes: [] });
   const pre = (o) => h(new Request('https://x.test/functions/v1/nexus-bridge/putaway', { method: 'OPTIONS', headers: { origin: o } }));
   assert.equal((await pre('https://wms-dev.example.test')).headers.get('access-control-allow-origin'), 'https://wms-dev.example.test'); assert.equal((await pre('https://elsewhere.example')).headers.get('access-control-allow-origin'), null);
   const r = await h(new Request('https://x.test/functions/v1/nexus-bridge/anything', { headers: { authorization: 'Bearer t' } })); assert.equal(r.status, 404);

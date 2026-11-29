@@ -12,9 +12,17 @@ test('production mode refuses: another database, missing production key, the sta
   assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'production', SUPABASE_URL: PROD }).error, 'not_configured');
   assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'production', SUPABASE_URL: PROD, NEXUS_STAGING_API_KEY: 's' }).error, 'not_configured');
 });
-test('staging mode unchanged: test floor, never on the production database, never the production key', () => {
-  const c = readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: DEV, NEXUS_STAGING_API_KEY: 's', NEXUS_PRODUCTION_API_KEY: 'p' });
-  assert.equal(c.floor, TEST_FLOOR); assert.equal(c.key, 's');
+test('staging mode: the Nexus test environment only, from the dev database only, refused while a production key is present', () => {
+  const TURL = 'https://avpoccnvjcavdzrebtpe.supabase.co/functions/v1/nexus';
+  const c = readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: DEV, NEXUS_STAGING_URL: TURL, NEXUS_STAGING_API_KEY: 's' });
+  assert.equal(c.floor, TEST_FLOOR); assert.equal(c.key, 's'); assert.equal(c.base, TURL);
+  assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: DEV, NEXUS_STAGING_URL: TURL, NEXUS_STAGING_API_KEY: 's', NEXUS_PRODUCTION_API_KEY: 'p' }).error, 'production_key_present');
+  assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: DEV, NEXUS_STAGING_URL: TURL, NEXUS_STAGING_API_KEY: 's', NEXUS_PRODUCTION_READ_KEY: 'r' }).error, 'production_key_present');
+  assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: DEV, NEXUS_STAGING_API_KEY: 's' }).error, 'not_configured', 'no staging address: refused');
+  assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: DEV, NEXUS_STAGING_URL: 'https://ankoqruedjujyefhrmtw.supabase.co/functions/v1/nexus', NEXUS_STAGING_API_KEY: 's' }).error, 'not_configured', 'the live address: refused');
+  assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: DEV, NEXUS_STAGING_URL: TURL }).error, 'not_configured', 'no key: refused');
+  assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: 'https://other.supabase.co', NEXUS_STAGING_URL: TURL, NEXUS_STAGING_API_KEY: 's' }).error, 'wrong_database');
+  assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'production', SUPABASE_URL: PROD, NEXUS_PRODUCTION_API_KEY: 'p' }).base, 'https://ankoqruedjujyefhrmtw.supabase.co/functions/v1/nexus', 'production unchanged');
   assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'staging', SUPABASE_URL: PROD, NEXUS_STAGING_API_KEY: 's' }).error, 'wrong_database');
   assert.equal(readConfig({ NEXUS_BRIDGE_MODE: 'live', SUPABASE_URL: PROD }).error, 'mode_not_available');
   assert.equal(readConfig({}).error, 'bridge_off');

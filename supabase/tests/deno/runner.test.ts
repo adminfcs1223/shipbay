@@ -81,7 +81,7 @@ globalThis.fetch = (async (input: any, init: any = {}) => {
   if (url.hostname === '127.0.0.1') return realFetch(input, init);
   // the dev project's address is answered locally: its bridge function by the real index.ts, everything else by the stand-in
   if (url.hostname === 'gdoaonsasbsperqjuurm.supabase.co') return realFetch(`http://127.0.0.1:${url.pathname.startsWith('/functions/v1/nexus-bridge') ? bridgePort : 54391}${url.pathname}${url.search}`, init);
-  if (url.hostname !== 'ankoqruedjujyefhrmtw.supabase.co' || !url.pathname.startsWith('/functions/v1/nexus/')) throw new Error(`UNEXPECTED OUTBOUND CALL to ${url.hostname}`);
+  if (url.hostname !== 'avpoccnvjcavdzrebtpe.supabase.co' || !url.pathname.startsWith('/functions/v1/nexus/')) throw new Error(`UNEXPECTED OUTBOUND CALL to ${url.hostname}`);
   const path = url.pathname.replace('/functions/v1/nexus', ''); if (init.method === 'POST') out.posts.push(`${path} ${init.body}`);
   return nexus(new Request(`http://nexus.local${path}${url.search}`, { method: init.method, headers: init.headers, body: init.body }));
 }) as typeof fetch;
@@ -134,7 +134,7 @@ Deno.test('who did what: floor rules as the signed-in login, recording as the br
   assert.ok(seen.asUser.includes('test-floor:wms_move_begin') && seen.asUser.includes('test-floor:wms_release_begin') && seen.asUser.includes('test-admin:wms_nexus_resolve_record') && seen.asUser.includes('test-admin:wms_nexus_fix_begin'));
   const service = [...new Set(seen.asService)].sort(); assert.deepEqual(service, ['dev_fault_hold', 'dev_movement_snapshot', 'dev_runner_begin', 'dev_runner_finish', 'dev_runner_read', 'wms_nexus_op_commit', 'wms_nexus_op_note', 'wms_nexus_ops_pending'], 'the service login ran only the bridge\'s own three steps and the dev helpers');
   assert.ok(seen.asUser.every((x) => !x.startsWith('test-client:') || /is_wms_staff|wms_wave_start/.test(x)), 'the client login got no further than the staff check');
-  const src = await Deno.readTextFile(new URL('../../dev/runner/runner.js', import.meta.url)); assert.ok(!/NEXUS_STAGING_API_KEY|makeBridge|ankoqruedjujyefhrmtw/.test(src), 'the runner holds no bridge code, no Nexus address and never reads the Nexus key');
+  const src = await Deno.readTextFile(new URL('../../dev/runner/runner.js', import.meta.url)); assert.ok(!/NEXUS_STAGING_API_KEY|makeBridge|ankoqruedjujyefhrmtw|avpoccnvjcavdzrebtpe/.test(src), 'the runner holds no bridge code, no Nexus address and never reads the Nexus key');
   assert.deepEqual(out.posts.some((p) => p.includes(KEEP.psku) || /"P-01"/.test(p)), false, 'no write to Nexus named PSKU-000001 or P-01');
   const k = (await ndb.query(`select (select count(*)::int from nexus.moves m join nexus.pallets p on p.id = m.pallet_id where p.external_id = $1) moves, (select l.code from nexus.occupancy o join nexus.pallets p on p.id = o.pallet_id join nexus.locations l on l.id = o.location_id where p.external_id = $1) at`, [KEEP.psku])).rows[0];
   assert.deepEqual(k, { moves: 1, at: 'P-01' });

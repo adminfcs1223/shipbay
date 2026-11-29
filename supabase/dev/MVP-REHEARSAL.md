@@ -101,7 +101,7 @@ no key or token in the result; nothing stored in `dev_runner_runs`). Movement su
 
 ## 7. Hosted execution gate (for Derek's separate authorization; nothing here is approved yet)
 
-1. **Project**: shipbay-nexus-dev `gdoaonsasbsperqjuurm` + Nexus staging `ankoqruedjujyefhrmtw` floor `HILLSBOROUGH-TEST`.
+1. **Project**: shipbay-nexus-dev `gdoaonsasbsperqjuurm` + Nexus TEST environment `nexus-test` (`avpoccnvjcavdzrebtpe`) floor `HILLSBOROUGH-TEST` (since 2026-11-29; `ankoqruedjujyefhrmtw` is the live Nexus).
    Never `poxlczzkpztmoiixyrth` (the runner refuses any other database).
 2. **Code**: branch `wms-nexus-bridge` at the commit named in Derek's authorization; bundle from `bundle.sh` with the
    SHA-256 of each file listed in the authorization; deployed bridge unchanged (version 7).

@@ -2,16 +2,24 @@
 // Function (index.ts) and under `node --test`. The browser never talks to Nexus and never holds a Nexus key: the signed-in
 // WMS calls this bridge with the user's own ShipBay login, and the bridge holds the key.
 //
-// What this build can connect to: the Nexus test floor (staging) or the real floor (production).
-//   NEXUS_BRIDGE_MODE       unset or "off": every route answers 503 and nothing is called. "staging": the test floor
-//                           HILLSBOROUGH-TEST, never from the production database. "production": the real floor HILLSBOROUGH,
-//                           only from ShipBay's production database. Anything else: refused.
+// What this build can connect to: the Nexus TEST environment (staging) or the live Nexus (production). They are separate
+// Nexus projects with separate databases, keys and journals (since 2026-11-29):
+//   test  nexus-test   https://avpoccnvjcavdzrebtpe.supabase.co/functions/v1/nexus  floor HILLSBOROUGH-TEST  (answers carry x-nexus-environment: test)
+//   live  nexus-staging https://ankoqruedjujyefhrmtw.supabase.co/functions/v1/nexus floor HILLSBOROUGH  (despite the project's name)
+// Each mode has exactly one fixed address; there is no fallback from one to the other, and the client refuses to send anything
+// to an address that is not its mode's.
+//   NEXUS_BRIDGE_MODE       unset or "off": every route answers 503 and nothing is called. "staging": the TEST environment, floor
+//                           HILLSBOROUGH-TEST, only from the development database shipbay-nexus-dev, only with NEXUS_STAGING_URL set
+//                           to the test address exactly, and refused while any production Nexus key is present in the settings.
+//                           "production": the live floor HILLSBOROUGH, only from ShipBay's production database. Anything else: refused.
+//   NEXUS_STAGING_URL       staging only, REQUIRED: must equal https://avpoccnvjcavdzrebtpe.supabase.co/functions/v1/nexus. An explicit
+//                           statement of where development traffic goes; missing or any other value (the live address included): refused.
 //   NEXUS_PRODUCTION_READ_KEY ShipBay's read key for the real floor: maps and occupancy (production mode only).
 //   NEXUS_PRODUCTION_API_KEY  ShipBay's read + move key for the real floor: the ONLY key a placement, move or release is sent
 //                           with (it also reads when no read key is set). Not set: every pallet write is refused here.
 //                           In production the time window below does not apply: a placement needs the switch, this key, an
 //                           employee's confirmation at the position, and ShipBay's own rules; Nexus then decides.
-//   NEXUS_STAGING_API_KEY   ShipBay's staging key. Read here, sent only to the fixed staging host, never logged or returned.
+//   NEXUS_STAGING_API_KEY   ShipBay's TEST key (issued in nexus-test). Read here, sent only to the test address, never logged or returned.
 //   NEXUS_PALLET_MOVES      "on" to allow put-away, moves and releases. Anything else: those routes answer 503.
 //   NEXUS_REGISTRY_WRITES   "on" to allow the position list to be written into ShipBay. Anything else: the sync route only reports.
 //   NEXUS_CALENDAR_WRITES   "on" to allow calendar publishing. Anything else: the sync route only reports what it would send.
@@ -30,7 +38,12 @@
 //   NEXUS_MOVES_PALLETS     optional: when set, the only pallets a write may name (PSKU-000101).
 //   These three are checked twice: before ShipBay's journal is touched, and again immediately before each request to Nexus.
 //   The settings themselves do not reset: the switches stay as they were set until someone removes them.
-export const STAGING_HOST = 'ankoqruedjujyefhrmtw.supabase.co';
+export const TEST_NEXUS_HOST = 'avpoccnvjcavdzrebtpe.supabase.co';   // nexus-test: the only address staging mode can reach
+export const LIVE_NEXUS_HOST = 'ankoqruedjujyefhrmtw.supabase.co';   // live Nexus (project named nexus-staging): production mode only
+export const STAGING_HOST = TEST_NEXUS_HOST;   // the name older tests use for "where staging traffic goes"
+export const TEST_NEXUS_URL = `https://${TEST_NEXUS_HOST}/functions/v1/nexus`;
+export const LIVE_NEXUS_URL = `https://${LIVE_NEXUS_HOST}/functions/v1/nexus`;
+const HOST_OF_MODE = { staging: TEST_NEXUS_HOST, production: LIVE_NEXUS_HOST };
 export const TEST_FLOOR = 'HILLSBOROUGH-TEST';
 export const REAL_FLOOR = 'HILLSBOROUGH';   // the real floor; Nexus binds each key to one floor, and every write first checks the key's floor is this one
 export const PRODUCTION_DB_REF = 'poxlczzkpztmoiixyrth';
@@ -82,8 +95,14 @@ export function readConfig(env = {}) {
   let key, floor, moveKey = null;
   if (mode === 'staging') {
     if (onProduction) return no(503, 'wrong_database', 'The staging connection does not run on the production database.');
-    if (!env.NEXUS_STAGING_API_KEY) return no(503, 'not_configured', 'The Nexus staging key is not set.');
-    key = env.NEXUS_STAGING_API_KEY; floor = TEST_FLOOR;
+    if (hostOf(env.SUPABASE_URL) !== DEV_DB_HOST) return no(503, 'wrong_database', 'The staging connection runs only on the development database shipbay-nexus-dev.');
+    // production Nexus credentials must not be available to a development bridge at all
+    if (String(env.NEXUS_PRODUCTION_READ_KEY || '').trim() || String(env.NEXUS_PRODUCTION_API_KEY || '').trim())
+      return no(503, 'production_key_present', 'A production Nexus key is set on this development bridge. Remove it; nothing is sent while it is there.');
+    if (String(env.NEXUS_STAGING_URL || '').trim() !== TEST_NEXUS_URL)
+      return no(503, 'not_configured', 'NEXUS_STAGING_URL must name the Nexus test environment exactly. Nothing is sent.');
+    if (!String(env.NEXUS_STAGING_API_KEY || '').trim()) return no(503, 'not_configured', 'The Nexus test key is not set.');
+    key = String(env.NEXUS_STAGING_API_KEY).trim(); floor = TEST_FLOOR;
   } else if (mode === 'production') {
     // the real floor: only from ShipBay's production database, only with the production key (never the staging key)
     if (!onProduction) return no(503, 'not_production_database', 'The production connection runs only on ShipBay\'s production database.');
@@ -92,7 +111,7 @@ export function readConfig(env = {}) {
     key = readKey; moveKey = String(env.NEXUS_PRODUCTION_API_KEY || '').trim() || null; floor = REAL_FLOOR;
   } else return no(503, 'mode_not_available', 'Unknown connection mode. Use staging or production.');
   if (mode === 'staging') moveKey = key;
-  return { ok: true, mode, base: `https://${STAGING_HOST}/functions/v1/nexus`, key, moveKey, floor,
+  return { ok: true, mode, base: mode === 'staging' ? TEST_NEXUS_URL : LIVE_NEXUS_URL, key, moveKey, floor,
     palletMoves: env.NEXUS_PALLET_MOVES === 'on' && !!moveKey, registryWrites: env.NEXUS_REGISTRY_WRITES === 'on', calendarWrites: env.NEXUS_CALENDAR_WRITES === 'on',
     testFaults: env.NEXUS_TEST_FAULTS === 'on' && hostOf(env.SUPABASE_URL) === DEV_DB_HOST };
 }
@@ -103,12 +122,16 @@ export function nexusClient(cfg, fetchImpl, { timeoutMs = 8000, now = Date.now, 
   async function call(method, path, { body, idem, lose } = {}) {
     // last line of defence: no pallet write leaves this client unless the movement authorization covers it at this moment
     if (method !== 'GET' && path.startsWith('/v1/pallets')) { const stop = guardWrite(path, body || {}); if (stop) throw new Error(`pallet write blocked here: ${stop.error}`); }
+    // each mode has one address; anything else is never called (no fallback between the test and the live Nexus)
+    if (hostOf(cfg.base + path) !== HOST_OF_MODE[cfg.mode]) throw new Error('Nexus address does not belong to this mode; nothing was sent');
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), timeoutMs);
     try {
       const r = await fetchImpl(cfg.base + path, { method, signal: ctl.signal, body: body ? JSON.stringify(body) : undefined,
         headers: { authorization: `Bearer ${method !== 'GET' && path.startsWith('/v1/pallets') ? cfg.moveKey : cfg.key}`, ...(body ? { 'content-type': 'application/json' } : {}), ...(idem ? { 'idempotency-key': idem } : {}) } });
       let j = null; try { j = await r.json(); } catch { /* not JSON */ }
-      if (lose) return { status: 0, body: { ok: false, error: 'no_answer' }, lost: true };   // test fault: Nexus answered (and applied it); the answer is dropped here
+      if (lose) return { status: 0, body: { ok: false, error: 'no_answer' }, lost: true };
+      // staging reads must come from the Nexus test environment itself; an answer without its marker is not used
+      if (cfg.mode === 'staging' && method === 'GET' && r.headers?.get?.('x-nexus-environment') !== 'test') return { status: 502, body: { ok: false, error: 'not_test_environment' } };   // test fault: Nexus answered (and applied it); the answer is dropped here
       return { status: r.status, body: j && typeof j === 'object' ? j : { ok: false, error: 'bad_answer' } };
     } catch { return { status: 0, body: { ok: false, error: 'no_answer' } }; } finally { clearTimeout(timer); }
   }
