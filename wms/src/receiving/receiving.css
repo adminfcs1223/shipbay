@@ -3,6 +3,7 @@
    and padding with "*", which would beat any layered utility. Unlayered, a utility class outranks wms.css's element rules, and
    the scoped base below uses :where() so it never outranks a utility. */
 @import "tailwindcss/theme.css" layer(theme);
+@import "./receiving-preflight.css";
 @import "tailwindcss/utilities.css" source(none);
 @source "./app";
 @import "tw-animate-css";
@@ -231,21 +232,6 @@
   .rcv-pop, .rcv-draw, .rcv-fade, .rcv-sign, .rcv-drop { animation: none; stroke-dashoffset: 0; }
 }
 
-/* A scoped copy of Tailwind's preflight for the receiving screens only (the WMS's own wms.css stays as it is). The ShipBay
-   Warehouse Map shown in the Place step (.sb-wms-map) keeps the WMS's own styles and is left out of it. */
-
-  :where(.sb-rcv), :where(.sb-rcv) *:where(:not(.sb-wms-map *)), :where(.sb-rcv) :where(:not(.sb-wms-map *))::before, :where(.sb-rcv) :where(:not(.sb-wms-map *))::after, :where(.sb-rcv) :where(:not(.sb-wms-map *))::backdrop, :where(.sb-rcv) :where(:not(.sb-wms-map *))::file-selector-button { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
-  :where(.sb-rcv) h1:where(:not(.sb-wms-map *)), :where(.sb-rcv) h2:where(:not(.sb-wms-map *)), :where(.sb-rcv) h3:where(:not(.sb-wms-map *)), :where(.sb-rcv) h4:where(:not(.sb-wms-map *)), :where(.sb-rcv) h5:where(:not(.sb-wms-map *)), :where(.sb-rcv) h6:where(:not(.sb-wms-map *)) { font-size: inherit; font-weight: inherit; }
-  :where(.sb-rcv) ol:where(:not(.sb-wms-map *)), :where(.sb-rcv) ul:where(:not(.sb-wms-map *)), :where(.sb-rcv) menu:where(:not(.sb-wms-map *)) { list-style: none; }
-  :where(.sb-rcv) img:where(:not(.sb-wms-map *)), :where(.sb-rcv) svg:where(:not(.sb-wms-map *)), :where(.sb-rcv) video:where(:not(.sb-wms-map *)), :where(.sb-rcv) canvas:where(:not(.sb-wms-map *)) { display: block; vertical-align: middle; }
-  :where(.sb-rcv) img:where(:not(.sb-wms-map *)), :where(.sb-rcv) video:where(:not(.sb-wms-map *)) { max-width: 100%; height: auto; }
-  :where(.sb-rcv) button:where(:not(.sb-wms-map *)), :where(.sb-rcv) input:where(:not(.sb-wms-map *)), :where(.sb-rcv) select:where(:not(.sb-wms-map *)), :where(.sb-rcv) optgroup:where(:not(.sb-wms-map *)), :where(.sb-rcv) textarea:where(:not(.sb-wms-map *)), :where(.sb-rcv) :where(:not(.sb-wms-map *))::file-selector-button { font: inherit; font-feature-settings: inherit; font-variation-settings: inherit; letter-spacing: inherit; color: inherit; border-radius: 0; background-color: transparent; opacity: 1; }
-  :where(.sb-rcv) button:where(:not(.sb-wms-map *)), :where(.sb-rcv) [role="button"]:where(:not(.sb-wms-map *)) { cursor: pointer; }
-  :where(.sb-rcv) a:where(:not(.sb-wms-map *)) { color: inherit; text-decoration: inherit; }
-  :where(.sb-rcv) b:where(:not(.sb-wms-map *)), :where(.sb-rcv) strong:where(:not(.sb-wms-map *)) { font-weight: bolder; }
-  :where(.sb-rcv) textarea:where(:not(.sb-wms-map *)) { resize: vertical; }
-  :where(.sb-rcv) :where(:not(.sb-wms-map *))::placeholder { opacity: 1; color: color-mix(in oklab, currentcolor 50%, transparent); }
-  :where(.sb-rcv) [hidden]:where(:not([hidden="until-found"])):where(:not(.sb-wms-map *)) { display: none !important; }
 
 
 /* wms.css styles every <label> and "label input" for its own forms; inside the receiving screens those rules are undone (same

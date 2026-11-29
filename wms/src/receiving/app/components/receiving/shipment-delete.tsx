@@ -181,6 +181,7 @@ export function AttributionDialog({ palletId, onClose }: { palletId: string; onC
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <dt className="text-muted-foreground">Pallet</dt><dd className="font-mono">{a.code}{a.voided ? " (deleted)" : ""} · {a.location ?? "No position"}</dd>
               <dt className="text-muted-foreground">Shipment</dt><dd>{a.session ? `${a.session.poId} · ${a.session.deliveredAt.slice(0, 10)}${a.session.cancelled ? " · cancelled" : a.session.signed ? " · signed" : ""}` : "Not from guided receiving"}</dd>
+              {a.booking ? <><dt className="text-muted-foreground">Booking</dt><dd>{a.booking.reference}{a.booking.receivedAt ? ` · received ${a.booking.receivedAt.slice(0, 10)}` : ""}{a.booking.receivedBy ? ` by ${a.booking.receivedBy}` : ""}</dd></> : null}
               <dt className="text-muted-foreground">On the pallet</dt><dd>{a.units} units{a.items.length ? ` (${a.items.map((i) => `${i.itemRef} ${i.quantity}`).join(", ")})` : ""}</dd>
               <dt className="text-muted-foreground">Linked to receipts</dt><dd>{a.linkedUnits} units</dd>
               <dt className="text-muted-foreground">Unidentified</dt><dd className={a.unlinkedUnits ? "font-semibold text-destructive" : ""}>{a.unlinkedUnits} units</dd>

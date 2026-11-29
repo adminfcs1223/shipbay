@@ -1,0 +1,866 @@
+{
+ "_note": "Recorded from rcv_* functions on the isolated dev database (gdoaonsasbsperqjuurm, synthetic clients only) in rolled-back transactions on 2026-11-29; ids aligned across three runs.",
+ "ids": {
+  "booking": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+  "session": "e5da1ff7-266d-462a-af1a-61224b5050df",
+  "p1": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+  "p2": "83461e55-15d9-4ba2-9555-91f9a1fc49c0",
+  "code1": "SB-PAL-000138",
+  "code2": "SB-PAL-000139",
+  "legacy": "de346ff9-f9b8-40f8-8a9b-a9e236a49adf",
+  "legacyCode": "PSKU-000001"
+ },
+ "pallets": [
+  {
+   "id": "83461e55-15d9-4ba2-9555-91f9a1fc49c0",
+   "code": "SB-PAL-000139",
+   "held": false,
+   "items": [
+    {
+     "skuId": "a395e0e1-3eda-43de-8214-3ba2eb3fb9c8",
+     "itemRef": "SYN-LP-002",
+     "quantity": 50,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a1",
+   "client": "Synthetic Records",
+   "status": "stored",
+   "booking": {
+    "id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+    "reference": "SYN-PO-1001"
+   },
+   "location": "RCV-OUT",
+   "physical": "stored",
+   "receipts": [
+    {
+     "id": "d8805b53-0a04-4502-adca-2c37a402567e",
+     "seq": 0,
+     "poId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+     "lines": [
+      {
+       "sku": "SYN-LP-002",
+       "good": 50,
+       "skuId": "a395e0e1-3eda-43de-8214-3ba2eb3fb9c8",
+       "lineId": "90d7cbdc-6da2-4024-997a-b24057582c9d",
+       "damaged": 0,
+       "missing": 0,
+       "expected": 450
+      }
+     ],
+     "poNumber": "SYN-PO-1001",
+     "reversed": false
+    }
+   ],
+   "voidedAt": null,
+   "createdAt": "2026-11-29T22:52:32.487799+00:00",
+   "deliveryId": "e5da1ff7-266d-462a-af1a-61224b5050df",
+   "voidReason": null,
+   "attribution": "guided",
+   "createdReason": null,
+   "createdSource": "guided_receiving",
+   "nexusLocation": "RCV-OUT"
+  },
+  {
+   "id": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+   "code": "SB-PAL-000138",
+   "held": false,
+   "items": [
+    {
+     "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+     "itemRef": "SYN-LP-001",
+     "quantity": 28,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a1",
+   "client": "Synthetic Records",
+   "status": "stored",
+   "booking": {
+    "id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+    "reference": "SYN-PO-1001"
+   },
+   "location": "P-12",
+   "physical": "stored",
+   "receipts": [
+    {
+     "id": "5c29df28-d663-4c06-b5fa-837fa6692c52",
+     "seq": 0,
+     "poId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+     "lines": [
+      {
+       "sku": "SYN-LP-001",
+       "good": 28,
+       "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+       "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+       "damaged": 0,
+       "missing": 2,
+       "expected": 795
+      }
+     ],
+     "poNumber": "SYN-PO-1001",
+     "reversed": false
+    }
+   ],
+   "voidedAt": null,
+   "createdAt": "2026-11-29T22:52:32.487799+00:00",
+   "deliveryId": "e5da1ff7-266d-462a-af1a-61224b5050df",
+   "voidReason": null,
+   "attribution": "guided",
+   "createdReason": null,
+   "createdSource": "guided_receiving",
+   "nexusLocation": "P-12"
+  },
+  {
+   "id": "3679bdba-1463-4147-b382-45390d40a16f",
+   "code": "PSKU-000105",
+   "held": false,
+   "items": [
+    {
+     "skuId": "02aa0ccf-40f0-49aa-aaeb-e59d511d359a",
+     "itemRef": "MVP-A",
+     "quantity": 6,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a1",
+   "client": "Synthetic Records",
+   "status": "stored",
+   "booking": null,
+   "location": "SB-01",
+   "physical": "stored",
+   "receipts": [],
+   "voidedAt": null,
+   "createdAt": "2026-11-23T02:16:57.219625+00:00",
+   "deliveryId": null,
+   "voidReason": null,
+   "attribution": "none",
+   "createdReason": null,
+   "createdSource": null,
+   "nexusLocation": "SB-01"
+  },
+  {
+   "id": "6afb430c-ee5c-455b-b95a-bd6f95fc9772",
+   "code": "PSKU-000104",
+   "held": false,
+   "items": [
+    {
+     "skuId": "d9658b4e-b8db-4fa6-93d0-0c48ca3f77a5",
+     "itemRef": "MVP-B",
+     "quantity": 20,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a2",
+   "client": "Synthetic Mailers",
+   "status": "stored",
+   "booking": null,
+   "location": "SB-06",
+   "physical": "stored",
+   "receipts": [],
+   "voidedAt": null,
+   "createdAt": "2026-11-23T02:16:57.219625+00:00",
+   "deliveryId": null,
+   "voidReason": null,
+   "attribution": "none",
+   "createdReason": null,
+   "createdSource": null,
+   "nexusLocation": "SB-06"
+  },
+  {
+   "id": "de346ff9-f9b8-40f8-8a9b-a9e236a49adf",
+   "code": "PSKU-000001",
+   "held": false,
+   "items": [
+    {
+     "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+     "itemRef": "SYN-LP-001",
+     "quantity": 100,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a1",
+   "client": "Synthetic Records",
+   "status": "stored",
+   "booking": {
+    "id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+    "reference": "SYN-PO-1001"
+   },
+   "location": "P-01",
+   "physical": "stored",
+   "receipts": [],
+   "voidedAt": null,
+   "createdAt": "2026-11-23T02:16:57.219625+00:00",
+   "deliveryId": null,
+   "voidReason": null,
+   "attribution": "booking",
+   "createdReason": null,
+   "createdSource": null,
+   "nexusLocation": "P-01"
+  }
+ ],
+ "palletsAfterUnreceive": [
+  {
+   "id": "83461e55-15d9-4ba2-9555-91f9a1fc49c0",
+   "code": "SB-PAL-000139",
+   "held": false,
+   "items": [
+    {
+     "skuId": "a395e0e1-3eda-43de-8214-3ba2eb3fb9c8",
+     "itemRef": "SYN-LP-002",
+     "quantity": 50,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a1",
+   "client": "Synthetic Records",
+   "status": "stored",
+   "booking": {
+    "id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+    "reference": "SYN-PO-1001"
+   },
+   "location": "RCV-OUT",
+   "physical": "stored",
+   "receipts": [
+    {
+     "id": "d8805b53-0a04-4502-adca-2c37a402567e",
+     "seq": 0,
+     "poId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+     "lines": [
+      {
+       "sku": "SYN-LP-002",
+       "good": 50,
+       "skuId": "a395e0e1-3eda-43de-8214-3ba2eb3fb9c8",
+       "lineId": "90d7cbdc-6da2-4024-997a-b24057582c9d",
+       "damaged": 0,
+       "missing": 0,
+       "expected": 450
+      }
+     ],
+     "poNumber": "SYN-PO-1001",
+     "reversed": false
+    }
+   ],
+   "voidedAt": null,
+   "createdAt": "2026-11-29T22:52:32.487799+00:00",
+   "deliveryId": "e5da1ff7-266d-462a-af1a-61224b5050df",
+   "voidReason": null,
+   "attribution": "guided",
+   "createdReason": null,
+   "createdSource": "guided_receiving",
+   "nexusLocation": "RCV-OUT"
+  },
+  {
+   "id": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+   "code": "SB-PAL-000138",
+   "held": false,
+   "items": [
+    {
+     "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+     "itemRef": "SYN-LP-001",
+     "quantity": 0,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a1",
+   "client": "Synthetic Records",
+   "status": "stored",
+   "booking": {
+    "id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+    "reference": "SYN-PO-1001"
+   },
+   "location": "P-12",
+   "physical": "stored",
+   "receipts": [
+    {
+     "id": "5c29df28-d663-4c06-b5fa-837fa6692c52",
+     "seq": 1,
+     "poId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+     "lines": [
+      {
+       "sku": "SYN-LP-001",
+       "good": 0,
+       "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+       "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+       "damaged": 0,
+       "missing": 0,
+       "expected": 795
+      }
+     ],
+     "poNumber": "SYN-PO-1001",
+     "reversed": true
+    }
+   ],
+   "voidedAt": null,
+   "createdAt": "2026-11-29T22:52:32.487799+00:00",
+   "deliveryId": "e5da1ff7-266d-462a-af1a-61224b5050df",
+   "voidReason": null,
+   "attribution": "guided",
+   "createdReason": null,
+   "createdSource": "guided_receiving",
+   "nexusLocation": "P-12"
+  },
+  {
+   "id": "3679bdba-1463-4147-b382-45390d40a16f",
+   "code": "PSKU-000105",
+   "held": false,
+   "items": [
+    {
+     "skuId": "02aa0ccf-40f0-49aa-aaeb-e59d511d359a",
+     "itemRef": "MVP-A",
+     "quantity": 6,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a1",
+   "client": "Synthetic Records",
+   "status": "stored",
+   "booking": null,
+   "location": "SB-01",
+   "physical": "stored",
+   "receipts": [],
+   "voidedAt": null,
+   "createdAt": "2026-11-23T02:16:57.219625+00:00",
+   "deliveryId": null,
+   "voidReason": null,
+   "attribution": "none",
+   "createdReason": null,
+   "createdSource": null,
+   "nexusLocation": "SB-01"
+  },
+  {
+   "id": "6afb430c-ee5c-455b-b95a-bd6f95fc9772",
+   "code": "PSKU-000104",
+   "held": false,
+   "items": [
+    {
+     "skuId": "d9658b4e-b8db-4fa6-93d0-0c48ca3f77a5",
+     "itemRef": "MVP-B",
+     "quantity": 20,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a2",
+   "client": "Synthetic Mailers",
+   "status": "stored",
+   "booking": null,
+   "location": "SB-06",
+   "physical": "stored",
+   "receipts": [],
+   "voidedAt": null,
+   "createdAt": "2026-11-23T02:16:57.219625+00:00",
+   "deliveryId": null,
+   "voidReason": null,
+   "attribution": "none",
+   "createdReason": null,
+   "createdSource": null,
+   "nexusLocation": "SB-06"
+  },
+  {
+   "id": "de346ff9-f9b8-40f8-8a9b-a9e236a49adf",
+   "code": "PSKU-000001",
+   "held": false,
+   "items": [
+    {
+     "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+     "itemRef": "SYN-LP-001",
+     "quantity": 100,
+     "reserved": 0
+    }
+   ],
+   "orgId": "5a000000-0000-4000-8000-0000000000a1",
+   "client": "Synthetic Records",
+   "status": "stored",
+   "booking": {
+    "id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+    "reference": "SYN-PO-1001"
+   },
+   "location": "P-01",
+   "physical": "stored",
+   "receipts": [],
+   "voidedAt": null,
+   "createdAt": "2026-11-23T02:16:57.219625+00:00",
+   "deliveryId": null,
+   "voidReason": null,
+   "attribution": "booking",
+   "createdReason": null,
+   "createdSource": null,
+   "nexusLocation": "P-01"
+  }
+ ],
+ "shipments": [
+  {
+   "id": "e5da1ff7-266d-462a-af1a-61224b5050df",
+   "poId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+   "client": "Synthetic Records",
+   "status": "signed",
+   "pallets": [
+    {
+     "id": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+     "code": "SB-PAL-000138",
+     "voided": false,
+     "physical": "stored"
+    },
+    {
+     "id": "83461e55-15d9-4ba2-9555-91f9a1fc49c0",
+     "code": "SB-PAL-000139",
+     "voided": false,
+     "physical": "stored"
+    }
+   ],
+   "parcelId": null,
+   "poExists": true,
+   "poNumber": "SYN-PO-1001",
+   "poArchived": false,
+   "deliveredAt": "2026-11-29T22:52:32.487799+00:00",
+   "cancelReason": null
+  }
+ ],
+ "poLines": [
+  {
+   "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+   "title": "Synthetic LP, Black",
+   "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+   "damaged": 0,
+   "itemRef": "SYN-LP-001",
+   "ordered": 1000,
+   "casePack": null,
+   "received": 233
+  },
+  {
+   "skuId": "a395e0e1-3eda-43de-8214-3ba2eb3fb9c8",
+   "title": "Synthetic LP, Clear",
+   "lineId": "90d7cbdc-6da2-4024-997a-b24057582c9d",
+   "damaged": 0,
+   "itemRef": "SYN-LP-002",
+   "ordered": 500,
+   "casePack": null,
+   "received": 100
+  }
+ ],
+ "scopePallet1": {
+  "ref": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+  "scope": "pallet",
+  "receipts": [
+   {
+    "seq": 0,
+    "poId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+    "lines": [
+     {
+      "sku": "SYN-LP-001",
+      "good": 28,
+      "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+      "title": "Synthetic LP, Black",
+      "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+      "damaged": 0,
+      "itemRef": "SYN-LP-001",
+      "missing": 2,
+      "expected": 795
+     }
+    ],
+    "signed": true,
+    "pallets": [
+     {
+      "id": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+      "code": "SB-PAL-000138",
+      "voided": false,
+      "location": "P-12",
+      "nexusLocation": "P-12"
+     }
+    ],
+    "poExists": true,
+    "poNumber": "SYN-PO-1001",
+    "reversal": {
+     "seq": 0,
+     "poId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+     "lines": [
+      {
+       "after": {
+        "good": 0,
+        "damaged": 0,
+        "missing": 0
+       },
+       "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+       "before": {
+        "good": 28,
+        "damaged": 0,
+        "missing": 2
+       },
+       "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+       "itemRef": "SYN-LP-001",
+       "stockDelta": -28
+      }
+     ],
+     "changed": true,
+     "blockers": [],
+     "receiptId": "5c29df28-d663-4c06-b5fa-837fa6692c52",
+     "stockDelta": -28
+    },
+    "corrected": false,
+    "createdAt": "2026-11-29T22:52:32.487799+00:00",
+    "receiptId": "5c29df28-d663-4c06-b5fa-837fa6692c52",
+    "deliveryId": "e5da1ff7-266d-462a-af1a-61224b5050df",
+    "recordedBy": "Test Floor (synthetic)",
+    "reversedAt": null,
+    "receiptDate": "2026-11-29",
+    "deliveryReversed": false
+   }
+  ]
+ },
+ "discrepancies": [
+  {
+   "id": "c8efd88c-6e3f-4449-acef-c8b59afbf6ed",
+   "qty": 2,
+   "sku": "SYN-LP-001",
+   "kind": "missing",
+   "note": "Missing units recorded",
+   "client": "Synthetic Records",
+   "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+   "pallet": "SB-PAL-000138",
+   "photos": 0,
+   "status": "open",
+   "booking": "SYN-PO-1001",
+   "palletId": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+   "bookingId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+   "createdAt": "2026-11-29T22:52:32.487799+00:00",
+   "receiptId": "5c29df28-d663-4c06-b5fa-837fa6692c52",
+   "sessionId": "e5da1ff7-266d-462a-af1a-61224b5050df",
+   "resolution": null,
+   "resolvedAt": null,
+   "description": null
+  }
+ ],
+ "legacyReview": [
+  {
+   "lines": [
+    {
+     "sku": "SYN-LP-001",
+     "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+     "damaged": 0,
+     "expected": 1000,
+     "guidedReceived": 28,
+     "earlierReceiving": 205
+    },
+    {
+     "sku": "SYN-LP-002",
+     "lineId": "90d7cbdc-6da2-4024-997a-b24057582c9d",
+     "damaged": 0,
+     "expected": 500,
+     "guidedReceived": 50,
+     "earlierReceiving": 50
+    }
+   ],
+   "client": "Synthetic Records",
+   "status": "expected",
+   "pallets": [
+    {
+     "code": "PSKU-000001",
+     "guided": false,
+     "status": "stored",
+     "onBooks": 100,
+     "location": "P-01"
+    },
+    {
+     "code": "PSKU-000002",
+     "guided": false,
+     "status": "open",
+     "onBooks": 0,
+     "location": null
+    },
+    {
+     "code": "SB-PAL-000138",
+     "guided": true,
+     "status": "stored",
+     "onBooks": 28,
+     "location": "P-12"
+    },
+    {
+     "code": "SB-PAL-000139",
+     "guided": true,
+     "status": "stored",
+     "onBooks": 50,
+     "location": "RCV-OUT"
+    }
+   ],
+   "bookingId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+   "reference": "SYN-PO-1001",
+   "classification": "partially_received",
+   "unknownPallets": []
+  },
+  {
+   "lines": [
+    {
+     "sku": "SYN-MLR-S",
+     "lineId": "aa11eb26-01b1-4458-8838-bb855fb57ee2",
+     "damaged": 0,
+     "expected": 2000,
+     "guidedReceived": 0,
+     "earlierReceiving": 2000
+    }
+   ],
+   "client": "Synthetic Mailers",
+   "status": "expected",
+   "pallets": [
+    {
+     "code": "PSKU-000020",
+     "guided": false,
+     "status": "open",
+     "onBooks": 0,
+     "location": null
+    }
+   ],
+   "bookingId": "ca24bc22-55b6-4385-afe2-ff6fe2d6d165",
+   "reference": "SYN-PO-1002",
+   "classification": "received",
+   "unknownPallets": []
+  }
+ ],
+ "needsResolution": [],
+ "deletePreviewP2": {
+  "pos": [
+   "SYN-PO-1001"
+  ],
+  "code": "SB-PAL-000139",
+  "units": 50,
+  "blocker": null,
+  "version": "599e99ddc3ccaec0abed4f78bbbb4bdc:RCV-OUT",
+  "location": "RCV-OUT",
+  "palletId": "83461e55-15d9-4ba2-9555-91f9a1fc49c0",
+  "releaseNeeded": true,
+  "unitsReversed": 50,
+  "alreadyPending": false
+ },
+ "deletePreviewLegacy": {
+  "pos": [],
+  "code": "PSKU-000001",
+  "units": 100,
+  "blocker": "Cannot Delete \u2014 100 units on this pallet are not linked to a receipt on record. Review Stock Attribution.",
+  "version": "f24eacbc4c455d061d2e66a3b5125a99:P-01",
+  "location": "P-01",
+  "palletId": "de346ff9-f9b8-40f8-8a9b-a9e236a49adf",
+  "releaseNeeded": true,
+  "unitsReversed": 0,
+  "alreadyPending": false
+ },
+ "attributionLegacy": {
+  "code": "PSKU-000001",
+  "units": 100,
+  "client": "Synthetic Records",
+  "events": [
+   {
+    "at": "2026-11-23T04:26:05.131079+00:00",
+    "to": "P-01",
+    "from": null,
+    "event": "assign"
+   }
+  ],
+  "ledger": [
+   {
+    "at": "2026-11-23T04:26:05.281718+00:00",
+    "qty": 100,
+    "sku": "SYN-LP-001",
+    "note": "PSKU-000001 put away",
+    "reason": "receive",
+    "location": "P-01"
+   }
+  ],
+  "status": "stored",
+  "blocker": "100 units on this pallet are not linked to a receipt on record. They stay protected: delete and corrections that would need a receipt are refused.",
+  "booking": {
+   "id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+   "mode": "partial",
+   "request": "syn-seed-1",
+   "reference": "SYN-PO-1001",
+   "receivedAt": "2026-11-23T02:16:57.219625+00:00",
+   "receivedBy": "Test Floor (synthetic)"
+  },
+  "history": [],
+  "version": "be46d69444e02f847cb3ff06bcae02c3",
+  "location": "P-01",
+  "palletId": "de346ff9-f9b8-40f8-8a9b-a9e236a49adf",
+  "receipts": [],
+  "proposals": [],
+  "linkedUnits": 0,
+  "createdReason": null,
+  "createdSource": null,
+  "unlinkedUnits": 100,
+  "reconstructable": 0,
+  "items": [
+   {
+    "itemRef": "SYN-LP-001",
+    "quantity": 100
+   }
+  ],
+  "voided": false,
+  "session": null
+ },
+ "shipmentPreview": {
+  "poId": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+  "client": "Synthetic Records",
+  "isDemo": false,
+  "signed": true,
+  "blocker": null,
+  "pallets": [
+   {
+    "code": "SB-PAL-000138",
+    "units": 28,
+    "voided": false,
+    "counted": true,
+    "location": "P-12",
+    "palletId": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+    "physical": "stored"
+   },
+   {
+    "code": "SB-PAL-000139",
+    "units": 50,
+    "voided": false,
+    "counted": true,
+    "location": "RCV-OUT",
+    "palletId": "83461e55-15d9-4ba2-9555-91f9a1fc49c0",
+    "physical": "stored"
+   }
+  ],
+  "version": "1138077d8ad4b57de3af8bf3bd7d1537:6f8cd2c74dafb637a06b0d20183d2968",
+  "parcelId": null,
+  "poExists": true,
+  "poNumber": "SYN-PO-1001",
+  "cancelled": false,
+  "deliveryId": "e5da1ff7-266d-462a-af1a-61224b5050df",
+  "poArchived": false,
+  "receiptIds": [
+   "d8805b53-0a04-4502-adca-2c37a402567e",
+   "5c29df28-d663-4c06-b5fa-837fa6692c52"
+  ],
+  "deliveredAt": "2026-11-29T22:52:32.487799+00:00",
+  "closesActive": false,
+  "acceptedUnits": 78,
+  "releaseNeeded": true,
+  "unitsReversed": 78
+ },
+ "unreceive": {
+  "duplicate": false,
+  "correction": {
+   "id": "d285c724-ea88-4752-83c5-4697fd2e7d66",
+   "kind": "unreceive",
+   "after": {
+    "reversed": true
+   },
+   "before": {
+    "receipts": [
+     {
+      "lines": [
+       {
+        "sku": "SYN-LP-001",
+        "good": 28,
+        "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+        "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+        "damaged": 0,
+        "missing": 2,
+        "expected": 795
+       }
+      ],
+      "receiptId": "5c29df28-d663-4c06-b5fa-837fa6692c52"
+     }
+    ]
+   },
+   "org_id": "5a000000-0000-4000-8000-0000000000a1",
+   "reason": "counted against the wrong booking",
+   "outcome": "pending_physical",
+   "actor_id": "5b000000-0000-4000-8000-000000000001",
+   "po_number": "SYN-PO-1001",
+   "actor_name": "Test Admin (synthetic)",
+   "client_key": "key-snap-unr-01",
+   "created_at": "2026-11-29T22:52:55.250414+00:00",
+   "inbound_id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+   "pallet_ids": [
+    "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd"
+   ],
+   "receipt_ids": [
+    "5c29df28-d663-4c06-b5fa-837fa6692c52"
+   ],
+   "session_ids": [
+    "e5da1ff7-266d-462a-af1a-61224b5050df"
+   ],
+   "stock_delta": [
+    {
+     "good": -28,
+     "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+     "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+     "damaged": 0,
+     "itemRef": "SYN-LP-001",
+     "missing": -2,
+     "receiptId": "5c29df28-d663-4c06-b5fa-837fa6692c52"
+    }
+   ],
+   "location_note": "Still physically placed: SB-PAL-000138 at P-12. Locations kept until a confirmed removal.",
+   "request": {
+    "ref": "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd",
+    "seqs": [
+     0
+    ],
+    "scope": "pallet",
+    "reason": "counted against the wrong booking",
+    "receipts": [
+     "5c29df28-d663-4c06-b5fa-837fa6692c52"
+    ]
+   }
+  }
+ },
+ "historyAfter": [
+  {
+   "id": "d285c724-ea88-4752-83c5-4697fd2e7d66",
+   "kind": "unreceive",
+   "after": {
+    "reversed": true
+   },
+   "before": {
+    "receipts": [
+     {
+      "lines": [
+       {
+        "sku": "SYN-LP-001",
+        "good": 28,
+        "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+        "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+        "damaged": 0,
+        "missing": 2,
+        "expected": 795
+       }
+      ],
+      "receiptId": "5c29df28-d663-4c06-b5fa-837fa6692c52"
+     }
+    ]
+   },
+   "org_id": "5a000000-0000-4000-8000-0000000000a1",
+   "reason": "counted against the wrong booking",
+   "outcome": "pending_physical",
+   "actor_id": "5b000000-0000-4000-8000-000000000001",
+   "po_number": "SYN-PO-1001",
+   "actor_name": "Test Admin (synthetic)",
+   "client_key": "key-snap-unr-01",
+   "created_at": "2026-11-29T22:52:55.250414+00:00",
+   "inbound_id": "8d25dda1-ce3d-42fc-b1ec-6a8e350b90d1",
+   "pallet_ids": [
+    "7b2aead1-a506-4b1f-8b6e-d97a6d6cf8cd"
+   ],
+   "receipt_ids": [
+    "5c29df28-d663-4c06-b5fa-837fa6692c52"
+   ],
+   "session_ids": [
+    "e5da1ff7-266d-462a-af1a-61224b5050df"
+   ],
+   "stock_delta": [
+    {
+     "good": -28,
+     "skuId": "437dbbaf-a5bf-47ca-824c-c86acfe9e3c0",
+     "lineId": "e8925876-a333-46e9-99f7-12992ed1381f",
+     "damaged": 0,
+     "itemRef": "SYN-LP-001",
+     "missing": -2,
+     "receiptId": "5c29df28-d663-4c06-b5fa-837fa6692c52"
+    }
+   ],
+   "location_note": "Still physically placed: SB-PAL-000138 at P-12. Locations kept until a confirmed removal."
+  }
+ ]
+}

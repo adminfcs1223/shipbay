@@ -34,7 +34,19 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
     if (res.error.code) e.code = res.error.code;
     throw e;
   }
-  return res.data as T;
+  return withProductIds(res.data) as T;
+}
+// ShipBay's product is the SKU: records carry skuId; Souled's screens match lines by productId. Same value, Souled's name.
+function withProductIds(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withProductIds);
+  if (v && typeof v === "object") {
+    const o = Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, withProductIds(x)]));
+    if (typeof o["skuId"] === "string" && o["productId"] === undefined) o["productId"] = o["skuId"];
+    // History: Souled names the person by e-mail; ShipBay records the admin's name.
+    if (typeof o["actor_name"] === "string" && o["actor_email"] === undefined) o["actor_email"] = o["actor_name"];
+    return o;
+  }
+  return v;
 }
 
 export interface Qty { good: number; damaged: number; missing: number }
@@ -147,6 +159,8 @@ export interface Attribution {
   items: { itemRef: string; quantity: number }[];
   events: { event: string; from: string | null; to: string | null; at: string }[];
   blocker: string | null;
+  /** ShipBay: the booking an earlier (pre-guided) pallet was received against — evidence shown, never a receipt link. */
+  booking?: { reference: string; receivedAt: string | null; receivedBy: string | null } | null;
 }
 /** A link the records can (or cannot) prove. reconstructable=false always carries the reason it stays blocked. */
 export interface AttributionProposal {

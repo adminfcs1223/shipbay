@@ -60,3 +60,22 @@ Guided move gate (dev_050, Souled `guidedMoveRefusal` on the journal):
 
 Bridge: 28/28 (`node --test supabase/tests/bridge/*.mjs`), incl. 9 new: destinations, /rcv/map, /rcv/place status/submit/retry, delete preview/confirm/release, blockers, Nexus down.
 Browser (`wms/test/guided-e2e`): 24/24 incl. the focused Place step (other company shown, Place off until a spot, Confirm off until "Spot clear · Pallet placed", no answer → "Not confirmed yet" → Confirm Placement re-sends the same request, location_full → "That spot is taken", success animation). Warehouse Map regression 41/41. Unit 56/56.
+
+## Slice 9 — Move receipt to another PO, attribution record, Reconciliation screen (dev, 2026-11-29, rolled back)
+
+Reassign (dev_051, Souled `_rc_reassign` / `rcv_preview_reassign` / `rcv_reassign_receipt`, bookings for POs):
+- A1 shipment not signed → "This pallet is part of a guided shipment that is not signed yet…"; A2 another client's booking refused;
+  A3 booking received before guided receiving refused; A4 paperwork not confirmed refused; A5 clean preview maps SYN-LP-002 to the new line.
+- A6 stale sequence refused; A7 moved: 28 received leave SYN-PO-1001 and land on the new booking, the open "missing" record follows,
+  the receipt keeps its original booking, pallet stock unchanged (28); A8 same key → duplicate; A9 still found from the original booking,
+  History kind `reassign`; A10 a quantity correction after the move works on the new booking (27, stock 27).
+- Not ported: unit-cost restatement (no cost basis in ShipBay's client-owned stock).
+
+Attribution record (dev_052): adds voided, items, session, receipt line original/active and Nexus movements (the browser test caught
+the dialog failing on the missing items list).
+
+Browser (`wms/test/reconcile-e2e`, responses recorded from dev): 35/35 — tabs, legacy pallets listed, legacy Delete refused with the
+attribution blocker and no Confirm button, attribution shows booking evidence and proposes nothing, two-click Delete Pallet with the
+preview's version, PO reversal with the signature kept and the position kept, History with reason, two-click Delete Shipment, discrepancy
+resolve, earlier-receiving classification, theme border colour. Styling fix: portalled dialogs/sheets/menus now carry the receiving scope,
+and the scoped reset is imported before the utilities (card borders and space-y were wrong in every dialog).
