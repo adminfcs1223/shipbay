@@ -158,7 +158,8 @@ export function makeBridge({ env, fetchImpl, db, routes, now = Date.now, timeout
     }
     let body = {};
     if (req.method === 'POST') {
-      const text = await req.text(); if (text.length > 4096) return fail(400, 'bad_request', 'The request is too large.');
+      // guided receiving carries counts and a drawn signature (Souled allows 200,000 characters): a larger limit there only
+      const text = await req.text(); if (text.length > (path.startsWith('/rcv/') ? 262144 : 4096)) return fail(400, 'bad_request', 'The request is too large.');
       try { body = text ? JSON.parse(text) : {}; } catch { return fail(400, 'bad_request', 'The request is not valid JSON.'); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'bad_request', 'The request is a JSON object.');
     }

@@ -8,3 +8,14 @@ T6 damage without photo refused · T7 incomplete inspection refused · T8 paused
 T9 clean inspection covers all 3 pallets and is written once · T10 label before count refused ·
 T11 registration needs zone confirmation, then returns the pallet · T12 session shape · T13 cancelled shipment refused
 by functions and by the table fence · T14 non-staff login refused.
+
+# Slice 2 — count and booking (dev, 2026-11-29): B1–B16 all as expected, rolled back
+B1 count refused before Nexus verification and before registration · REG three pallets INBOUND in RCV-OUT through the existing
+zone path (Nexus's yes simulated by committing the journal), stock still 0 · B2 damaged without photo refused · B5 missing >
+counted, damaged > physical, fractions, 0 per case refused · B7 bad date · B8 wrong product identity refused ·
+B9 L1 10×50+5, 5 missing, 10 damaged (photo) on 1,000 open → 490 good / 10 damaged / 5 missing, notes defaulted; L2 6×100 on 500
+open → 500 good, 100 extra quarantined; booking lines 490/10 and 500/0; stock 490 + 500 at RCV-OUT; receipt 990 ·
+B10 repeat = duplicate, stock unchanged · B11 next pallet before labelling refused · B12 held extra / wrong product without note
+or photo refused · B13 1×100 with 20 held → 80 good, 20 deliberate extra + 3 wrong product quarantined, stock 80 · B14 empty pallet
+refused · B15 saved pallet photos kept, no attach after save, attach needs the uploaded file · B16 only the service login may call
+the trusted booking; RCV-OUT is not pickable.

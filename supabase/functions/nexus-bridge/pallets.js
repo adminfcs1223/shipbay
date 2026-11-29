@@ -62,7 +62,7 @@ async function ready(ctx, scope = {}) {
   if (!floor) return ctx.fail(502, 'not_the_expected_floor', 'ShipBay\'s Nexus key is not bound to the floor this build expects. Nothing was sent.');
   return null;
 }
-async function request(ctx, fn, args, scope) {
+export async function request(ctx, fn, args, scope) {
   const stop = await ready(ctx, scope); if (stop) return stop;
   let op; try { op = await ctx.user.rpc(fn, args); } catch (e) { return ctx.fail(409, 'refused_by_shipbay', String(e?.message || 'ShipBay refused the request.')); }
   const r = await send(ctx, op); return ctx.send(r.body, r.status);

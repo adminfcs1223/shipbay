@@ -3,11 +3,12 @@
 import { makeBridge } from './core.js';
 import { calendarRoutes } from './calendar.js';
 import { palletRoutes } from './pallets.js';
+import { receivingRoutes } from './receiving.js';
 import { postgrest } from './postgrest.js';
 
 const env = Deno.env.toObject();
 const handle = makeBridge({
-  env, fetchImpl: fetch, routes: [...calendarRoutes, ...palletRoutes],
+  env, fetchImpl: fetch, routes: [...calendarRoutes, ...palletRoutes, ...receivingRoutes],
   db: postgrest({ url: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY, serviceKey: env.SUPABASE_SERVICE_ROLE_KEY }),
 });
 Deno.serve(handle);
