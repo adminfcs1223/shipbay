@@ -79,3 +79,9 @@ attribution blocker and no Confirm button, attribution shows booking evidence an
 preview's version, PO reversal with the signature kept and the position kept, History with reason, two-click Delete Shipment, discrepancy
 resolve, earlier-receiving classification, theme border colour. Styling fix: portalled dialogs/sheets/menus now carry the receiving scope,
 and the scoped reset is imported before the utilities (card borders and space-y were wrong in every dialog).
+
+## Slice 10 — earlier pallets protected (dev_053, rolled back)
+Delete Pallet previews: PSKU-000001 (stored, 100 unlinked) refused; PSKU-000002 / -000016 / -000020 (open, received before guided
+receiving, cartons carry 100 / 200 / 1000 units) refused — "count as received on booking …"; PSKU-000105 (stored, no receipt) refused.
+Void of PSKU-000002 refused ("still holds received units"). Production check (read only): PSKU-000039 (Vinyl Moon) is the same shape as
+PSKU-000002 — open, booking-linked, one carton, nothing on the books — so the same protection applies to it.
