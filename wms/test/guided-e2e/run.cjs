@@ -44,6 +44,15 @@ function rpc(fn, a, send) {
     default: return send(404, { message: `no stand-in for ${fn}` });
   }
 }
+const MAP = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'map-v4.json'), 'utf8'));
+const placeCalls = []; const PLACE_PLAN = ['no_answer', 'location_full'];   // pallet 1: no answer, then Confirm Placement; pallet 2: spot taken, then another spot
+function occupancy() {
+  const now = Date.now(); const mine = (code) => [...sessions.values()].flatMap((x) => x.pallets.filter((p) => p.loc === code).map((p) => p.code));
+  return { ok: true, warehouse: 'HILLSBOROUGH-TEST', test: true, occupancy_state: MAP.occupancy_state, as_of: new Date(now).toISOString(),
+    locations: MAP.positions.map((q) => { const own = mine(q.code); const other = q.code === 'P-05' ? 1 : 0; const used = own.length + other;
+      return { code: q.code, kind: q.kind, zone: q.zone, status: q.status, capacity: q.capacity, used, free: q.capacity === null ? null : q.capacity - used, updated_at: new Date(now - 1000).toISOString(),
+        occupants: [...(own.length ? [{ company: 'SHIPBAY', pallets: own.length }] : []), ...(other ? [{ company: 'SOULED', pallets: 1 }] : [])], your_pallets: own }; }) };
+}
 const sessionsLabel = () => [...sessions.values()][0]?.pallets[0]?.label;
 const spOf = (sp) => { for (const x of sessions.values()) for (const p of x.pallets) if (p.id === sp) return [x, p]; return [null, null]; };
 function bridge(route, body, send) {
@@ -56,6 +65,21 @@ function bridge(route, body, send) {
     locations: ['P-07', 'P-08', 'RCV-OUT'].map((code) => { const mine = [...sessions.values()].flatMap((x) => x.pallets.filter((p) => p.loc === code).map((p) => p.code));
       return code === 'RCV-OUT' ? { code, kind: 'zone', status: 'open', occupants: [], your_pallets: mine, your_pallets_status: mine.map((pallet) => ({ pallet, zone_status: 'inbound' })) }
         : { code, kind: 'pallet', status: 'open', capacity: 1, used: mine.length, free: 1 - mine.length, occupants: mine.length ? [{ company: 'SHIPBAY', pallets: 1 }] : [], your_pallets: mine }; }) });
+  // Souled's focused Place step: the pinned Nexus test-floor map (v4 fixture, byte for byte) + a synthetic occupancy built from it.
+  if (route === '/rcv/map') return send(200, { ok: true, floor: { warehouse: 'HILLSBOROUGH-TEST', test: true }, map: MAP, occupancy: occupancy() });
+  if (route === '/rcv/place') {
+    const p = [...sessions.values()].flatMap((x) => x.pallets).find((q) => q.code === body.pallet); if (!p) return send(404, { ok: false, message: 'Pallet not found' });
+    if (body.mode === 'status') return send(200, { ok: true, result: { ok: true, state: 'status', current: p.loc || null, currentZoneStatus: p.loc === 'RCV-OUT' ? 'inbound' : null,
+      destinations: occupancy().locations.filter((l) => l.status === 'open' && l.used === 0 && /^(P-|STG-)/.test(l.code)).map((l) => l.code), legacy: false,
+      operation: p.op ? { id: p.op.id, state: 'uncertain', to: p.op.to, action: 'move' } : null } });
+    if (body.mode === 'submit') { placeCalls.push(`${p.code}>${body.to}`);
+      if (PLACE_PLAN.length) { const next = PLACE_PLAN.shift();
+        if (next === 'no_answer') { p.op = { id: '00000000-0000-4000-8000-0000000000a1', to: body.to }; return send(200, { ok: true, result: { ok: true, state: 'operation', operation: { state: 'uncertain' } } }); }
+        return send(200, { ok: true, result: { ok: true, state: 'operation', operation: { state: 'refused', code: next } } }); }
+      p.loc = body.to; return send(200, { ok: true, result: { ok: true, state: 'operation', operation: { state: 'applied' } } }); }
+    if (body.mode === 'retry') { placeCalls.push(`${p.code} retry ${body.requestId}`); if (!p.op || p.op.id !== body.requestId) return send(200, { ok: true, result: { ok: true, state: 'operation', operation: { state: 'refused', code: 'not_outstanding' } } });
+      p.loc = p.op.to; p.op = null; return send(200, { ok: true, result: { ok: true, state: 'operation', operation: { state: 'applied' } } }); }
+  }
   if (route === '/rcv/register') { const [, p] = spOf(body.sp); p.loc = 'RCV-OUT'; return send(200, { ok: true, psku: p.code, location: 'RCV-OUT' }); }
   if (route === '/rcv/floor') return send(200, { ok: true, asOf: new Date().toISOString(), pallets: [...sessions.values()].flatMap((x) => x.pallets.map((p) => ({ code: p.code, location: p.loc,
     zoneStatus: p.loc === 'RCV-OUT' ? 'inbound' : null, spId: p.id, deliveryId: x.id, poId: B.poId, labelled: !!p.label, counted: !!p.counts, held: false }))) });
@@ -134,10 +158,20 @@ const server = http.createServer((req, res) => {
   await step('label-attached', async () => { await page.getByRole('button', { name: 'Label Attached' }).click(); await page.waitForTimeout(1500);
     ok(!!sessionsLabel(), 'label: acknowledged after the label was opened'); });
   await dump('place');
-  await step('place-target', async () => { await page.getByText('P-07', { exact: true }).first().click(); await page.waitForTimeout(500); });
+  ok(await page.locator('[data-code="P-05"]').getAttribute('data-state') === 'souled', 'place: the focused map shows P-05 held by another company (Souled)');
+  ok(await page.getByRole('button', { name: 'Place Pallet' }).isDisabled(), 'place: Place Pallet stays off until a spot is chosen');
+  await step('place-target', async () => { await page.locator('[data-code="P-07"]').click(); await page.waitForTimeout(500); });
   await dump('place-target');
-  await step('placed', async () => { await page.getByTestId('pa-confirm-yes').click(); await page.waitForTimeout(2500);
-    ok([...sessions.values()][0].pallets[0].loc === 'P-07', 'place: moved RCV-OUT → P-07 through the map\'s /move'); });
+  await step('place-confirm-dialog', async () => { await page.getByRole('button', { name: 'Place Pallet' }).click(); await page.waitForTimeout(400);
+    ok(await page.getByRole('button', { name: 'Confirm', exact: true }).isDisabled(), 'place: Confirm stays off until "Spot clear · Pallet placed" is ticked'); });
+  await dump('place-dialog');
+  await step('place-no-answer', async () => { await page.getByText('Spot clear · Pallet placed').click(); await page.getByRole('button', { name: 'Confirm', exact: true }).click(); await page.waitForTimeout(1500);
+    ok(await page.getByText('Not confirmed yet. Leave the pallet there and tap Confirm Placement.').isVisible(), 'place: no answer from Nexus → Souled\'s "Not confirmed yet" notice'); });
+  await dump('place-uncertain');
+  await step('placed', async () => { await page.getByRole('button', { name: 'Confirm Placement' }).click(); await page.waitForTimeout(400);
+    await page.getByText('Spot clear · Pallet placed').click(); await page.getByRole('button', { name: 'Confirm', exact: true }).click(); await page.waitForTimeout(600);
+    ok(await page.getByText('Pallet Placed').isVisible().catch(() => false), 'place: success confirmation shown'); await page.waitForTimeout(2200);
+    ok([...sessions.values()][0].pallets[0].loc === 'P-07' && placeCalls.some((c) => / retry /.test(c)), 'place: Confirm Placement re-sent the same request and placed RCV-OUT → P-07'); });
   await dump('after-place');
   // pallet 2: the red vinyl, 4 × 50, the same steps, placed at P-08
   await step('p2-product', async () => { await page.getByText('VM135 Red vinyl').first().click(); await page.waitForTimeout(400);
@@ -149,8 +183,13 @@ const server = http.createServer((req, res) => {
     const pop = page.waitForEvent('popup', { timeout: 8000 }).catch(() => null); await page.getByRole('button', { name: /Open printable PDF/i }).first().click(); const w = await pop; await page.waitForTimeout(2500); if (w) await w.close().catch(() => {});
     const close = page.getByRole('button', { name: /close/i }).first(); if (await close.isVisible().catch(() => false)) await close.click(); await page.waitForTimeout(300);
     await page.getByRole('button', { name: 'Label Attached' }).click(); await page.waitForTimeout(1500); });
-  await step('p2-placed', async () => { await page.getByText('P-08', { exact: true }).first().click(); await page.waitForTimeout(400); await page.getByTestId('pa-confirm-yes').click(); await page.waitForTimeout(3000);
-    ok([...sessions.values()][0].pallets[1].loc === 'P-08', 'pallet 2 placed at P-08'); });
+  await step('p2-taken', async () => { await page.locator('[data-code="P-08"]').click(); await page.waitForTimeout(400); await page.getByRole('button', { name: 'Place Pallet' }).click(); await page.waitForTimeout(300);
+    await page.getByText('Spot clear · Pallet placed').click(); await page.getByRole('button', { name: 'Confirm', exact: true }).click(); await page.waitForTimeout(1500);
+    ok(await page.getByText('That spot is taken. Choose another spot.').isVisible(), 'place: Nexus location_full → "That spot is taken. Choose another spot."'); });
+  await dump('place-taken');
+  await step('p2-placed', async () => { await page.locator('[data-code="P-09"]').click(); await page.waitForTimeout(400); await page.getByRole('button', { name: 'Place Pallet' }).click(); await page.waitForTimeout(300);
+    await page.getByText('Spot clear · Pallet placed').click(); await page.getByRole('button', { name: 'Confirm', exact: true }).click(); await page.waitForTimeout(3200);
+    ok([...sessions.values()][0].pallets[1].loc === 'P-09', 'pallet 2 placed at P-09 after choosing another spot'); });
   await dump('complete');
   ok(await page.getByRole('button', { name: 'Shipment Completed' }).isDisabled().catch(() => true), 'complete: nothing is signed without a signature');
   await step('signed-drawn', async () => { const c = page.getByRole('img', { name: 'Signature area' }); const b = await c.boundingBox();

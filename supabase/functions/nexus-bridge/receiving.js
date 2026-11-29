@@ -88,7 +88,78 @@ async function shipmentNexus(ctx, sessionId) {
 }
 const blockedOrChanged = (e) => { const m = plain(e, 'The request could not be completed.'); return /changed since|Review it again/i.test(m) ? { state: 'changed', message: m } : { state: 'blocked', message: m }; };
 
+
+// ---------- Place step: Souled's focused placement (live-pallets.tsx guided branch + nexus.functions nexusPlace) ----------
+const PLACED = /^(P-(0[1-9]|[1-5][0-9]|6[0-6])|STG-0[12])$/;
+/** Souled movementDestinations (lib/nexus/production-map.ts), from one fresh map + occupancy read: open, empty numbered positions
+ *  with free room, open empty staging spots, and the shared zone first when open. The dock is never a destination. */
+export function destinationsOf(map, occupancy) {
+  const kinds = new Map((map.positions || []).map((p) => [p.code, p.kind]));
+  const drawn = (map.positions || []).filter((p) => p.x !== null && p.x !== undefined).map((p) => p.code);
+  const open = new Set((occupancy.locations || []).filter((l) => {
+    if (l.status !== 'open' || l.used !== 0) return false;
+    const k = kinds.get(l.code);
+    if (k === 'staging') return l.capacity === null && l.free === null;
+    return k === 'pallet' && l.free !== null && l.free > 0;
+  }).map((l) => l.code));
+  const codes = drawn.filter((c) => open.has(c));
+  if ((occupancy.locations || []).some((l) => l.code === ZONE && l.status === 'open')) codes.unshift(ZONE);
+  return codes;
+}
+// ShipBay's journal states in Souled's words: pending = sent or not sent, no answer (Confirm Placement re-sends the same key);
+// out_of_sync = Nexus holds it and ShipBay could not record it (needs a manager).
+const opState = (s) => (s === 'pending' ? 'uncertain' : s === 'out_of_sync' ? 'review' : s);
+const outcome = (r) => (r.body.ok ? { state: 'applied' } : r.body.error === 'out_of_sync' ? { state: 'review' }
+  : r.body.pending || r.body.waiting ? { state: 'uncertain' } : { state: 'refused', code: r.body.error || 'refused' });
+async function placeStatus(ctx, code) {
+  let rows; try { rows = await ctx.user.rpc('rcv_floor_pallets', { p_inbound: null }); } catch { return { ok: false, message: 'Guided receiving records could not be loaded.' }; }
+  const guidedRow = (rows || []).find((p) => String(p.code).toUpperCase() === code);
+  const [m, o] = await Promise.all([ctx.nx.call('GET', '/v1/map'), ctx.nx.call('GET', '/v1/occupancy')]);
+  if (m.status !== 200 || o.status !== 200 || !m.body || !o.body || m.body.ok === false || o.body.ok === false) return { ok: false, message: 'Nexus could not be checked. Nothing was changed.' };
+  let current = null, zoneStatus = null;
+  for (const l of o.body.locations || []) {
+    if (!(l.your_pallets || []).some((x) => String(x).toUpperCase() === code)) continue;
+    current = l.code; if (l.code === ZONE) zoneStatus = ((l.your_pallets_status || []).find((x) => String(x.pallet).toUpperCase() === code) || {}).zone_status || null;
+  }
+  let open = []; try { open = (await ctx.user.rpc('wms_nexus_ops_open', {})) || []; } catch { /* no journal access: no outstanding request shown */ }
+  const op = open.filter((x) => String(x.pallet).toUpperCase() === code).pop() || null;
+  return { ok: true, state: 'status', current, currentZoneStatus: zoneStatus, destinations: destinationsOf(m.body, o.body), legacy: !guidedRow,
+    operation: op ? { id: op.op, state: opState(op.state), to: op.to || null, action: op.kind } : null };
+}
+
 export const receivingRoutes = [
+  // Souled productionWarehouseMap: the Nexus map and occupancy, read fresh with ShipBay's key; parsed in the browser by Souled's pinned parser.
+  { method: 'GET', match: /^\/rcv\/map$/, run: async (ctx) => {
+    const [m, o] = await Promise.all([ctx.nx.call('GET', '/v1/map'), ctx.nx.call('GET', '/v1/occupancy')]);
+    if (m.status !== 200 || o.status !== 200) return ctx.fail(m.status === 0 || o.status === 0 ? 503 : 502, 'nexus_no_answer', 'Current Nexus occupancy is unavailable. Refresh the map to try again.');
+    return ctx.send({ ok: true, floor: { warehouse: ctx.cfg.floor, test: ctx.cfg.mode !== 'production' }, map: m.body, occupancy: o.body });
+  } },
+  // Souled nexusPlace for the guided Place step: status | submit (RCV-OUT → numbered or staging position) | retry of the outstanding request.
+  // ShipBay's journaled move underneath (wms_move_begin → Nexus → wms_nexus_op_commit); the journal's guided gate decides what may move.
+  { method: 'POST', match: /^\/rcv\/place$/, run: async (ctx) => {
+    const code = String(ctx.body.pallet || '').trim().toUpperCase(); if (!/^[A-Z0-9._:-]{1,64}$/.test(code)) return ctx.fail(400, 'bad_request', 'Scan the pallet label.');
+    const mode = ctx.body.mode;
+    if (mode === 'status') return ctx.send({ ok: true, result: await placeStatus(ctx, code) });
+    if (mode === 'submit') {
+      const to = String(ctx.body.to || '').trim().toUpperCase(); if (!PLACED.test(to)) return ctx.fail(400, 'bad_request', 'Choose an open numbered position (P-01 to P-66) or staging spot.');
+      const stop = await ready(ctx, { pallet: code, positions: [to] }); if (stop) return stop;
+      let op; try { op = await ctx.user.rpc('wms_move_begin', { p_psku: code, p_location: to }); }
+      catch (e) { return ctx.send({ ok: true, result: { ok: true, state: 'operation', operation: { state: 'refused', code: 'refused_by_shipbay', message: plain(e, 'ShipBay refused the request.') } } }); }
+      return ctx.send({ ok: true, result: { ok: true, state: 'operation', operation: outcome(await send(ctx, op)) } });
+    }
+    if (mode === 'retry') {
+      const id = uuid(ctx.body.requestId); if (!id) return ctx.fail(400, 'bad_request', 'No request to confirm.');
+      let open = []; try { open = (await ctx.user.rpc('wms_nexus_ops_open', {})) || []; } catch { /* below */ }
+      const mine = open.find((x) => x.op === id && String(x.pallet).toUpperCase() === code);
+      if (!mine) return ctx.send({ ok: true, result: { ok: true, state: 'operation', operation: { state: 'refused', code: 'not_outstanding' } } });
+      if (mine.state === 'out_of_sync') return ctx.send({ ok: true, result: { ok: true, state: 'operation', operation: { state: 'review' } } });
+      const stop = await ready(ctx, { pallet: code, positions: [mine.to, mine.from] }); if (stop) return stop;
+      const op = ((await ctx.service.rpc('wms_nexus_ops_pending', {})) || []).find((x) => x.op === id);
+      if (!op) return ctx.send({ ok: true, result: { ok: true, state: 'operation', operation: { state: 'refused', code: 'not_outstanding' } } });
+      return ctx.send({ ok: true, result: { ok: true, state: 'operation', operation: outcome(await send(ctx, op)) } });
+    }
+    return ctx.fail(400, 'bad_request', 'Unknown placement request.');
+  } },
   { method: 'POST', match: /^\/rcv\/pallet-delete\/preview$/, run: async (ctx) => {
     const id = uuid(ctx.body.pallet); if (!id) return ctx.fail(400, 'bad_request', 'Choose a pallet.');
     const actor = await actorOf(ctx); if (!actor) return ctx.fail(403, 'not_staff', 'Only the owner can delete pallets.');

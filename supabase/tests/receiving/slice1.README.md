@@ -44,3 +44,19 @@ none; a confirmed 100 per case is kept on the booking line · C4 discrepancy rec
 to pallet / line / receipt; a correction 10→4 damaged and +5 missing reduces and opens records like Souled; open list 5 ·
 D3 Pallets & Reconciliation lists all 15 ShipBay pallets (guided, booking, none).
 Fix found by this test: dev_047 (alias clash in the case-size query).
+
+## Slice 7/8 — Pallets & Reconciliation, release journal, Place step (dev `gdoaonsasbsperqjuurm`, 2026-11-29, every test rolled back)
+
+Reconciliation (dev_046, dev_048, dev_049 release check):
+- R0/R1 reverse receipt: scope shows 1 receipt, no blockers; unreceive → `pending_physical` ("Still physically placed … Locations kept until a confirmed removal"), pallet stock 0, booking line received back to 0.
+- P1–P7 two-click Delete Pallet: preview 50 units / 50 reversed / release needed; confirm refused when Nexus shows another position or cannot be read; confirm → `release_pending`, pallet void and still holding RCV-OUT, stock 0, session closed; same key → duplicate; confirm-release refused until Nexus released it; after the journaled release → `resolved`, status `deleted`, nothing pending.
+- S1–S3 Delete Shipment: preview 40 accepted / 40 reversed / closes the active session; confirm → `release_pending`, session cancelled; the floor sees "Receiving Cancelled — This shipment was closed by an administrator."
+- L1–L3 legacy pallet (booking-linked, no receipt): delete refused ("100 units … not linked to a receipt on record"); attribution shows the booking, links nothing; the admin's check is recorded in History.
+- T1 transfer between two clients refused. History kinds: attribution, cancel_session, delete_pallet, delete_shipment, release_confirmed, unreceive.
+- Fix found and applied (dev_049): the release confirmation looked at the newest journal row, which can tie on a timestamp; it now looks for a release Nexus accepted after the deletion.
+
+Guided move gate (dev_050, Souled `guidedMoveRefusal` on the journal):
+- G1 unregistered → P-12 refused; G2 registered, uncounted → refused; G3 counted, label not acknowledged → refused; G4 counted + labelled → P-12 placed; G5 placed pallet moves normally; G6 legacy pallet (PSKU-000104) not gated.
+
+Bridge: 28/28 (`node --test supabase/tests/bridge/*.mjs`), incl. 9 new: destinations, /rcv/map, /rcv/place status/submit/retry, delete preview/confirm/release, blockers, Nexus down.
+Browser (`wms/test/guided-e2e`): 24/24 incl. the focused Place step (other company shown, Place off until a spot, Confirm off until "Spot clear · Pallet placed", no answer → "Not confirmed yet" → Confirm Placement re-sends the same request, location_full → "That spot is taken", success animation). Warehouse Map regression 41/41. Unit 56/56.
