@@ -8,12 +8,12 @@ import { receivingRoutes, observe } from '../../functions/nexus-bridge/receiving
 const ENV = { NEXUS_BRIDGE_MODE: 'production', SUPABASE_URL: 'https://poxlczzkpztmoiixyrth.supabase.co', NEXUS_PRODUCTION_READ_KEY: 'read', NEXUS_PRODUCTION_API_KEY: 'move', NEXUS_PALLET_MOVES: 'on' };
 const SID = '11111111-1111-4111-8111-111111111111', SP1 = '22222222-2222-4222-8222-222222222222', SP2 = '33333333-3333-4333-8333-333333333333';
 const ACTOR = '44444444-4444-4444-8444-444444444444';
-const session = (over = {}) => ({ id: SID, poId: 'b1', pallets: [{ id: SP1, code: 'SB-PAL-000112', countedAt: null, labelAckAt: null }, { id: SP2, code: 'SB-PAL-000113', countedAt: '2026-11-29', labelAckAt: '2026-11-29' }], ...over });
+const session = (over = {}) => ({ id: SID, poId: '55555555-5555-4555-8555-555555555555', pallets: [{ id: SP1, code: 'SB-PAL-000112', countedAt: null, labelAckAt: null }, { id: SP2, code: 'SB-PAL-000113', countedAt: '2026-11-29', labelAckAt: '2026-11-29' }], ...over });
 
 function rig({ occupancy, sess = session(), nexusDown = false, refuse = null } = {}) {
   const calls = []; const sent = [];
   const userRpc = async (fn, args) => { calls.push(['user', fn, args]);
-    if (fn === 'is_wms_staff') return true; if (fn === 'rcv_whoami') return ACTOR; if (fn === 'rcv_session') return sess; if (fn === 'rcv_sessions_list') return [{ id: SID, poId: 'b1' }];
+    if (fn === 'is_wms_staff') return true; if (fn === 'rcv_whoami') return ACTOR; if (fn === 'rcv_session') return sess; if (fn === 'rcv_floor_pallets') return [{ spId: SP1, deliveryId: SID, poId: '55555555-5555-4555-8555-555555555555', code: 'SB-PAL-000112', counted: false, labelled: false, held: false }, { spId: SP2, deliveryId: SID, poId: '55555555-5555-4555-8555-555555555555', code: 'SB-PAL-000113', counted: true, labelled: true, held: false }, { spId: 'x', deliveryId: 'other', poId: '55555555-5555-4555-8555-555555555555', code: 'SB-PAL-000200', counted: true, labelled: true, held: false }];
     if (fn === 'rcv_registration_target') { if (refuse) throw new Error(refuse); return { pallet: 'SB-PAL-000112', palletId: 'p1' }; }
     if (fn === 'wms_zone_begin') return { op: 'o1', kind: 'assign', pallet: args.p_psku, to: 'RCV-OUT', key: 'k1', by: 'Floor One', zone_status: args.p_zone_status };
     return null; };
@@ -76,7 +76,11 @@ test('sign and finalize: placements come only from the fresh read; Nexus down me
   const down = rig({ nexusDown: true }); const sd = await down.run('POST', '/rcv/sign', { session: SID, key: 'sign-key-123', method: 'drawn', signature: 'M1 1 L2 2' });
   assert.equal(sd.status, 503); assert.ok(!down.calls.some(([, fn]) => fn === 'rcv_sign_completion_trusted'));
   const f = await r.run('POST', '/rcv/finalize', { session: SID, expected: [], note: 'supplier closed the order' });
-  assert.equal(f.status, 200); assert.equal(r.calls.find(([, fn]) => fn === 'rcv_finalize_booking_trusted')[2].p_placements.length, 2);
+  assert.equal(f.status, 200); assert.equal(r.calls.find(([, fn]) => fn === 'rcv_finalize_booking_trusted')[2].p_placements.length, 3, 'finalize checks every session of the booking');
+  const fl = await r.run('POST', '/rcv/floor', { poIds: ['55555555-5555-4555-8555-555555555555'] });
+  assert.equal(fl.body.ok, true); assert.deepEqual(fl.body.pallets.map((p) => p.location), ['P-05', 'STG-01', null]);
+  const bad = await r.run('POST', '/rcv/floor', { poIds: ['not-a-uuid'] }); assert.equal(bad.status, 400);
+  const dn = rig({ nexusDown: true }); const fd = await dn.run('POST', '/rcv/floor', { poIds: null }); assert.equal(fd.body.ok, false); assert.match(fd.body.message, /Nothing is counted as put away/);
 });
 
 test('body size: receiving routes take a drawn signature; every other route keeps the 4 KB limit', async () => {

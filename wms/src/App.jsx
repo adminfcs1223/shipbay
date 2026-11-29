@@ -11,6 +11,9 @@ import SharedCalendar from './SharedCalendar.jsx';
 import { ENABLED as CALENDAR } from './nexusSource.js';
 import WarehouseMap from './WarehouseMap.jsx';
 import { BRIDGE, useBridgeToken } from './nexusBridge.js';
+import { GUIDED } from './receiving/flag.js';
+import { lazy, Suspense } from 'react';
+const GuidedReceiving = lazy(() => import('./receiving/GuidedReceiving.tsx'));
 import VersionWatch from './VersionWatch.jsx';
 
 useBridgeToken(async () => (await getAccess())?.token || null);
@@ -19,6 +22,7 @@ const NAV = [
   ['today', 'Dashboard', 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4'],
   ['calendar', 'Calendar', 'M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 14h3M13 14h3'],
   ['receive', 'Receiving', 'M3 7h13l5 5v7H3zM16 7v5h5M7 19v-5h6v5'],
+  ['guided', 'Guided receiving', 'M3 7h13l5 5v7H3zM16 7v5h5M7 15l2 2 4-4'],
   ['map', 'Warehouse Map', 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15'],
   ['pallets', 'Pallets', 'M3 6h18v5H3zM5 11v7M19 11v7M12 11v7M3 18h18'],
   ['orders', 'Orders', 'M6 4h12v17l-3-2-3 2-3-2-3 2zM9 9h6M9 13h6'],
@@ -64,7 +68,7 @@ function Standalone() {
 
 function Shell({ me }) {
   // the old #putaway and #locations addresses open the Warehouse Map, which replaced both
-  const [page, setPage] = useState(() => { const h = window.location.hash; if (BRIDGE && ['#map', '#putaway', '#locations'].includes(h)) return 'map';
+  const [page, setPage] = useState(() => { const h = window.location.hash; if (BRIDGE && ['#map', '#putaway', '#locations'].includes(h)) return 'map'; if (GUIDED && h.startsWith('#guided')) return 'guided';
     return ['#receive', ...(PALLET_SCREEN ? ['#pallets'] : []), '#orders', ...(CALENDAR ? ['#calendar'] : [])].includes(h) ? h.slice(1) : 'today'; });
   const [startBrand, setStartBrand] = useState(null);   // a brand handed from Today to Orders
   const [orgs, setOrgs] = useState(null);
@@ -84,7 +88,9 @@ function Shell({ me }) {
     setOrgs(o.data || []); setPallets(p.data || []); setLocations(l.data || []);
   };
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, []);
-  useEffect(() => { history.replaceState(null, '', page === 'today' ? '#' : `#${page}`); }, [page]);
+  useEffect(() => { if (page === 'guided' && window.location.hash.startsWith('#guided')) return; history.replaceState(null, '', page === 'today' ? '#' : `#${page}`); }, [page]);
+  // the guided receiving screens move between steps (and back to Receiving) through the address hash
+  useEffect(() => { const f = () => { const h = window.location.hash; if (GUIDED && h.startsWith('#guided')) setPage('guided'); else if (h === '#receive') setPage('receive'); }; window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
 
   const brandName = (id) => (orgs || []).find((o) => o.id === id)?.name || 'Unknown brand';
   const merge = (rows) => setPallets((cur) => { const m = new Map((cur || []).map((r) => [r.id, r])); rows.forEach((r) => m.set(r.id, { ...m.get(r.id), ...r })); return [...m.values()].sort((a, b) => (b.received_at > a.received_at ? 1 : b.received_at < a.received_at ? -1 : b.batch_pos - a.batch_pos)); });
@@ -94,7 +100,7 @@ function Shell({ me }) {
     <div className="wms">
       <aside className="rail">
         <div className="mark"><img src="/brand/13-mono-horizontal-white.svg" alt="shipbay." /><span>WMS</span></div>
-        <nav>{NAV.filter(([k]) => (PALLET_SCREEN || k !== 'pallets') && (CALENDAR || k !== 'calendar') && (BRIDGE || k !== 'map')).map(([k, label, d]) => (
+        <nav>{NAV.filter(([k]) => (PALLET_SCREEN || k !== 'pallets') && (CALENDAR || k !== 'calendar') && (BRIDGE || k !== 'map') && (GUIDED || k !== 'guided')).map(([k, label, d]) => (
           <button key={k} className={page === k ? 'on' : ''} onClick={() => { setFind(''); setPage(k); setNavTick((t) => t + 1); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>{label}
           </button>
@@ -112,6 +118,7 @@ function Shell({ me }) {
         {page === 'receive' && <Receive me={me} orgs={orgs} pallets={pallets} brandName={brandName} merge={merge} open={open} />}
         {PALLET_SCREEN && page === 'pallets' && <Pallets key={navTick} me={me} orgs={orgs} pallets={pallets} locations={locations} brandName={brandName} merge={merge} find={find} setFind={setFind} />}
         {CALENDAR && page === 'calendar' && <SharedCalendar key={navTick} go={(k) => { setFind(''); setPage(k); }} />}
+        {GUIDED && page === 'guided' && <Suspense fallback={null}><GuidedReceiving me={me} /></Suspense>}
         {BRIDGE && page === 'map' && <WarehouseMap key={navTick} go={(k) => { setFind(''); setPage(k); }} />}
         <div className="phonewho"><span>{me.full_name || me.email}{me.employee_no ? ` · Employee ${me.employee_no}` : ''}</span><button onClick={() => signOut()}>{me.employee_no ? 'Switch employee' : 'Sign out'}</button></div>
       </main>

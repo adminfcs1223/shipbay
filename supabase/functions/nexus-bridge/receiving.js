@@ -26,18 +26,18 @@ export async function observe(nx, codes) {
   return { asOf: o.body.as_of || new Date().toISOString(), at };
 }
 
-/** Every pallet of one session with a fresh Nexus position. Fails closed. */
-async function sessionFloor(ctx, sessionId) {
-  let s; try { s = await ctx.user.rpc('rcv_session', { p_session: sessionId }); } catch (e) { return { ok: false, status: 404, message: plain(e, 'Receiving session not found.') }; }
-  const pallets = s.pallets || [];
+/** Souled guidedFloor: every guided pallet (optionally of some bookings) with a fresh Nexus position. Fails closed. */
+async function guidedFloor(ctx, poIds) {
+  let rows; try { rows = await ctx.user.rpc('rcv_floor_pallets', { p_inbound: poIds }); } catch { return { ok: false, status: 409, message: 'Guided receiving records could not be loaded.' }; }
   try {
-    const { asOf, at } = await observe(ctx.nx, pallets.map((p) => p.code));
-    return { ok: true, asOf, session: s, pallets: pallets.map((p) => ({ ...at.get(String(p.code).toUpperCase()), spId: p.id, counted: !!p.countedAt, labelled: !!p.labelAckAt,
-      held: Array.isArray(p.quarantine) && p.quarantine.length > 0 })) };
+    const { asOf, at } = await observe(ctx.nx, (rows || []).map((p) => p.code));
+    return { ok: true, asOf, pallets: (rows || []).map((p) => ({ ...at.get(String(p.code).toUpperCase()), spId: p.spId, deliveryId: p.deliveryId, poId: p.poId,
+      labelled: !!p.labelled, counted: !!p.counted, held: !!p.held })) };
   } catch {
     return { ok: false, status: 503, message: 'Nexus could not verify where the pallets stand right now. Nothing is counted as put away.' };
   }
 }
+const uuids = (v) => (v === null || v === undefined ? null : Array.isArray(v) && v.length <= 200 && v.every((x) => uuid(x)) ? v : undefined);
 
 const actorOf = async (ctx) => { try { return await ctx.user.rpc('rcv_whoami', {}); } catch { return null; } };
 
@@ -48,11 +48,11 @@ export const receivingRoutes = [
     let t; try { t = await ctx.user.rpc('rcv_registration_target', { p_sp: sp }); } catch (e) { return ctx.fail(409, 'refused_by_shipbay', plain(e, 'ShipBay refused the request.')); }
     return request(ctx, 'wms_zone_begin', { p_psku: t.pallet, p_zone_status: 'inbound' }, { pallet: t.pallet, positions: [ZONE] });
   } },
-  // Where every pallet of a session stands right now, from Nexus
-  { method: 'GET', match: /^\/rcv\/floor$/, run: async (ctx) => {
-    const id = uuid(ctx.query.get('session')); if (!id) return ctx.fail(400, 'bad_request', 'Which shipment?');
-    const f = await sessionFloor(ctx, id);
-    return f.ok ? ctx.send({ ok: true, asOf: f.asOf, pallets: f.pallets }) : ctx.fail(f.status, 'not_verified', f.message);
+  // Where the guided pallets stand right now, from Nexus (Souled: guidedFloorFn). The answer is ok:false, never an error page.
+  { method: 'POST', match: /^\/rcv\/floor$/, run: async (ctx) => {
+    const ids = uuids(ctx.body.poIds); if (ids === undefined) return ctx.fail(400, 'bad_request', 'Invalid PO list');
+    const f = await guidedFloor(ctx, ids);
+    return ctx.send(f.ok ? f : { ok: false, message: f.message });
   } },
   // Count one pallet (Souled: guidedBook)
   { method: 'POST', match: /^\/rcv\/book$/, run: async (ctx) => {
@@ -80,11 +80,12 @@ export const receivingRoutes = [
     const id = uuid(ctx.body.session); if (!id) return ctx.fail(400, 'bad_request', 'Shipment not found.');
     const actor = await actorOf(ctx); if (!actor) return ctx.fail(403, 'not_staff', 'Warehouse access denied.');
     const method = ctx.body.method === 'drawn' || ctx.body.method === 'staff_assisted' ? ctx.body.method : null; if (!method) return ctx.fail(400, 'bad_request', 'Malformed request.');
-    const f = await sessionFloor(ctx, id); if (!f.ok) return ctx.fail(f.status, 'not_verified', 'Pallet locations can\'t be checked right now. Try again.');
+    let s; try { s = await ctx.user.rpc('rcv_session', { p_session: id }); } catch { return ctx.fail(404, 'not_found', 'Shipment not found.'); }
+    const f = await guidedFloor(ctx, [s.poId]); if (!f.ok) return ctx.fail(f.status, 'not_verified', 'Pallet locations can\'t be checked right now. Try again.');
     try {
       const r = await ctx.service.rpc('rcv_sign_completion_trusted', { p_actor: actor, p_session: id, p_key: String(ctx.body.key ?? ''), p_method: method,
         p_signature: method === 'drawn' ? String(ctx.body.signature ?? '') : null, p_note: method === 'staff_assisted' ? String(ctx.body.note ?? '') : null,
-        p_placements: f.pallets.map((x) => ({ spId: x.spId, location: x.location })), p_verified_at: new Date().toISOString() });
+        p_placements: f.pallets.filter((x) => x.deliveryId === id).map((x) => ({ spId: x.spId, location: x.location })), p_verified_at: new Date().toISOString() });
       return ctx.send({ ok: true, ...r });
     } catch (e) { return ctx.fail(409, 'refused_by_shipbay', plain(e, 'Not saved. Try again.')); }
   } },
@@ -93,10 +94,8 @@ export const receivingRoutes = [
     const id = uuid(ctx.body.session); if (!id) return ctx.fail(400, 'bad_request', 'Shipment not found.');
     const actor = await actorOf(ctx); if (!actor) return ctx.fail(403, 'not_staff', 'Only a ShipBay admin can finalize this booking.');
     let s; try { s = await ctx.user.rpc('rcv_session', { p_session: id }); } catch { return ctx.fail(404, 'not_found', 'Shipment not found.'); }
-    let all; try { all = await ctx.user.rpc('rcv_sessions_list', {}); } catch { return ctx.fail(409, 'refused_by_shipbay', 'Pallet progress could not be verified.'); }
-    const same = (all || []).filter((x) => x.poId === s.poId).map((x) => x.id);
-    const placements = [];
-    for (const sid of same) { const f = await sessionFloor(ctx, sid); if (!f.ok) return ctx.fail(f.status, 'not_verified', f.message); for (const x of f.pallets) placements.push({ spId: x.spId, location: x.location }); }
+    const f = await guidedFloor(ctx, [s.poId]); if (!f.ok) return ctx.fail(f.status, 'not_verified', f.message);
+    const placements = f.pallets.map((x) => ({ spId: x.spId, location: x.location }));
     try {
       const r = await ctx.service.rpc('rcv_finalize_booking_trusted', { p_actor: actor, p_session: id, p_expected: ctx.body.expected ?? [], p_placements: placements,
         p_verified_at: new Date().toISOString(), p_note: String(ctx.body.note ?? '') });

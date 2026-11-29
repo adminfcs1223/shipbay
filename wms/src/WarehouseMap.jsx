@@ -112,8 +112,9 @@ function Legend({ counts }) {
   return <p className="wm-legend" data-testid="wm-legend">{Object.entries(TONES).map(([k, c]) => <span key={k}><i style={{ background: c.bg, borderColor: c.bd }} />{c.label} <b>{num(counts[k] || 0)}</b></span>)}</p>;
 }
 
-export default function WarehouseMap({ go }) {
-  const [mode, setMode] = useState('place');
+// Guided receiving (Souled transfer) opens the map on one pallet in Move mode and is told when Nexus confirmed it (onApplied).
+export default function WarehouseMap({ go, initialPallet = null, initialMode = 'place', onApplied = null }) {
+  const [mode, setMode] = useState(initialMode);
   const [psku, setPsku] = useState(null); const [pallet, setPallet] = useState(null);   // pallet id entered, and what ShipBay knows of it
   const [atRaw, setAt] = useState('');                    // position as typed, scanned or tapped
   const at = loc(atRaw);
@@ -128,7 +129,7 @@ export default function WarehouseMap({ go }) {
     if (s.ok && s.connection !== 'off') { const r = await bridge('/reconcile'); setExc(r.ok ? r.exceptions || null : null); }   // floor staff get 403: the section does not show
   };
   useEffect(() => {
-    refresh(); const t = setInterval(refresh, REFRESH_MS); const vis = () => { if (document.visibilityState === 'visible') refresh(); };
+    refresh(); if (initialPallet) identify(initialPallet); const t = setInterval(refresh, REFRESH_MS); const vis = () => { if (document.visibilityState === 'visible') refresh(); };
     document.addEventListener('visibilitychange', vis);
     supabase.rpc('wms_brands').then(({ data }) => setBrands(data || []), () => {});
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
@@ -153,7 +154,7 @@ export default function WarehouseMap({ go }) {
 
   const call = async (path, body, done) => {
     setBusy(true); setLast(null); const r = await bridge(path, { method: 'POST', body }); setBusy(false);
-    if (r.ok) { beep('ok'); reset(); setLast({ tone: 'ok', ...done(r) }); }
+    if (r.ok) { beep('ok'); reset(); setLast({ tone: 'ok', ...done(r) }); if (onApplied) onApplied(r.location || null); }
     else if (r.pending || r.status === 0) { beep('bad'); setLast({ tone: 'wait', title: 'Not confirmed.', text: r.message, again: () => call(path, body, done) }); }
     else { beep('bad'); setLast({ tone: 'bad', title: r.error === 'out_of_sync' ? 'Needs an admin.' : 'Not done.', text: r.message || 'The request was refused.' }); if (!KEEP_PALLET.includes(r.error)) reset(); }
     refresh();
