@@ -27,3 +27,10 @@ S1 sign before every pallet is counted and labelled refused · S2 pallet still i
 duplicate; signature keeps the verified position · S5 second signature refused · S6 signature row cannot be changed ·
 F1 floor login cannot finalize · F2 note required · F3 admin finalizes: 10 units short on line 1 → booking "discrepancy", shortages
 kept on the booking, booking leaves the open list, session shows the final declaration and the signature · L session list.
+
+# Slice 5 — receipt corrections (dev, 2026-11-29): all as expected, rolled back
+C1 floor login refused (ShipBay admin only) · C2 +20 sellable needs "physically here" confirmation; preview changes nothing ·
+C3 reason required, stale version refused, duplicate line refused, cases ≠ sellable+damaged+missing refused · C4 300 → 280 good
++ 20 damaged: ledger "adjust −20 SB-PAL-… corrected" at the pallet's position, booking line 280/20, receipt version +1 ·
+C5 same request key = the recorded correction, nothing twice · C6/C7 after 60 were picked, at most 40 can be taken away ·
+C8 +10 confirmed: stock 50 (100 + 10 − 60 picked), booking line 110 · H history and pallet list.
