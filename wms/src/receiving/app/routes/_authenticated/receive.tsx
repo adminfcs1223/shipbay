@@ -647,7 +647,8 @@ function InspectStep({ s, p, onSaved }: { s: GuidedSession; p: GuidedPallet; onS
 /* ---------- 03 Count: product-led visual counter with Yes/No exception questions ---------- */
 
 type Phase = "count" | "damaged";
-type Draft = { groups: CaseGroup[]; loose: number; damaged: number; missing: number; held: number; advanced: boolean; answered: boolean; damagedAsked?: boolean };
+// ShipBay: perCaseOk is false only while a product has no case size on file and the employee has not yet confirmed it.
+type Draft = { groups: CaseGroup[]; loose: number; damaged: number; missing: number; held: number; advanced: boolean; answered: boolean; damagedAsked?: boolean; perCaseOk?: boolean };
 type WrongDraft = { description: string; qty: number };
 type CountDraft = { drafts: Record<string, Draft>; wrong: WrongDraft[]; active: string; phase: Phase; reviewing: boolean; after?: "next" | "review" | "count"; note?: string };
 const outstanding = (l: GuidedLine) => Math.max(0, l.qtyOrdered - l.qtyReceived - l.qtyDamaged);
@@ -664,7 +665,7 @@ function CountStep({ s, p, onSaved }: { s: GuidedSession; p: GuidedPallet; onSav
   const skus = useQuery(guidedSkusQuery(s.id));
   const skuOf = (l: GuidedLine) => skus.data?.[l.lineId]?.join(" / ") || "";
   const dk = countKey(s.id, p.id);
-  const blankLine = (l: GuidedLine): Draft => ({ groups: [{ cases: 0, perCase: Math.max(1, l.casePack || 1) }], loose: 0, damaged: 0, missing: 0, held: 0, advanced: false, answered: false });
+  const blankLine = (l: GuidedLine): Draft => ({ groups: [{ cases: 0, perCase: Math.max(1, l.casePack || 1) }], loose: 0, damaged: 0, missing: 0, held: 0, advanced: false, answered: false, perCaseOk: (l.casePack || 0) > 0 });
   const [cd, setCd] = useState<CountDraft>(() => {
     const first = s.lines.find((l) => !savedDone(l)) ?? s.lines[0];
     const b: CountDraft = { drafts: Object.fromEntries(s.lines.map((l) => [l.lineId, blankLine(l)])), wrong: [], active: first?.lineId ?? "", phase: "count", reviewing: false };
@@ -736,7 +737,7 @@ function CountStep({ s, p, onSaved }: { s: GuidedSession; p: GuidedPallet; onSav
   };
   const goNext = () => { const n = nextTarget(); setCd((x) => (n ? { ...x, active: n.lineId, phase: "count" } : { ...x, phase: "count" })); };
   const needsQuestion = (t.nominal > 0 || d.held > 0) && !d.answered;
-  const canLeave = t.valid && (d.held < 1 || holdPhotos > 0) && (d.held <= Math.max(0, t.good));
+  const canLeave = t.valid && (d.held < 1 || holdPhotos > 0) && (d.held <= Math.max(0, t.good)) && (d.perCaseOk !== false || d.groups.every((g) => g.cases < 1));
   const advance = (after: "next" | "review") => {
     if (needsQuestion) { setCd((x) => ({ ...x, phase: "damaged", after })); return; }
     if (after === "next") goNext(); else goReview();
@@ -890,10 +891,11 @@ function CountStep({ s, p, onSaved }: { s: GuidedSession; p: GuidedPallet; onSav
                     <div className="flex flex-col items-center gap-1">
                       <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Units / case</p>
                       <div className="flex items-center gap-1">
-                        <Stepper value={g.perCase} min={1} size="md" label={i === 0 ? "Units per case" : `Units per case, size ${i + 1}`} onChange={(n) => setGroup(i, { perCase: n })} />
+                        <Stepper value={g.perCase} min={1} size="md" label={i === 0 ? "Units per case" : `Units per case, size ${i + 1}`} onChange={(n) => { setGroup(i, { perCase: n }); if (i === 0) upd(line.lineId, { perCaseOk: true }); }} />
                         {i > 0 ? <Button variant="ghost" size="icon" aria-label={`Remove case size ${i + 1}`} onClick={() => updCount(line.lineId, { groups: d.groups.filter((_, j) => j !== i) })}><X className="size-5" /></Button> : null}
                       </div>
-                      {i === 0 ? <p className="text-xs text-muted-foreground">PO: {Math.max(1, line.casePack || 1)}</p> : null}
+                      {i === 0 ? ((line.casePack || 0) > 0 || d.perCaseOk ? <p className="text-xs text-muted-foreground">PO: {(line.casePack || 0) > 0 ? line.casePack : "—"}</p>
+                        : <button type="button" data-testid="confirm-per-case" className="rounded-full border-2 border-warn bg-background px-3 py-1 text-xs font-semibold" onClick={() => upd(line.lineId, { perCaseOk: true })}>No case size on file · Confirm {g.perCase}</button>) : null}
                     </div>
                   </div>
                 ))}

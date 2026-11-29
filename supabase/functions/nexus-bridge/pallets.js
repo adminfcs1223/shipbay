@@ -26,7 +26,7 @@ const nexusBody = (op, cfg = {}) => {
 export { nexusBody };
 const where = (op) => op.to || op.from;
 
-async function send(ctx, op) {
+export async function send(ctx, op) {
   const { nx, service } = ctx;
   // checked again at the last moment. A refusal here leaves ShipBay's journal exactly as it is (the request may have been sent
   // before, with its answer lost, so it is never marked refused here): it waits until a new authorization covers it.
@@ -54,7 +54,7 @@ async function send(ctx, op) {
 }
 
 // before any write: the switch is on and Nexus itself says this key is bound to the expected floor
-async function ready(ctx, scope = {}) {
+export async function ready(ctx, scope = {}) {
   if (!ctx.cfg.palletMoves) return ctx.fail(503, 'pallet_moves_off', 'Placing and releasing pallets through Nexus is switched off here.');
   const stop = ctx.authorize({ ...scope, floorCodesOnly: true }); if (stop) return ctx.fail(stop.status, stop.error, stop.message);
   const floor = await ctx.nx.floorIsExpected();

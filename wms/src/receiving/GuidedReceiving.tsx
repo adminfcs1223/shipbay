@@ -10,7 +10,7 @@ const client = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFoc
 const roleOf = (r: string | null | undefined): Role => (r === "shipbay_admin" ? "owner" : r === "shipbay_staff" || r === "wms_employee" ? "worker" : null);
 
 export default function GuidedReceiving({ me }: { me: { id: string; role: string | null } }) {
-  const store = useMemo(() => ({ role: roleOf(me.role), roleError: null, dataMode: false, user: { id: me.id } }), [me.id, me.role]);
+  const store = useMemo(() => ({ role: roleOf(me.role), roleError: null, dataMode: false, user: { id: me.id }, data: { products: [], purchaseOrders: [] }, reload: async () => {} }), [me.id, me.role]);
   const Page = (Route as unknown as { options: { component: () => JSX.Element } }).options.component;
   return (
     <QueryClientProvider client={client}>

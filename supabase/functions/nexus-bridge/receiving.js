@@ -4,7 +4,7 @@
 //   declaration get their placements from a fresh read too — the browser can never assert a position.
 // Registration into RCV-OUT uses ShipBay's existing zone path (wms_zone_begin → Nexus → wms_nexus_op_commit), so it keeps every
 // existing safeguard: the movement switch, the floor check, the journal and its idempotency key, retry and out-of-sync handling.
-import { request, ZONE } from './pallets.js';
+import { request, ready, send, ZONE } from './pallets.js';
 
 const uuid = (v) => (typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null);
 const plain = (e, fallback) => String(e?.message || fallback).replace(/^.*?ERROR:\s*/, '').slice(0, 300);
@@ -41,7 +41,105 @@ const uuids = (v) => (v === null || v === undefined ? null : Array.isArray(v) &&
 
 const actorOf = async (ctx) => { try { return await ctx.user.rpc('rcv_whoami', {}); } catch { return null; } };
 
+// ---------- Pallets & Reconciliation: Souled pallet-delete.server.ts (delete pallet / shipment, journaled release) ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const RETRY_DELAYS = [1500, 4000];
+/** Souled authoritative(): ShipBay's own pallet id, where Nexus has it right now; null when Nexus cannot be read (the database then refuses). */
+async function authoritative(ctx, code) {
+  try { const o = (await observe(ctx.nx, [code])).at.get(String(code).toUpperCase()); return { current: o ? o.location : null }; } catch { return null; }
+}
+/** Souled finishPalletRelease: release a deleted pallet's position through ShipBay's journaled release, then record the confirmation. */
+export async function finishPalletRelease(ctx, palletId) {
+  let s; try { s = await ctx.user.rpc('rcv_delete_pallet_status', { p_pallet: palletId }); } catch (e) { return { state: 'error', message: plain(e, 'The request could not be completed.') }; }
+  if (s.state === 'gone' || s.state === 'deleted') return { state: 'deleted', message: 'Pallet deleted.' };
+  if (s.state !== 'release_pending') return { state: 'error', message: 'This pallet has not been deleted.' };
+  const pending = (message, retryable = false) => ({ state: 'release_pending', location: s.nexusLocation ?? null, message, ...(retryable ? { retryable } : {}) });
+  const confirm = async () => {
+    try { await ctx.user.rpc('rcv_confirm_release', { p_pallet: palletId, p_key: `del-release:${palletId}` }); }
+    catch (e) { return pending(plain(e, 'Nexus has not confirmed the release yet.')); }
+    return { state: 'deleted', message: `${s.code ?? 'Pallet'} deleted. Location released${s.nexusLocation ? `: ${s.nexusLocation}` : ''}.` };
+  };
+  let st; try { st = await ctx.user.rpc('rcv_release_state', { p_pallet: palletId }); } catch { return pending('The floor status could not be read.', true); }
+  const look = await authoritative(ctx, s.code); if (!look) return pending('Nexus could not be reached. The release will be retried.', true);
+  const op = st && st.op ? st.op : null;
+  if (op && op.kind === 'release' && op.state === 'done' && look.current === null && !st.location) return confirm();
+  if (op && ['pending', 'out_of_sync'].includes(op.state) && op.kind !== 'release') return pending('Another floor movement for this pallet must be settled on the warehouse map first.');
+  if (op && op.state === 'out_of_sync') return pending('The floor release needs a warehouse review before it can finish.');
+  if (look.current === null) return pending('Nexus no longer shows this pallet on the floor, but no release was recorded. Ask the warehouse lead to review it.');
+  const stop = await ready(ctx, { pallet: s.code, positions: [look.current] });
+  if (stop) return pending('The release could not be sent to Nexus right now.', true);
+  let begun; try { begun = await ctx.user.rpc('wms_release_begin', { p_psku: s.code, p_location: look.current, p_reason: 'emptied_and_removed', p_confirmed: true }); }
+  catch (e) { return pending(plain(e, 'ShipBay refused the release.')); }
+  const r = await send(ctx, begun);
+  if (r.body.ok) return confirm();
+  if (r.body.pending || r.status === 503) return pending("Nexus hasn't confirmed the release yet. It will be retried with the same request.", true);
+  return pending('Nexus refused the release. The pallet stays listed until its location is cleared.');
+}
+async function releaseWithRetry(ctx, palletId) {
+  let f = await finishPalletRelease(ctx, palletId);
+  for (const ms of RETRY_DELAYS) { if (f.state !== 'release_pending' || !f.retryable) break; await sleep(ctx.retryDelay ?? ms); f = await finishPalletRelease(ctx, palletId); }
+  return f;
+}
+async function shipmentNexus(ctx, sessionId) {
+  let list; try { list = await ctx.user.rpc('rcv_shipments', {}); } catch { return null; }
+  const sh = (list || []).find((x) => x.id === sessionId); if (!sh) return null;
+  const live = sh.pallets.filter((p) => !p.voided);
+  try { const { at } = await observe(ctx.nx, live.map((p) => p.code)); return Object.fromEntries(live.map((p) => [p.id, at.get(String(p.code).toUpperCase())?.location ?? null])); } catch { return null; }
+}
+const blockedOrChanged = (e) => { const m = plain(e, 'The request could not be completed.'); return /changed since|Review it again/i.test(m) ? { state: 'changed', message: m } : { state: 'blocked', message: m }; };
+
 export const receivingRoutes = [
+  { method: 'POST', match: /^\/rcv\/pallet-delete\/preview$/, run: async (ctx) => {
+    const id = uuid(ctx.body.pallet); if (!id) return ctx.fail(400, 'bad_request', 'Choose a pallet.');
+    const actor = await actorOf(ctx); if (!actor) return ctx.fail(403, 'not_staff', 'Only the owner can delete pallets.');
+    let s; try { s = await ctx.user.rpc('rcv_delete_pallet_status', { p_pallet: id }); } catch (e) { return ctx.fail(403, 'not_owner', plain(e, 'Only the owner can delete pallets.')); }
+    try { return ctx.send({ ok: true, preview: await ctx.service.rpc('rcv_delete_pallet_preview_trusted', { p_actor: actor, p_pallet: id, p_nexus: s.code ? await authoritative(ctx, s.code) : null }) }); }
+    catch (e) { return ctx.fail(409, 'refused_by_shipbay', plain(e, 'The preview could not be prepared.')); }
+  } },
+  { method: 'POST', match: /^\/rcv\/pallet-delete\/confirm$/, run: async (ctx) => {
+    const id = uuid(ctx.body.pallet); if (!id) return ctx.fail(400, 'bad_request', 'Choose a pallet.');
+    const actor = await actorOf(ctx); if (!actor) return ctx.fail(403, 'not_staff', 'Only the owner can delete pallets.');
+    if (ctx.body.alreadyPending !== true) {
+      let s; try { s = await ctx.user.rpc('rcv_delete_pallet_status', { p_pallet: id }); } catch (e) { return ctx.send({ ok: true, result: { state: 'blocked', message: plain(e, 'Only the owner can delete pallets.') } }); }
+      try {
+        const r = await ctx.service.rpc('rcv_delete_pallet_trusted', { p_actor: actor, p_pallet: id, p_version: String(ctx.body.version ?? ''), p_key: String(ctx.body.key ?? ''), p_nexus: s.code ? await authoritative(ctx, s.code) : null });
+        if (r.state === 'deleted') return ctx.send({ ok: true, result: { state: 'deleted', message: 'Pallet deleted.' } });
+      } catch (e) { return ctx.send({ ok: true, result: blockedOrChanged(e) }); }
+    }
+    return ctx.send({ ok: true, result: await releaseWithRetry(ctx, id) });
+  } },
+  { method: 'POST', match: /^\/rcv\/pallet-delete\/finish$/, run: async (ctx) => {
+    const id = uuid(ctx.body.pallet); if (!id) return ctx.fail(400, 'bad_request', 'Choose a pallet.');
+    return ctx.send({ ok: true, result: await finishPalletRelease(ctx, id) });
+  } },
+  { method: 'POST', match: /^\/rcv\/pallet-delete\/resume$/, run: async (ctx) => {
+    let list; try { list = await ctx.user.rpc('rcv_pending_deletes', {}); } catch { return ctx.send({ ok: true, resumed: 0, deleted: 0 }); }
+    const ids = (list || []).map((x) => x.palletId).slice(0, 10); let deleted = 0;
+    for (const id of ids) { try { if ((await finishPalletRelease(ctx, id)).state === 'deleted') deleted++; } catch { /* stays pending; the next open retries it */ } }
+    return ctx.send({ ok: true, resumed: ids.length, deleted });
+  } },
+  { method: 'POST', match: /^\/rcv\/shipment-delete\/preview$/, run: async (ctx) => {
+    const id = uuid(ctx.body.session); if (!id) return ctx.fail(400, 'bad_request', 'Shipment not found.');
+    const actor = await actorOf(ctx); if (!actor) return ctx.fail(403, 'not_staff', 'Only the owner can delete shipments.');
+    try { return ctx.send({ ok: true, preview: await ctx.service.rpc('rcv_delete_shipment_preview_trusted', { p_actor: actor, p_session: id, p_nexus: await shipmentNexus(ctx, id) }) }); }
+    catch (e) { return ctx.fail(409, 'refused_by_shipbay', plain(e, 'The preview could not be prepared.')); }
+  } },
+  { method: 'POST', match: /^\/rcv\/shipment-delete\/confirm$/, run: async (ctx) => {
+    const id = uuid(ctx.body.session); if (!id) return ctx.fail(400, 'bad_request', 'Shipment not found.');
+    const actor = await actorOf(ctx); if (!actor) return ctx.fail(403, 'not_staff', 'Only the owner can delete shipments.');
+    let res; try { res = await ctx.service.rpc('rcv_delete_shipment_trusted', { p_actor: actor, p_session: id, p_version: String(ctx.body.version ?? ''), p_key: String(ctx.body.key ?? ''), p_nexus: await shipmentNexus(ctx, id) }); }
+    catch (e) { return ctx.send({ ok: true, result: blockedOrChanged(e) }); }
+    const rev = res.unitsReversed ? ` ${res.unitsReversed} units reversed.` : '';
+    if (res.state === 'deleted') return ctx.send({ ok: true, result: { state: 'deleted', message: `Shipment deleted.${rev}` } });
+    const pending = [];
+    for (const pid of res.palletIds || []) {
+      let f; try { f = await releaseWithRetry(ctx, pid); } catch { f = { state: 'release_pending', message: 'The floor release could not be completed right now.' }; }
+      if (f.state !== 'deleted') pending.push({ palletId: pid, message: f.message });
+    }
+    if (!pending.length) return ctx.send({ ok: true, result: { state: 'deleted', message: `Shipment deleted. Every floor location was released.${rev}` } });
+    return ctx.send({ ok: true, result: { state: 'release_pending', location: null, pending,
+      message: `Shipment cancelled and stock reversed.${rev} ${pending.length} pallet location${pending.length === 1 ? ' is' : 's are'} still waiting for Nexus; ${pending.length === 1 ? 'it' : 'they'} will be retried.` } });
+  } },
   // Register one pallet of a session INBOUND in RCV-OUT (Souled: nexusRegisterInbound after guided_registration_target)
   { method: 'POST', match: /^\/rcv\/register$/, run: async (ctx) => {
     const sp = uuid(ctx.body.sp); if (!sp) return ctx.fail(400, 'bad_request', 'Pick the pallet.');

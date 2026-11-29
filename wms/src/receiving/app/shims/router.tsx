@@ -13,7 +13,7 @@ export const useLocationState = () => JSON.parse(useSyncExternalStore(subscribe,
 
 export function hrefOf(to: string, search: Search = {}, hash?: string) {
   if (to === "/receive") { const q = new URLSearchParams(Object.entries(search).filter(([, v]) => v != null) as [string, string][]).toString(); return `#guided${q ? `?${q}` : ""}`; }
-  if (to === "/receiving" && hash) return "#reconcile";
+  if (to === "/receiving" && hash) return /history/.test(hash) ? "#reconcile?tab=history" : "#reconcile";
   return "#receive";
 }
 const go = (href: string, replace?: boolean) => {

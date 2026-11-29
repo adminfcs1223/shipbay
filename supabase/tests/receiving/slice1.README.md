@@ -34,3 +34,13 @@ C3 reason required, stale version refused, duplicate line refused, cases ≠ sel
 + 20 damaged: ledger "adjust −20 SB-PAL-… corrected" at the pallet's position, booking line 280/20, receipt version +1 ·
 C5 same request key = the recorded correction, nothing twice · C6/C7 after 60 were picked, at most 40 can be taken away ·
 C8 +10 confirmed: stock 50 (100 + 10 − 60 picked), booking line 110 · H history and pallet list.
+
+# Slice 6 — owner decisions (dev, 2026-11-29): all as expected, rolled back
+D1a a booking line with 205 + 400 units already on earlier-receiving pallets shows 605 received; guided receiving only books the
+remaining 395 (D1c: 7×100 counted, 10 damaged → 385 good + 10 damaged booked, 300 over the booking quarantined as extra — nothing
+received twice) · D1b a booking whose earlier pallet has no recorded quantity is refused until an admin reviews it ·
+D1d review: partially_received / received / uncertain from evidence only · D2a case size from the product (25), none on file shows
+none; a confirmed 100 per case is kept on the booking line · C4 discrepancy records damaged 10, extra 300, held 5, wrong 3, tied
+to pallet / line / receipt; a correction 10→4 damaged and +5 missing reduces and opens records like Souled; open list 5 ·
+D3 Pallets & Reconciliation lists all 15 ShipBay pallets (guided, booking, none).
+Fix found by this test: dev_047 (alias clash in the case-size query).
