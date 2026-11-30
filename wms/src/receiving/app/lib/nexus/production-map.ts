@@ -5,6 +5,12 @@ export const PRODUCTION_MAP_V5 = {
   version: 5,
   checksum: "91d76cdefd051ca8d4f4a45c425b98cd404e05b077816eb9b4e14252f872b191",
 } as const;
+/** Nexus HILLSBOROUGH map v6 (2026-11-29, owner): the right bank is two rows of 13; these four are retired (not_drawn, unavailable). */
+export const PRODUCTION_MAP_V6 = {
+  version: 6,
+  checksum: "67c3c4b39437dce5c940966da0c83efa28e027fe67632d219f323129a5b48b32",
+} as const;
+export const RETIRED_POSITIONS_V6 = ["P-14", "P-15", "P-29", "P-30"] as const;
 export type ZoneStatus = "inbound" | "outbound";
 export const isZoneStatus = (value: unknown): value is ZoneStatus => value === "inbound" || value === "outbound";
 
@@ -36,16 +42,19 @@ const productionStates = new Set(["verified", "initialized", "ready", "forward_o
 
 /** Strict read-only production DTO. Only ShipBay's own zone pallet identifiers are returned (ShipBay adapter: Souled → ShipBay as the own company). */
 export function parseProductionMap(mapAnswer: unknown, occupancy: unknown, now: number, floor: { warehouse: string; test: boolean } = PRODUCTION_FLOOR): ProductionMapData {
-  const pin = obj(mapAnswer) && mapAnswer["map_version"] === 5 ? PRODUCTION_MAP_V5 : NEXUS_PINNED_MAP;
+  const version = obj(mapAnswer) ? mapAnswer["map_version"] : null;
+  const pin = version === 6 ? PRODUCTION_MAP_V6 : version === 5 ? PRODUCTION_MAP_V5 : NEXUS_PINNED_MAP;
   const map = parseRegistryMap(mapAnswer, pin, floor);
-  const zoneEnabled = pin.version === 5;
+  const zoneEnabled = pin.version >= 5;
+  // v6: retired positions are never drawn and never a destination; Nexus lists them under not_drawn and in occupancy (empty).
+  const retired = new Set<string>(pin.version === 6 ? RETIRED_POSITIONS_V6 : []);
   // ShipBay adapter: the Nexus test floor (HILLSBOROUGH-TEST, used by ShipBay's isolated dev build) reports "synthetic"; it is
   // accepted there only. The real floor keeps Souled's approved states unchanged.
   const approved = floor.test ? new Set([...productionStates, "synthetic"]) : productionStates;
   if (!approved.has(map.occupancyState)) refuse("Production map occupancy state is not approved.");
   const registry = new Map([...map.drawn, ...map.unplaced].map((p) => [p.code, p]));
   const expected = new Set([
-    ...Array.from({ length: 66 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`),
+    ...Array.from({ length: 66 }, (_, i) => `P-${String(i + 1).padStart(2, "0")}`).filter((code) => !retired.has(code)),
     "STG-01",
     "STG-02",
     "RCV-DOCK",
@@ -55,8 +64,9 @@ export function parseProductionMap(mapAnswer: unknown, occupancy: unknown, now: 
   const zone = registry.get(PRODUCTION_ZONE);
   if (
     registry.size !== expected.size ||
-    map.drawn.length !== 68 ||
-    map.drawn.filter((p) => p.kind === "pallet").length !== 66 ||
+    map.drawn.length !== 68 - retired.size ||
+    map.drawn.filter((p) => p.kind === "pallet").length !== 66 - retired.size ||
+    [...retired].some((code) => !map.notDrawn.some((n) => n.code === code)) ||
     map.drawn.filter((p) => p.kind === "staging").length !== 2 ||
     dock?.kind !== "dock" ||
     dock.x !== null ||
@@ -84,7 +94,7 @@ export function parseProductionMap(mapAnswer: unknown, occupancy: unknown, now: 
   if (!Number.isFinite(stamp) || stamp > now + 60_000 || now - stamp > 300_000)
     refuse("The production floor observation is stale or has no valid timestamp.");
   if (!approved.has(String(b["occupancy_state"]))) refuse("Production occupancy state is not approved.");
-  if (!Array.isArray(b["locations"]) || b["locations"].length !== expected.size)
+  if (!Array.isArray(b["locations"]) || b["locations"].length !== expected.size + retired.size)
     refuse("Occupancy does not include the complete registered floor.");
   const seen = new Set<string>();
   const positions: RecordedPosition[] = [];
@@ -92,6 +102,11 @@ export function parseProductionMap(mapAnswer: unknown, occupancy: unknown, now: 
     if (!obj(raw) || typeof raw["code"] !== "string") refuse("Malformed occupancy location.");
     const r = raw as Record<string, unknown>;
     const code = r["code"] as string;
+    if (retired.has(code)) {
+      if (seen.has(code) || r["used"] !== 0 || r["status"] === "open") refuse("A retired position is open or holds a pallet.");
+      seen.add(code);
+      continue;
+    }
     const p = registry.get(code);
     if (!p || seen.has(code)) refuse("Unknown or duplicate occupancy code.");
     if (!p) continue;
