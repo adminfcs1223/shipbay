@@ -14,7 +14,7 @@ Nexus (`supabase/tests/bridge/`), **UI-G** = guided-flow browser test (`wms/test
 | 3 | Delivery inspection | Passed (local) | DB T6–T9; UI-G inspect |
 | 4 | Damage photo validation | Passed (DB) | DB T6, B2, B9; not exercised with a real upload in the browser |
 | 5 | Case and individual-unit counting | Passed (local) | DB B9 (cases + loose); UI-G 10 × 30 |
-| 6 | Mixed case sizes | **Not tested** | No scenario with two case sizes on one product line |
+| 6 | Mixed case sizes | PASS (DB) · browser pending | 2026-11-29: no case size on file → line shows none; 0 per case refused; 3×24 + 2×12 + 5 loose − 1 missing = 100 good / 1 missing, 100 on the pallet, both groups stored |
 | 7 | Missing units | Passed (DB) | DB B9, slice 7 R0 |
 | 8 | Damaged units | Passed (DB) | DB B9, C4 records |
 | 9 | Extra and unidentified products | Passed (DB) | DB B9 extra, B12–B13 wrong product |
@@ -36,5 +36,5 @@ Nexus (`supabase/tests/bridge/`), **UI-G** = guided-flow browser test (`wms/test
 | 25 | Legacy pallet compatibility | Passed (DB + UI-R) | DB L1, slice 10 (PSKU-000039 shape); UI-R legacy delete refused |
 | 26 | Customer inventory isolation | Partly | DB transfer and reassign across clients refused; client-login read isolation of rcv_* not tested |
 
-Open before final acceptance: 6, 17, 18, 19 (browser), 26 (client-login isolation), and every item against a hosted bridge and a
-Nexus test floor (none exists — see the project doc).
+Open before final acceptance: browser runs of 6, 17, 18, 19 and 26 on the hosted test site, and every integration item against the
+deployed bridge and the Nexus test environment (nexus-test) — waiting on hosting and the remaining bridge settings (project doc).

@@ -85,3 +85,9 @@ Delete Pallet previews: PSKU-000001 (stored, 100 unlinked) refused; PSKU-000002 
 receiving, cartons carry 100 / 200 / 1000 units) refused — "count as received on booking …"; PSKU-000105 (stored, no receipt) refused.
 Void of PSKU-000002 refused ("still holds received units"). Production check (read only): PSKU-000039 (Vinyl Moon) is the same shape as
 PSKU-000002 — open, booking-linked, one carton, nothing on the books — so the same protection applies to it.
+
+## Slice 11 — C9-06, C9-26, test bookings (dev, 2026-11-29)
+- C9-06 (rolled back): see C9-ACCEPTANCE.md row 6.
+- C9-26 (rolled back, `set local role authenticated` + client claims, so row security applies): see row 26. Fix dev_055 (`20261227_rcv_client_booking_guard.sql`).
+- dev_056 `rcv_dev_new_test_bookings()` (dev only): fresh fictional bookings per call; first set TEST-RCV-2001-A/B/C created and kept.
+- dev_054 (pg_net for calling the bridge from SQL) was refused by the session's permission guard and is not applied.

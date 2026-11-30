@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the WMS for "SHIPBAY TEST — NEXUS STAGING": guided receiving + Pallets & Reconciliation on the development database
+# Builds the WMS for "SHIPBAY TEST ENVIRONMENT — NEXUS STAGING": guided receiving + Pallets & Reconciliation on the development database
 # shipbay-nexus-dev, talking only to its nexus-bridge (staging mode → the Nexus TEST environment nexus-test / HILLSBOROUGH-TEST).
 # Deploys nothing. Usage: supabase/dev/staging-build.sh <empty output folder>   → <out>/wms, a ready-to-upload folder (Netlify "deploy a folder").
 # The browser holds no Nexus address and no Nexus key; the script refuses the build if any built file names the production
@@ -11,15 +11,16 @@ DEV_KEY=sb_publishable_GuZFEVYCexPQuxwS1mb3VA_g21gstod     # the dev project's p
 W=$(mktemp -d); cp -r "$R/wms/." "$W/"; rm -rf "$W/dist" "$W/netlify.toml"
 ( cd "$W" && [ -d node_modules ] || npm ci --silent )
 ( cd "$W" && env -i PATH="$PATH" HOME="$HOME" VITE_SUPABASE_URL=$DEV_URL VITE_SUPABASE_KEY=$DEV_KEY VITE_NEXUS_BRIDGE=on VITE_GUIDED_RECEIVING=on \
-    VITE_ALLOW_UNBOOKED=1 VITE_PALLET_SCREEN=1 npx vite build --logLevel error --outDir "$O/wms" )
+    VITE_ALLOW_UNBOOKED=1 VITE_PALLET_SCREEN=1 npx vite build --logLevel error --base ./ --outDir "$O/wms" )   # relative paths: the folder works on any host path
+
 python3 - "$O/wms/index.html" <<'PY'
 import sys; p = sys.argv[1]; s = open(p, encoding='utf8').read()
 bar = ('<div id="test-notice" style="position:fixed;left:0;right:0;top:0;z-index:2147483647;pointer-events:none;background:#FF6B15;color:#0F1B2A;'
-       'font:800 13px/1.4 Archivo,system-ui,sans-serif;padding:6px 14px;text-align:center;letter-spacing:.02em">SHIPBAY TEST &mdash; NEXUS STAGING'
+       'font:800 13px/1.4 Archivo,system-ui,sans-serif;padding:6px 14px;text-align:center;letter-spacing:.02em">SHIPBAY TEST ENVIRONMENT &mdash; NEXUS STAGING'
        '<span style="font-weight:600"> &middot; development database &middot; Nexus test floor HILLSBOROUGH-TEST &middot; fictional data only &middot; not production</span></div>'
        '<style>body{padding-top:32px}</style>')
 assert '</body>' in s; s = s.replace('</body>', bar + '</body>', 1)
-s = s.replace('<title>', '<title>SHIPBAY TEST — ', 1)
+s = s.replace('<title>', '<meta name="robots" content="noindex, nofollow"><title>SHIPBAY TEST ENVIRONMENT — ', 1)
 open(p, 'w', encoding='utf8').write(s)
 PY
 printf '/*  /index.html  200\n' > "$O/wms/_redirects"
