@@ -5,7 +5,6 @@
  * pinned map_version and checksum, AND its positions/landmarks/layout re-hash to that checksum with Nexus's own method:
  *   sha256( jsonb_text(positions) || jsonb_text(landmarks) || jsonb_text(layout) )   (nexus.api_map / nexus._hash)
  */
-import { NEXUS_WAREHOUSE } from "./sanitize";
 
 /** The map Souled is pinned to. A different version or checksum means "fetch/approve the new map", never "draw it". */
 export const NEXUS_PINNED_MAP = {
@@ -223,8 +222,8 @@ function range(v: unknown, max: number, what: string): Range {
 
 export function parseRegistryMap(
   answer: unknown,
-  pin: { version: number; checksum: string } = NEXUS_PINNED_MAP,
-  floor: { warehouse: string; test: boolean } = { warehouse: NEXUS_WAREHOUSE, test: true },
+  pin: { version: number; checksum: string },
+  floor: { warehouse: string; test: boolean },   // always the floor the bridge reports (no default: production never falls back to a test floor)
 ): RegistryMap {
   if (!isObj(answer) || answer["ok"] !== true)
     throw new RegistryRefusal("not_ok", "Nexus didn't confirm the map answer.");

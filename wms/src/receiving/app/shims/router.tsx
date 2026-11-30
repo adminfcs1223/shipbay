@@ -1,6 +1,6 @@
 // ShipBay adapter for the parts of @tanstack/react-router the receiving screens use. The WMS keeps its screen in the address
 // hash: "/receive" (this flow) is #guided?session=…&po=…; Souled's exits ("/receiving" for the owner, "/floor" for workers)
-// go back to the WMS Receiving tab; Souled's history page ("/receiving#history") is the Reconciliation screen (#reconcile).
+// leave receiving for the WMS Dashboard (the Receiving tab itself is this flow); Souled's history page ("/receiving#history") is the Reconciliation screen (#reconcile).
 import { forwardRef, useEffect, useSyncExternalStore, type AnchorHTMLAttributes, type ReactNode } from "react";
 
 type Search = Record<string, string | undefined>;
@@ -14,7 +14,7 @@ export const useLocationState = () => JSON.parse(useSyncExternalStore(subscribe,
 export function hrefOf(to: string, search: Search = {}, hash?: string) {
   if (to === "/receive") { const q = new URLSearchParams(Object.entries(search).filter(([, v]) => v != null) as [string, string][]).toString(); return `#guided${q ? `?${q}` : ""}`; }
   if (to === "/receiving" && hash) return /history/.test(hash) ? "#reconcile?tab=history" : "#reconcile";
-  return "#receive";
+  return "#";
 }
 const go = (href: string, replace?: boolean) => {
   if (replace) history.replaceState(null, "", href); else history.pushState(null, "", href);
