@@ -1,0 +1,11 @@
+{
+  "appId": "com.shipbay3pl.wms",
+  "appName": "ShipBay WMS",
+  "webDir": "dist",
+  "backgroundColor": "#0F1B2A",
+  "ios": {
+    "contentInset": "never",
+    "preferredContentMode": "mobile",
+    "backgroundColor": "#0F1B2A"
+  }
+}
