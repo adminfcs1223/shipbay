@@ -33,7 +33,8 @@
 //                           (2026-11-24T17:30:00Z). Before it, writes may be sent; from it on, none is begun, whatever the switches
 //                           say. Missing, unreadable, or more than 60 minutes ahead of the moment of use: no write is sent. It is
 //                           read from the function's settings only; nothing a caller sends can set or extend it.
-//   NEXUS_MOVES_POSITIONS   REQUIRED with it: the positions a write may name, comma-separated (P-50). A put-away's destination,
+//   NEXUS_MOVES_POSITIONS   REQUIRED with it: the positions a write may name, comma-separated (P-50, STG-01, or RCV-OUT for the
+//                           shared Receiving / Outbound zone guided receiving registers into). A put-away's destination,
 //                           a move's destination AND source, and a release's position must all be in it.
 //   NEXUS_MOVES_PALLETS     optional: when set, the only pallets a write may name (PSKU-000101).
 //   These three are checked twice: before ShipBay's journal is touched, and again immediately before each request to Nexus.
@@ -55,8 +56,9 @@ const listOf = (v, re, max) => { if (v === undefined || v === null || v === '') 
 const pos = (v) => (v === null || v === undefined || v === '' ? null : String(v).trim().toUpperCase().replace(/^LOC-/, ''));
 /** The time-limited movement authorization, from the function's settings only. */
 export function readMoveWindow(env = {}) {
+  // RCV-OUT (the shared Receiving / Outbound zone) is covered only when it is listed by name, like any position
   const raw = String(env.NEXUS_MOVES_UNTIL || '').trim(); const until = AT.test(raw) ? Date.parse(raw) : NaN;
-  const positions = listOf(env.NEXUS_MOVES_POSITIONS, /^(P|STG)-\d{2}$/, 80); const pallets = listOf(env.NEXUS_MOVES_PALLETS, /^PSKU-\d{6}$/, 20);
+  const positions = listOf(env.NEXUS_MOVES_POSITIONS, /^((P|STG)-\d{2}|RCV-OUT)$/, 80); const pallets = listOf(env.NEXUS_MOVES_PALLETS, /^(PSKU|SB-PAL)-\d{6}$/, 20);
   const problem = !raw ? 'no movement authorization is set (NEXUS_MOVES_UNTIL)' : !Number.isFinite(until) ? 'the movement authorization time is not readable'
     : !positions ? 'the movement authorization names no positions (NEXUS_MOVES_POSITIONS)' : pallets === false ? 'the movement authorization pallet list is not readable' : null;
   return { until: Number.isFinite(until) ? until : null, positions: positions || null, pallets: pallets || null, problem };
