@@ -28,6 +28,7 @@ function rpc(fn, a, send) {
     case 'rcv_shipments': return send(200, st.shipmentDeleted ? FX.shipments.map((s) => ({ ...s, status: 'cancelled', cancelReason: 'Deleted by an administrator', pallets: s.pallets.map((p) => ({ ...p, voided: true })) })) : FX.shipments);
     case 'rcv_scope_overview': return send(200, { ...scope(), scope: a.p_scope, ref: a.p_ref });
     case 'rcv_po_lines': return send(200, FX.poLines);
+    case 'rcv_preview_correction': return send(200, { changed: false, blockers: [], lines: (a.p_lines || []).map(() => ({ stockDelta: 0 })) });
     case 'rcv_needs_resolution_page': return send(200, FX.needsResolution);
     case 'rcv_pending_deletes': return send(200, []);
     case 'rcv_unreceive': st.unreceived = true; st.history = clone(FX.historyAfter); return send(200, FX.unreceive);
@@ -103,6 +104,18 @@ const server = http.createServer((req, res) => {
     ok(/No pallet history or same-transaction batch on record names this stock/.test(t), 'stock attribution: proposes no link');
     await page.keyboard.press('Escape'); await page.waitForTimeout(300); await page.keyboard.press('Escape'); await page.waitForTimeout(400);
     ok(!bridgeCalls.some(([r]) => r === '/rcv/pallet-delete/confirm'), 'legacy pallet: nothing was sent to delete it');
+  });
+  await step('correct-dialog-fits', async () => {
+    // found on the hosted test site 2026-11-30: at ~1040px the footer's three buttons ran off the dialog and Confirm was clipped
+    await page.setViewportSize({ width: 1040, height: 900 }); await page.waitForTimeout(300);
+    await row('SB-PAL-000138').getByRole('button', { name: 'Correct Pallet' }).click(); await page.waitForTimeout(900);
+    const d = page.getByTestId('correct-dialog');
+    const m = await d.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, btn: (() => { const b = [...el.querySelectorAll('button')].find((x) => /Confirm correction/.test(x.textContent)); if (!b) return null; const r = b.getBoundingClientRect(), o = el.getBoundingClientRect(); return { right: r.right, boxRight: o.right }; })() }));
+    console.log('     correct dialog', JSON.stringify(m));
+    ok(m.sw <= m.cw + 1, `correct dialog: nothing runs off the side at 1040px (scrollWidth ${m.sw} ≤ clientWidth ${m.cw})`);
+    ok(!!m.btn && m.btn.right <= m.btn.boxRight + 1, 'correct dialog: Confirm correction is fully inside the dialog');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+    await page.setViewportSize({ width: 1100, height: 900 }); await page.waitForTimeout(300);
   });
   await step('delete-pallet-preview', async () => {
     await row('SB-PAL-000139').getByRole('button', { name: 'Delete Pallet' }).click(); await page.waitForTimeout(800);

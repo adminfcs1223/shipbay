@@ -605,9 +605,10 @@ function CorrectDialog({ demo, receipt, onClose, onContents }: { demo: boolean; 
         {res ? <Outcome ok text="Correction saved. Pallet location unchanged." /> : null}
         {m.error ? <Outcome ok={false} text={(m.error as Error).message} /> : null}
         {!res ? <Reason value={reason} onChange={setReason} /> : null}
-        <DialogFooter>
+        {/* three buttons, one with a long label: wrap instead of running off the dialog (found at ~1040px on the hosted test site) */}
+        <DialogFooter className="flex-wrap gap-2 sm:space-x-0">
           <Button variant="outline" onClick={onClose}>{res ? "Done" : "Cancel"}</Button>
-          {!res && onContents ? <Button variant="ghost" onClick={onContents}>Units are on another pallet? Correct Contents</Button> : null}
+          {!res && onContents ? <Button variant="ghost" className="h-auto whitespace-normal text-left" onClick={onContents}>Units are on another pallet? Correct Contents</Button> : null}
           {!res ? <Button disabled={!impact?.changed || !!impact?.blockers.length || !!previewErr || reason.trim().length < 3 || m.isPending} onClick={() => m.mutate()}>Confirm correction</Button> : null}
         </DialogFooter>
       </DialogContent>
