@@ -13,7 +13,7 @@ const at = (s) => new Date(`${s}T12:00:00`);
 const longDay = (s) => at(s).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 const amount = (rows) => { const p = rows.reduce((t, r) => t + Number(r.pallets || 0), 0); const c = rows.reduce((t, r) => t + Number(r.cartons || 0), 0); return [p ? plural(p, 'pallet') : null, c ? plural(c, 'carton') : null].filter(Boolean).join(' · ') || plural(rows.length, 'shipment'); };
 
-export default function Today({ me, go, openBrand, onBook }) {
+export default function Today({ me, go, openBrand }) {
   const [d, setD] = useState(null); const [err, setErr] = useState(null); const [sel, setSel] = useState(null);
   const load = async () => { const { data, error } = await supabase.rpc('wms_today'); if (error) setErr(error.message); else { setErr(null); setD(data); } };
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, []);
@@ -84,7 +84,7 @@ export default function Today({ me, go, openBrand, onBook }) {
       </div>
 
       <section className="panel">
-        <header className="panelhead"><h3>Shipments expected</h3>{onBook && <button className="btn sm" data-testid="book-open" onClick={onBook}>Book a shipment</button>}{CALENDAR && <button className="btn sm" onClick={() => go('calendar')}>Open the shared calendar</button>}<span>{d.inbound.length ? `${plural(d.inbound.length, 'shipment')} in the next 5 weeks` : 'Nothing booked in the next 5 weeks'}</span></header>
+        <header className="panelhead"><h3>Shipments expected</h3>{CALENDAR && <button className="btn sm" onClick={() => go('calendar')}>Open the shared calendar</button>}<span>{d.inbound.length ? `${plural(d.inbound.length, 'shipment')} in the next 5 weeks` : 'Nothing booked in the next 5 weeks'}</span></header>
         <div className="cal" role="grid" aria-label="Shipments expected by day">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((w) => <div key={w} className="calhead">{w}</div>)}
           {days.map((day) => {
