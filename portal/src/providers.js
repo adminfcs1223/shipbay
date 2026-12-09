@@ -24,14 +24,16 @@ export const SHIPPING = [
 ];
 
 export const COMMERCE = [
-  { id: 'shopify', name: 'Shopify', auth: 'api_key', altAuth: 'oauth', needs: ['SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET'],
+  { id: 'shopify', name: 'Shopify', auth: 'api_key', altAuth: 'oauth', altLabel: 'Client’s own app', needs: ['SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET'],
     oauthFields: [f('shop', 'Store domain', { placeholder: 'brand.myshopify.com' })],
     fields: [
       f('shop', 'Store domain', { placeholder: 'brand.myshopify.com' }),
-      f('access_token', 'Admin API access token (starts with shpat_)', { ...SECRET, placeholder: 'shpat_…', pattern: /^shpat_[0-9a-f]{32}$/i, patternHint: 'That isn’t an Admin API access token. It starts with shpat_ and comes from a custom app created inside the store’s own admin (Settings → Apps and sales channels → Develop apps) — not the Client ID or shpss_ secret from the Shopify Dev Dashboard.' }),
-      f('api_secret', 'API secret key (same custom app)', { ...SECRET, optional: true, placeholder: 'shpss_… — lets us verify order webhooks' }),
+      f('client_id', 'Client ID', { optional: true, placeholder: 'From the app’s Settings page in the Dev Dashboard' }),
+      f('client_secret', 'Client secret', { ...SECRET, optional: true, placeholder: 'shpss_…', pattern: /^shpss_[0-9a-f]{32}$/i, patternHint: 'That isn’t a Client secret. It starts with shpss_ and sits next to the Client ID on the app’s Settings page in the Shopify Dev Dashboard.' }),
+      f('access_token', 'Admin API access token', { ...SECRET, optional: true, placeholder: 'shpat_… — only for an app made in the store admin before 2026', pattern: /^shpat_[0-9a-f]{32}$/i, patternHint: 'That isn’t an Admin API access token (shpat_…). Apps made since Jan 1, 2026 don’t have one: leave this empty and enter the Client ID and Client secret instead.' }),
     ],
-    help: 'In the client’s Shopify admin: Settings → Apps and sales channels → Develop apps → Create app → Configure Admin API scopes → Install app → copy the Admin API access token (shown once). Order webhooks are registered automatically.',
+    requireAny: [['client_id', 'client_secret'], ['access_token']],
+    help: 'Since Jan 1, 2026 Shopify only lets stores make custom apps in the Dev Dashboard. In the store’s Shopify admin: Settings → Apps → Develop apps → Build apps in Dev Dashboard → Create app → Start from Dev Dashboard. Name it ShipBay, then in its version tick the Admin API scopes below (Webhooks API version 2025-07) → Release. Then Home → Install app on the store. Copy the Client ID and Client secret from Settings. We trade them for a fresh token every day and register order webhooks automatically.',
     scopes: ['read_orders', 'write_orders', 'read_products', 'read_inventory', 'write_inventory', 'read_fulfillments', 'write_fulfillments', 'read_merchant_managed_fulfillment_orders', 'write_merchant_managed_fulfillment_orders', 'read_locations', 'read_customers'] },
   { id: 'woocommerce', name: 'WooCommerce', auth: 'api_key', fields: [f('store_url', 'Store URL', { placeholder: 'https://brand.com' }), f('consumer_key', 'Consumer key'), f('consumer_secret', 'Consumer secret', SECRET)], help: 'WooCommerce → Settings → Advanced → REST API (Read/Write).' },
   { id: 'bigcommerce', name: 'BigCommerce', auth: 'api_key', fields: [f('store_hash', 'Store hash'), f('access_token', 'API access token', SECRET)], help: 'Settings → Store-level API accounts.' },
