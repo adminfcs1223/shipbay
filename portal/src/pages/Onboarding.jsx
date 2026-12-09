@@ -575,7 +575,8 @@ export function ConnectModal({ org, taskKey, onClose, onDone }) {
   const pick = (p) => { setProv(p); setMode(p.auth); setVals({}); setErr(null); };
   const set = (k, v) => setVals((s) => ({ ...s, [k]: v }));
   const fields = prov ? (mode === 'oauth' ? prov.oauthFields || [] : prov.fields || []) : [];
-  const ready = fields.every((f) => f.optional || (vals[f.key] || '').trim());
+  const filled = (k) => !!(vals[k] || '').trim();
+  const ready = fields.every((f) => f.optional || filled(f.key)) && (mode !== 'api_key' || !prov?.requireAny || prov.requireAny.some((g) => g.every(filled)));
 
   const go = async () => {
     setErr(null);
@@ -615,10 +616,10 @@ export function ConnectModal({ org, taskKey, onClose, onDone }) {
         {prov && <>
           <div className="provhead"><b>{prov.name}</b><span className="muted">{prov.help}</span></div>
           {prov.altAuth && (
-            <div className="seg"><button className={mode === 'api_key' ? 'on' : ''} onClick={() => setMode('api_key')}>Paste API token</button><button className={mode === 'oauth' ? 'on' : ''} onClick={() => setMode('oauth')}>Client signs in</button></div>
+            <div className="seg"><button className={mode === 'api_key' ? 'on' : ''} onClick={() => setMode('api_key')}>{prov.altLabel || 'Paste API token'}</button><button className={mode === 'oauth' ? 'on' : ''} onClick={() => setMode('oauth')}>Client signs in</button></div>
           )}
           {mode === 'api_key' && prov.scopes && (
-            <div className="scopes"><b>Admin API scopes to tick when creating the custom app:</b><div>{prov.scopes.map((sc) => <code key={sc}>{sc}</code>)}</div></div>
+            <div className="scopes"><b>Admin API scopes to tick on the app’s version:</b><div>{prov.scopes.map((sc) => <code key={sc}>{sc}</code>)}</div></div>
           )}
           {fields.map((f) => (
             <div className="field" key={f.key}><label>{f.label}{f.optional && <span className="muted"> (optional)</span>}</label>

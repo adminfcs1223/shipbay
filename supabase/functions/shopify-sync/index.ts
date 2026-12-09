@@ -4,6 +4,7 @@
 // Deploy: supabase functions deploy shopify-sync
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { upsertShopifyOrder } from '../_shared/shopify_orders.ts';
+import { shopifyToken } from '../_shared/shopify_token.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-client-info' };
@@ -20,10 +21,10 @@ Deno.serve(async (req) => {
   if (body.action !== 'backfill' || !body.org_id) return Response.json({ error: 'bad request' }, { status: 400, headers: cors });
 
   const { data: org } = await admin.from('orgs').select('id, shopify_domain').eq('id', body.org_id).single();
-  const { data: integ } = await admin.from('org_integrations').select('shopify_access_token').eq('org_id', body.org_id).maybeSingle();
-  if (!org?.shopify_domain || !integ?.shopify_access_token) return Response.json({ error: 'Shopify isn’t connected for this client yet.' }, { status: 409, headers: cors });
+  const token = await shopifyToken(admin, body.org_id);
+  if (!org?.shopify_domain || !token) return Response.json({ error: 'Shopify isn’t connected for this client yet.' }, { status: 409, headers: cors });
 
-  const H = { 'X-Shopify-Access-Token': integ.shopify_access_token, 'Content-Type': 'application/json' };
+  const H = { 'X-Shopify-Access-Token': token, 'Content-Type': 'application/json' };
   let url: string | null = `https://${org.shopify_domain}/admin/api/${API}/orders.json?status=open&fulfillment_status=unfulfilled&limit=250`;
   let imported = 0, updated = 0, total = 0; const errors: string[] = [];
   while (url) {

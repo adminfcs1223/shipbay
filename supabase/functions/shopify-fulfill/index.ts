@@ -2,6 +2,7 @@
 // Body: { shipment_id }
 // Deploy: supabase functions deploy shopify-fulfill
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { shopifyToken } from '../_shared/shopify_token.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-client-info' };
@@ -17,10 +18,10 @@ Deno.serve(async (req) => {
   const { data: sh } = await admin.from('shipments').select('id, org_id, carrier, service, tracking, order:orders(id, shopify_order_id)').eq('id', shipment_id).single();
   if (!sh?.order?.shopify_order_id) return Response.json({ skipped: 'not a shopify order' }, { headers: cors });
   const { data: org } = await admin.from('orgs').select('shopify_domain').eq('id', sh.org_id).single();
-  const { data: integ } = await admin.from('org_integrations').select('shopify_access_token').eq('org_id', sh.org_id).single();
-  if (!org?.shopify_domain || !integ?.shopify_access_token) return Response.json({ skipped: 'shopify not connected' }, { headers: cors });
+  const token = await shopifyToken(admin, sh.org_id);
+  if (!org?.shopify_domain || !token) return Response.json({ skipped: 'shopify not connected' }, { headers: cors });
 
-  const H = { 'X-Shopify-Access-Token': integ.shopify_access_token, 'Content-Type': 'application/json' };
+  const H = { 'X-Shopify-Access-Token': token, 'Content-Type': 'application/json' };
   const base = `https://${org.shopify_domain}/admin/api/2025-07`;
   const fo = await fetch(`${base}/orders/${sh.order.shopify_order_id}/fulfillment_orders.json`, { headers: H }).then(r => r.json());
   const open = (fo.fulfillment_orders ?? []).filter((f: any) => ['open', 'in_progress'].includes(f.status));

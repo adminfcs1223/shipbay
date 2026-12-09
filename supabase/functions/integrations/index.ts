@@ -8,6 +8,7 @@
 // OAuth providers need ShipBay's own developer app registered: SHOPIFY_CLIENT_ID/SECRET, AMAZON_SP_APP_ID + AMAZON_LWA_CLIENT_ID/SECRET,
 // EBAY_CLIENT_ID/SECRET/RUNAME, ETSY_CLIENT_ID, TIKTOK_APP_KEY/SECRET/SERVICE_ID — set as Edge Function secrets.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { exchangeShopifyClientCredentials } from '../_shared/shopify_token.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const admin = createClient(SB_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
@@ -65,10 +66,24 @@ const VERIFY: Record<string, (c: C) => Promise<V>> = {
   usps: async (c) => { const r = await call('https://apis.usps.com/oauth2/v3/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grant_type: 'client_credentials', client_id: c.client_id, client_secret: c.client_secret }) }); return r.ok ? { ok: true } : fail(r, 'USPS'); },
   dhl_express: async (c) => { const r = await call('https://express.api.dhl.com/mydhlapi/address-validate?type=delivery&countryCode=US&postalCode=08844', { headers: { Authorization: basic(c.api_key, c.api_secret) } }); return r.ok ? { ok: true } : fail(r, 'DHL Express'); },
   // commerce
+  // Two ways in: the client's Dev Dashboard app (Client ID + secret → 24-hour tokens, the only kind of custom app since
+  // Jan 1, 2026), or a token from a legacy custom app made in the store admin before then.
   shopify: async (c) => {
     const shop = host(c.shop); if (!/\.myshopify\.com$/.test(shop)) return { ok: false, error: 'Store domain must look like brand.myshopify.com' };
-    const r = await call(`https://${shop}/admin/api/2025-07/shop.json`, { headers: { 'X-Shopify-Access-Token': c.access_token } });
-    return r.ok ? { ok: true, label: r.data?.shop?.name ?? shop, meta: { shop, shop_name: r.data?.shop?.name, plan: r.data?.shop?.plan_name, currency: r.data?.shop?.currency } } : fail(r, 'Shopify');
+    let token = (c.access_token || '').trim(); let secrets: C | undefined; let grant = 'token';
+    if (!token) {
+      if (!c.client_id || !c.client_secret) return { ok: false, error: 'Enter the app’s Client ID and Client secret from the Shopify Dev Dashboard.' };
+      const t = await exchangeShopifyClientCredentials(shop, c.client_id.trim(), c.client_secret.trim());
+      if (!t.ok) {
+        if (t.text.includes('shop_not_permitted')) return { ok: false, error: 'Shopify says this app isn’t in the same account as the store. Create the app in the Dev Dashboard while signed in as the store owner, then install it on this store.' };
+        if (t.status === 400 || t.status === 401 || t.status === 403) return { ok: false, error: `Shopify didn’t accept that Client ID and secret (HTTP ${t.status}). Check both were copied from the app’s Settings page and that the app is installed on ${shop}.` };
+        return fail(t, 'Shopify');
+      }
+      token = t.access_token; grant = 'client_credentials';
+      secrets = { shop, client_id: c.client_id.trim(), client_secret: c.client_secret.trim(), grant, access_token: t.access_token, scope: t.scope, expires_at: t.expires_at };
+    }
+    const r = await call(`https://${shop}/admin/api/2025-07/shop.json`, { headers: { 'X-Shopify-Access-Token': token } });
+    return r.ok ? { ok: true, label: r.data?.shop?.name ?? shop, meta: { shop, shop_name: r.data?.shop?.name, plan: r.data?.shop?.plan_name, currency: r.data?.shop?.currency, grant }, secrets } : fail(r, 'Shopify');
   },
   woocommerce: async (c) => { const r = await call(`${url(c.store_url)}/wp-json/wc/v3/system_status`, { headers: { Authorization: basic(c.consumer_key, c.consumer_secret) } }); return r.ok ? { ok: true, label: host(c.store_url), meta: { store_url: url(c.store_url), wc_version: r.data?.environment?.version } } : fail(r, 'WooCommerce'); },
   bigcommerce: async (c) => { const r = await call(`https://api.bigcommerce.com/stores/${c.store_hash}/v2/store`, { headers: { 'X-Auth-Token': c.access_token, Accept: 'application/json' } }); return r.ok ? { ok: true, label: r.data?.name, meta: { store_hash: c.store_hash, domain: r.data?.domain } } : fail(r, 'BigCommerce'); },
@@ -178,8 +193,8 @@ async function save(org_id: string, category: string, provider: string, auth_typ
     await admin.from('integration_secrets').upsert({ integration_id: integ.id, secrets, updated_at: new Date().toISOString() });
     if (provider === 'shopify') { // feed the order webhook + fulfillment functions, and subscribe the store to order events
       const shop = host(secrets.shop);
-      // webhooks are signed with the app's secret: our Partner app secret for OAuth, the custom app's API secret key for tokens
-      const webhookSecret = auth_type === 'oauth' ? env('SHOPIFY_CLIENT_SECRET') : (secrets.api_secret || null);
+      // webhooks are signed with the app's secret: our Partner app secret for OAuth, the client's own app secret otherwise
+      const webhookSecret = auth_type === 'oauth' ? env('SHOPIFY_CLIENT_SECRET') : (secrets.client_secret || secrets.api_secret || null);
       await admin.from('orgs').update({ shopify_domain: shop }).eq('id', org_id);
       await admin.from('org_integrations').upsert({ org_id, shopify_access_token: secrets.access_token, ...(webhookSecret ? { shopify_webhook_secret: webhookSecret } : {}), updated_at: new Date().toISOString() }, { onConflict: 'org_id' });
       const wh = await ensureShopifyWebhooks(shop, secrets.access_token);
@@ -254,7 +269,7 @@ Deno.serve(async (req) => {
     if (MANUAL.has(provider)) { v = { ok: true, label: creds.account, meta: { account: creds.account, note: 'No public API — recorded manually' } }; auth_type = 'manual'; creds = {} as C; }
     else if (VERIFY[provider]) v = await VERIFY[provider](creds);
     else return json({ error: `${provider} connects through its own sign-in — use Connect.` }, 400);
-    const r = await save(org_id, category, provider, auth_type, v, creds, staff?.id ?? null, body.label);
+    const r = await save(org_id, category, provider, auth_type, v, v.secrets ?? creds, staff?.id ?? null, body.label);
     if (r.error) return json({ error: r.error }, 500);
     return json({ ok: v.ok, error: v.error ?? null, integration: r.integration }, v.ok ? 200 : 422);
   }
