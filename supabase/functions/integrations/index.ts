@@ -61,7 +61,10 @@ const VERIFY: Record<string, (c: C) => Promise<V>> = {
   sendle: async (c) => { const r = await call('https://api.sendle.com/api/ping', { headers: { Authorization: basic(c.sendle_id, c.api_key) } }); return r.ok ? { ok: true } : fail(r, 'Sendle'); },
   easyship: async (c) => { const r = await call('https://public-api.easyship.com/2024-09/account', { headers: { Authorization: `Bearer ${c.api_key}` } }); return r.ok ? { ok: true, label: r.data?.account?.name } : fail(r, 'Easyship'); },
   veeqo: async (c) => { const r = await call('https://api.veeqo.com/current_user', { headers: { 'x-api-key': c.api_key } }); return r.ok ? { ok: true, label: r.data?.email } : fail(r, 'Veeqo'); },
-  ups: (c) => clientCreds('https://onlinetools.ups.com/security/v1/oauth/token', c.client_id, c.client_secret, 'UPS', {}, { 'x-merchant-id': c.account_number ?? '' }),
+  ups: async (c) => {
+    const v = await clientCreds('https://onlinetools.ups.com/security/v1/oauth/token', (c.client_id || '').trim(), (c.client_secret || '').trim(), 'UPS', {}, { 'x-merchant-id': (c.account_number ?? '').trim().toUpperCase() });
+    return v.ok || !/rejected/.test(v.error || '') ? v : { ok: false, error: 'UPS didn’t accept that Client ID and secret. They come from an app at developer.ups.com (My Apps), not your UPS.com username and password.' };
+  },
   fedex: async (c) => { const r = await call('https://apis.fedex.com/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'client_credentials', client_id: c.client_id, client_secret: c.client_secret }) }); return r.ok ? { ok: true } : fail(r, 'FedEx'); },
   usps: async (c) => { const r = await call('https://apis.usps.com/oauth2/v3/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grant_type: 'client_credentials', client_id: c.client_id, client_secret: c.client_secret }) }); return r.ok ? { ok: true } : fail(r, 'USPS'); },
   dhl_express: async (c) => { const r = await call('https://express.api.dhl.com/mydhlapi/address-validate?type=delivery&countryCode=US&postalCode=08844', { headers: { Authorization: basic(c.api_key, c.api_secret) } }); return r.ok ? { ok: true } : fail(r, 'DHL Express'); },
