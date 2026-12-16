@@ -174,7 +174,7 @@ function AddInbound({ me, kind: startKind, stock, onClose, onDone }) {
     if (!Number(f.pallets) && !Number(f.cartons) && good.length === 0) return setErr('Enter how many pallets or cartons are coming, or add a product and quantity.');
     setBusy(true); setErr(null);
     const ref = f.reference.trim();
-    const { data, error } = await supabase.from('inbound_shipments').insert({ org_id: me.org_id, status: 'expected', expected_at: f.expected_at, pallets: Number(f.pallets) || null, cartons: Number(f.cartons) || null,
+    const { data, error } = await supabase.from('inbound_shipments').insert({ org_id: me.org_id, status: 'expected', expected_at: f.expected_at, pallets: Math.round(Number(f.pallets)) || 0, cartons: Math.round(Number(f.cartons)) || 0,
       carrier: f.carrier.trim() || null, tracking: f.tracking.trim() || null, reference: po ? `PO ${ref || f.expected_at}` : ref || `Delivery ${f.expected_at}`, notes: f.notes.trim() || null, created_by: me.id }).select('id').single();
     if (error) { setBusy(false); return setErr(error.message); }
     if (good.length) {

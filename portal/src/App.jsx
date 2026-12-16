@@ -67,9 +67,9 @@ export default function App() {
     if (!session) { setMe(null); return; }
     (async () => {
       const { data: p } = await supabase.from('profiles').select('*').eq('id', session.user.id).single();
-      let orgName = null;
-      if (p?.org_id) { const { data: o } = await supabase.from('orgs').select('name').eq('id', p.org_id).single(); orgName = o?.name ?? null; }
-      setMe({ ...p, isStaff: STAFF.includes(p?.role), isSetter: p?.role === 'shipbay_setter', isSalesOnly: p?.role === 'shipbay_sales', orgName });
+      let orgName = null; let newPortal = false;
+      if (p?.org_id) { const { data: o } = await supabase.from('orgs').select('name, client_portal_v2').eq('id', p.org_id).single(); orgName = o?.name ?? null; newPortal = !!o?.client_portal_v2; }
+      setMe({ ...p, isStaff: STAFF.includes(p?.role), isSetter: p?.role === 'shipbay_setter', isSalesOnly: p?.role === 'shipbay_sales', orgName, newPortal });
     })();
   }, [session]);
 
@@ -263,9 +263,11 @@ const SALES_NAV = [
 ];
 // Orders, Receiving and Pack & Ship left the menu on 2026-11-14 (the WMS tab replaces them); links to them still open.
 const HIDDEN_PAGES = { orders: Orders, receiving: Receiving, pack: PackShip, onboarding: Onboarding, quotes: Quotes, compliance: Compliance, settings: ClientSettings, markets: Marketplaces, admin: AdminSettings };
-// Client pages in review (2026-12-16): the dashboard, Orders, Products, Warehouse, Freight, Accuracy and Settings pages show only when an admin
-// opens a brand with "View as client" (me.viewOnly). A client's own login keeps the earlier page until Derek says to switch.
-const reviewed = (Old, New) => function Reviewed(props) { return props.me?.viewOnly ? <New {...props} /> : <Old {...props} />; };
+// New client pages (2026-12-16): the dashboard, Orders, Products, Warehouse, Freight, Accuracy and Settings pages show when an admin opens a brand
+// with "View as client" (me.viewOnly), and for a client login whose brand has orgs.client_portal_v2 switched on (me.newPortal). Vinyl Moon is on;
+// every other brand's client logins keep the earlier pages until Derek says to switch them.
+const newPages = (me) => !!(me?.viewOnly || me?.newPortal);
+const reviewed = (Old, New) => function Reviewed(props) { return newPages(props.me) ? <New {...props} /> : <Old {...props} />; };
 const CLIENT_NAV = [
   { group: 'Your account' },
   { key: 'home', label: 'Overview', icon: Ico.home, page: reviewed(ClientHome, ClientDash) },
@@ -305,7 +307,7 @@ function ViewAsPicker({ onPick }) {
 }
 
 function Shell({ me, viewAs }) {
-  const nav = (!me ? [] : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter((n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales) && (!n.viewOnly || me?.viewOnly));
+  const nav = (!me ? [] : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter((n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales) && (!n.viewOnly || newPages(me)));
   const items = nav.filter((n) => n.key);
   const [page, setPage] = useState(null);
   const [params, setParams] = useState({});
@@ -335,7 +337,7 @@ function Shell({ me, viewAs }) {
         </div>
       </aside>
       <main className="content">
-        {Page && <PageHelp page={page} review={!!me?.viewOnly} />}
+        {Page && <PageHelp page={page} review={newPages(me)} />}
         {Page ? <div className="page-enter" key={page}>
           {me?.isStaff && active?.brandFirst && (
             <div className="workbar">
