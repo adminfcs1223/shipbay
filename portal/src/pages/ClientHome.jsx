@@ -250,6 +250,12 @@ export default function ClientHome({ me }) {
               <div><b>{org.ops_manager}</b><div className="small">Account Operations Manager</div>
                 <div className="contact"><a href={`tel:${(org.ops_manager_phone || '').replace(/\D/g, '')}`}>{org.ops_manager_phone}</a><a href={`mailto:${org.ops_manager_email}`}>{org.ops_manager_email}</a></div></div>
             </div>
+            {org.warehouse_manager && (
+              <div className="person">
+                <div className="avatar ops">{initials(org.warehouse_manager)}</div>
+                <div><b>{org.warehouse_manager}</b><div className="small">Warehouse Manager</div>
+                  <div className="contact"><a href={`tel:${(org.warehouse_manager_phone || '').replace(/\D/g, '')}`}>{org.warehouse_manager_phone}</a><a href={`mailto:${org.warehouse_manager_email}`}>{org.warehouse_manager_email}</a></div></div>
+              </div>)}
           </div>
           <div className="card">
             <div className="cardhead"><h3>Send inventory to</h3></div>

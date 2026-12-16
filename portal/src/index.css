@@ -1901,3 +1901,4 @@ table.cv-table a { color: var(--orange-deep); font-weight: 600; }
 .cv-chip.big { padding: 8px 18px 8px 8px; font-size: 14px; max-width: 360px; }
 .cv-chip.big .cv-pic.small { width: 52px; height: 52px; }
 .cv-chip.big b { font-size: 16px; }
+.cv-note { margin: 14px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }

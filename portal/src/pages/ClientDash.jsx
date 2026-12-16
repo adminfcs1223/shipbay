@@ -1,8 +1,8 @@
-// Client Overview once a brand is past onboarding: what shipped, what is on hand, what is on its way in, and the two
+// Client Overview once a brand is past onboarding: what shipped, what is on hand, deliveries in and transfers out, and the two
 // things a client adds here (a shipment on its way to us, or a purchase order). Read from the same rows the floor works on.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
-import { num, day, dayLong, Pic, usePics, joinStock, splitStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal } from '../clientKit';
+import { num, day, dayLong, Pic, usePics, joinStock, splitStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal, isTransfer, transferPill, useDeliveries, teamRows } from '../clientKit';
 
 const INBOUND = { expected: ['Confirmed', 'muted'], in_transit: ['On its way', 'warn'], received: ['Received', 'ok'], discrepancy: ['Received with a difference', 'bad'], cancelled: ['Cancelled', 'muted'] };
 const inboundPill = (r) => (!r.approved_at && ['expected', 'in_transit'].includes(r.status) ? ['Waiting for ShipBay to confirm', 'warn'] : INBOUND[r.status] || [r.status, 'muted']);
@@ -14,8 +14,8 @@ export default function ClientDash({ me, go }) {
   const load = async () => {
     if (!org) return;
     const [o, q, lv, sk, inb, mv, pr] = await Promise.all([
-      supabase.from('orgs').select('id, name, status, contact_name, sales_rep, ops_manager').eq('id', org).maybeSingle(),
-      supabase.from('v_orders_queue').select('id, order_number, status, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
+      supabase.from('orgs').select('id, name, status, contact_name, sales_rep, ops_manager, warehouse_manager').eq('id', org).maybeSingle(),
+      supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
       supabase.from('skus').select('id, image_url, units_per_case, kind').eq('org_id', org),
       supabase.from('inbound_shipments').select('id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at').eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
@@ -29,6 +29,7 @@ export default function ClientDash({ me, go }) {
   useEffect(() => { load(); }, [org]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const pics = usePics(d?.stock);
+  const ship = useDeliveries(org, d?.orders);
   // Packaging is held for the brand but is not sold, so the unit totals leave it out and it gets its own figure.
   const { products, packaging } = useMemo(() => splitStock(d?.stock), [d]);
   const t = useMemo(() => stockTotals(products), [products]);
@@ -38,7 +39,15 @@ export default function ClientDash({ me, go }) {
 
   // The brand's own contact is greeted by name; while ShipBay looks at the page as the client it shows that contact, not the admin.
   const first = ((me.viewOnly ? d.org.contact_name : me.full_name) || d.org.contact_name || '').trim().split(/\s+/)[0] || 'there';
-  const shipped = d.orders.filter((o) => o.status === 'shipped'); const open = d.orders.filter(isOpen); const hold = d.orders.filter((o) => o.status === 'on_hold');
+  // Transfers to another warehouse are kept with the orders but are not customer shipments, so they have their own list.
+  const transfers = d.orders.filter(isTransfer); const orders = d.orders.filter((o) => !isTransfer(o));
+  const shipped = orders.filter((o) => o.status === 'shipped'); const open = orders.filter(isOpen); const hold = orders.filter((o) => o.status === 'on_hold');
+  const many = (n, word) => `${num(n)} ${word}${Number(n) === 1 ? '' : 's'}`;
+  const moves = [
+    ...transfers.map((o) => { const s = ship[o.id]; return { id: o.id, at: s?.delivered_at || o.shipped_at || o.placed_at, kind: 'Transfer out', ref: o.order_number, via: [s?.carrier || o.carrier, s?.tracking || o.tracking].filter(Boolean).join(' · '), size: many(orderUnits(o), 'unit'), pill: transferPill(o, s) }; }),
+    ...d.inbound.map((r) => ({ id: r.id, at: r.received_at || r.expected_at || r.created_at, kind: 'Delivery in', ref: r.reference, via: [r.carrier, r.tracking].filter(Boolean).join(' · '), size: [r.pallets && many(r.pallets, 'pallet'), r.cartons && many(r.cartons, 'carton')].filter(Boolean).join(' · '), pill: inboundPill(r) })),
+  ].sort((a, b) => (new Date(b.at).getTime() || 0) - (new Date(a.at).getTime() || 0));
+  const team = teamRows(d.org);
   const coming = d.inbound.filter((r) => !['received', 'discrepancy', 'cancelled'].includes(r.status));
   const waiting = coming.filter((r) => !r.approved_at);
   const inStock = products.filter((s) => s.on_hand > 0);
@@ -89,8 +98,8 @@ export default function ClientDash({ me, go }) {
 
           <div className="card">
             <div className="cardhead"><h3>Recent orders</h3><button className="cv-link" onClick={() => go('corders')}>All orders</button></div>
-            {d.orders.length === 0 ? <div className="empty">No orders yet.</div> : (
-              <div className="cv-olist">{d.orders.slice(0, 5).map((o) => { const p = orderPill(o); return (
+            {orders.length === 0 ? <div className="empty">No orders yet.</div> : (
+              <div className="cv-olist">{orders.slice(0, 5).map((o) => { const p = orderPill(o); return (
                 <button key={o.id} className={`cv-orow${o.status === 'shipped' ? ' shipped' : ''}`} onClick={() => go('corders')}>
                   <span className="who"><b>{o.order_number}</b><small>{day(o.shipped_at || o.placed_at)}</small></span>
                   <span className="what">{num(o.line_count)} {Number(o.line_count) === 1 ? 'product' : 'products'}</span>
@@ -102,28 +111,15 @@ export default function ClientDash({ me, go }) {
           </div>
 
           <div className="card">
-            <div className="cardhead"><h3>Recent shipments</h3></div>
-            {shipped.length === 0 ? <div className="empty">Nothing has shipped yet.</div> : (
+            <div className="cardhead"><h3>Recent deliveries/transfers</h3><button className="cv-link" onClick={() => setAdding('shipment')}>Add a delivery</button></div>
+            {moves.length === 0 ? <div className="empty">No deliveries or transfers yet.</div> : (
               <div className="tablewrap"><table className="ordertable cv-table">
-                <thead><tr><th>Shipped</th><th>Order</th><th className="n">Units</th><th>Carrier</th><th>Tracking</th></tr></thead>
-                <tbody>{shipped.slice(0, 5).map((o) => (
-                  <tr key={o.id}>
-                    <td>{dayLong(o.shipped_at) || <span className="statuspill ok">Shipped</span>}</td><td><b>{o.order_number}</b></td><td className="n"><b>{num(orderUnits(o))}</b></td>
-                    <td>{o.carrier || '—'}</td><td>{o.tracking ? (o.tracking_url ? <a href={o.tracking_url} target="_blank" rel="noreferrer">{o.tracking}</a> : o.tracking) : '—'}</td>
+                <thead><tr><th>When</th><th>Type</th><th>Reference</th><th>Carrier</th><th>Size</th><th>Status</th></tr></thead>
+                <tbody>{moves.slice(0, 8).map((m) => (
+                  <tr key={m.id}>
+                    <td><b>{dayLong(m.at) || '—'}</b></td><td>{m.kind}</td><td>{m.ref || '—'}</td><td>{m.via || '—'}</td><td>{m.size || '—'}</td>
+                    <td><span className={`statuspill ${m.pill[1]}`}>{m.pill[0]}</span></td>
                   </tr>))}</tbody>
-              </table></div>)}
-          </div>
-
-          <div className="card">
-            <div className="cardhead"><h3>Deliveries and POs</h3><button className="cv-link" onClick={() => setAdding('shipment')}>Add one</button></div>
-            {d.inbound.length === 0 ? <div className="empty">Nothing is booked to arrive.</div> : (
-              <div className="tablewrap"><table className="ordertable cv-table">
-                <thead><tr><th>Arrives</th><th>Reference</th><th>Carrier</th><th className="n">Pallets</th><th className="n">Cartons</th><th>Status</th></tr></thead>
-                <tbody>{d.inbound.slice(0, 8).map((r) => { const p = inboundPill(r); return (
-                  <tr key={r.id}>
-                    <td><b>{dayLong(r.expected_at) || '—'}</b></td><td>{r.reference || '—'}</td><td>{[r.carrier, r.tracking].filter(Boolean).join(' · ') || '—'}</td>
-                    <td className="n">{r.pallets || '—'}</td><td className="n">{r.cartons || '—'}</td><td><span className={`statuspill ${p[1]}`}>{p[0]}</span></td>
-                  </tr>); })}</tbody>
               </table></div>)}
           </div>
 
@@ -143,13 +139,10 @@ export default function ClientDash({ me, go }) {
             <div className="cardhead"><h3>Needs attention</h3></div>
             <ul className="cv-attn">{attn.map(([n, label]) => <li key={label} className={n ? '' : 'zero'}><b>{num(n)}</b><span>{label}</span></li>)}</ul>
           </div>
-          {(d.org.sales_rep || d.org.ops_manager) && (
+          {team.length > 0 && (
             <div className="card">
               <div className="cardhead"><h3>Your ShipBay team</h3></div>
-              <div className="cv-people">
-                {d.org.sales_rep && <div><b>{d.org.sales_rep}</b><small>Sales and onboarding</small></div>}
-                {d.org.ops_manager && <div><b>{d.org.ops_manager}</b><small>Account operations manager</small></div>}
-              </div>
+              <div className="cv-people">{team.map((p) => <div key={p.name}><b>{p.name}</b><small>{p.roles.join(' · ')}</small></div>)}</div>
             </div>)}
           <div className="card">
             <div className="cardhead"><h3>Send inventory to</h3></div>

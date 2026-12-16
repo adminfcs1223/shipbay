@@ -1,8 +1,9 @@
 // Client Warehouse as a picture: each pallet we hold for the brand, drawn with its cartons; pick one to see the products
-// on it. The plain details sit underneath. Stock that has been counted but is not recorded on a pallet shows on its own row.
+// on it. The plain details sit underneath. Stock that has been counted but is not recorded on a pallet shows on its own row,
+// with packaging (shipping boxes and the like) in its own group and out of the unit totals, the same as on Products.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
-import { num, dayLong, Pic, usePics, joinStock, stockTotals, unitWord } from '../clientKit';
+import { num, dayLong, Pic, usePics, joinStock, splitStock, isPackaging, stockTotals, unitWord } from '../clientKit';
 import { Connection } from './ClientWarehouse';
 
 const STATUS = { open: ['Being counted in', 'warn'], counted: ['Counted, going to its position', 'warn'], stored: ['Put away', 'ok'], received: ['Received', 'ok'], off_floor: ['Left the floor', 'muted'] };
@@ -29,7 +30,7 @@ export default function ClientWarehouseNew({ me }) {
       supabase.from('wms_pallets').select('id, psku, status, sku_id, item_no, item_name, cartons, units_per_carton, units_total, reference, received_at, stored_at').eq('org_id', org).neq('status', 'void').order('received_at', { ascending: false }).limit(300),
       supabase.from('wms_cartons').select('pallet_id, sku_id, item_no, item_name, units_per_carton').eq('org_id', org).limit(5000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
-      supabase.from('skus').select('id, image_url, units_per_case').eq('org_id', org),
+      supabase.from('skus').select('id, image_url, units_per_case, kind').eq('org_id', org),
       supabase.rpc('wms_org_connector', { p_org: org }),
     ]);
     const e = p.error || c.error || lv.error || sk.error;
@@ -43,6 +44,10 @@ export default function ClientWarehouseNew({ me }) {
   const pallets = useMemo(() => {
     if (!d) return [];
     const byPallet = new Map();
+    // A pallet received as whole cartons is worked out as cartons x units a carton. A last carton can be short, so that
+    // figure never goes above the count we hold for the product.
+    const held = new Map(d.stock.map((s) => [s.sku_id, s.on_hand]));
+    const worked = (p) => { const n = p.cartons * p.units_per_carton; const h = held.get(p.sku_id); return h > 0 ? Math.min(n, h) : n; };
     d.cartons.forEach((c) => { if (!byPallet.has(c.pallet_id)) byPallet.set(c.pallet_id, []); byPallet.get(c.pallet_id).push(c); });
     return d.pallets.map((p) => {
       const groups = new Map();
@@ -51,7 +56,7 @@ export default function ClientWarehouseNew({ me }) {
         g.cartons += 1; if (c.units_per_carton == null) g.known = false; else g.units += Number(c.units_per_carton); groups.set(k, g);
       });
       let items = [...groups.values()].map((g) => ({ ...g, units: g.known ? g.units : null }));
-      if (!items.length && (p.sku_id || p.item_no)) items = [{ key: p.id, sku_id: p.sku_id, name: p.item_name || 'Not recorded', item_no: p.item_no, cartons: p.cartons, units: p.units_total ?? (p.cartons && p.units_per_carton ? p.cartons * p.units_per_carton : null) }];
+      if (!items.length && (p.sku_id || p.item_no)) items = [{ key: p.id, sku_id: p.sku_id, name: p.item_name || 'Not recorded', item_no: p.item_no, cartons: p.cartons, units: p.units_total ?? (p.cartons && p.units_per_carton ? worked(p) : null) }];
       const cartons = items.reduce((t, i) => t + Number(i.cartons || 0), 0) || p.cartons || 0;
       const units = items.length && items.every((i) => i.units != null) ? items.reduce((t, i) => t + i.units, 0) : null;
       return { ...p, items, cartonCount: cartons, unitCount: units, title: items.length === 1 ? items[0].name : items.length > 1 ? `${items.length} products` : p.reference || p.item_name || 'Not recorded' };
@@ -60,7 +65,11 @@ export default function ClientWarehouseNew({ me }) {
   // Units of each product that the pallet records account for; whatever is left of the count is shown as not on a pallet.
   const onPallets = useMemo(() => { const m = new Map(); pallets.forEach((p) => p.items.forEach((i) => { if (i.sku_id) m.set(i.sku_id, (m.get(i.sku_id) || 0) + Number(i.units || 0)); })); return m; }, [pallets]);
   const loose = useMemo(() => (d?.stock || []).map((s) => ({ ...s, rest: s.on_hand - (onPallets.get(s.sku_id) || 0) })).filter((s) => s.rest > 0), [d, onPallets]);
-  const t = useMemo(() => stockTotals(d?.stock || []), [d]);
+  const { products, packaging } = useMemo(() => splitStock(d?.stock), [d]);
+  const t = useMemo(() => stockTotals(products), [products]);
+  const packUnits = packaging.reduce((n, s) => n + Math.max(0, s.on_hand), 0);
+  const packIds = useMemo(() => new Set(packaging.map((s) => s.sku_id)), [packaging]);
+  const looseProducts = loose.filter((s) => !isPackaging(s)); const loosePack = loose.filter(isPackaging);
 
   if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
   if (!d) return <div className="card"><div className="empty">Loading…</div></div>;
@@ -75,6 +84,7 @@ export default function ClientWarehouseNew({ me }) {
           <div><b>{num(pallets.length)}</b><small>Pallets</small></div>
           <div><b>{num(t.units)}</b><small>Units on hand</small></div>
           <div><b>{num(t.inStock)}</b><small>Products in stock</small></div>
+          {packaging.length > 0 && <div><b>{num(packUnits)}</b><small>Packaging on hand</small></div>}
         </div>
       </div>
       {err && <div className="msg err">{err}</div>}
@@ -97,9 +107,17 @@ export default function ClientWarehouseNew({ me }) {
       {loose.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
           <div className="cardhead"><h3>In the warehouse, not on a pallet in our records</h3></div>
-          <div className="cv-chiprow wrap">{loose.map((s) => (
-            <div key={s.sku_id} className="cv-chip"><Pic src={pics[s.sku_id]} small /><span>{s.name}</span><b>{num(s.rest)}{unitWord(s) === 'cartons' && <small>cartons</small>}</b></div>))}
-          </div>
+          {looseProducts.length > 0 && (
+            <div className="cv-chiprow wrap">{looseProducts.map((s) => (
+              <div key={s.sku_id} className="cv-chip"><Pic src={pics[s.sku_id]} small /><span>{s.name}</span><b>{num(s.rest)}{unitWord(s) === 'cartons' && <small>cartons</small>}</b></div>))}
+            </div>)}
+          {loosePack.length > 0 && (
+            <div className={looseProducts.length ? 'cv-pack' : undefined}>
+              <div className="cv-packhead"><b>Packaging</b><small>Not counted in units on hand</small></div>
+              <div className="cv-chiprow wrap">{loosePack.map((s) => (
+                <div key={s.sku_id} className="cv-chip"><Pic src={pics[s.sku_id]} small /><span>{s.name}</span><b>{num(s.rest)}</b></div>))}
+              </div>
+            </div>)}
         </div>)}
 
       {picked && (
@@ -115,7 +133,7 @@ export default function ClientWarehouseNew({ me }) {
             <div className="tablewrap"><table className="ordertable cv-table">
               <thead><tr><th /><th>Product</th><th>Item #</th><th className="n">Cartons</th><th className="n">Units</th></tr></thead>
               <tbody>{picked.items.map((i) => (
-                <tr key={i.key}><td className="cv-thumb"><Pic src={pics[i.sku_id]} small /></td><td><b>{i.name}</b></td><td className="sm">{i.item_no || ''}</td><td className="n">{i.cartons ? num(i.cartons) : '—'}</td><td className="n"><b>{i.units != null ? num(i.units) : '—'}</b></td></tr>))}</tbody>
+                <tr key={i.key}><td className="cv-thumb"><Pic src={pics[i.sku_id]} small /></td><td><b>{i.name}</b>{packIds.has(i.sku_id) && <span className="sm"> · Packaging</span>}</td><td className="sm">{i.item_no || ''}</td><td className="n">{i.cartons ? num(i.cartons) : '—'}</td><td className="n"><b>{i.units != null ? num(i.units) : '—'}</b></td></tr>))}</tbody>
             </table></div>)}
         </div>)}
 

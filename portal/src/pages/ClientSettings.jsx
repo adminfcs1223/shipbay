@@ -7,7 +7,7 @@ const STATUS = [['onboarding', 'Onboarding'], ['active', 'Live'], ['paused', 'Pa
 const GO_LIVE = [['on_time', 'On time'], ['at_risk', 'At risk'], ['delayed', 'Delayed'], ['on_hold', 'On hold'], ['complete', 'Complete']];
 const TZ = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'];
 const ADDR = ['name', 'line1', 'line2', 'city', 'state', 'zip', 'country', 'phone'];
-const FIELDS = ['name', 'slug', 'status', 'founding_account', 'go_live_date', 'go_live_status', 'contact_name', 'contact_email', 'contact_phone', 'billing_email', 'ops_email', 'notify_low_stock', 'notify_daily_summary', 'cutoff_time', 'timezone', 'ships_saturday', 'packaging_rules', 'notes', 'sales_rep', 'sales_rep_phone', 'sales_rep_email', 'ops_manager', 'ops_manager_phone', 'ops_manager_email', 'ship_from_address', 'return_address'];
+const FIELDS = ['name', 'slug', 'status', 'founding_account', 'go_live_date', 'go_live_status', 'contact_name', 'contact_email', 'contact_phone', 'billing_email', 'ops_email', 'notify_low_stock', 'notify_daily_summary', 'cutoff_time', 'timezone', 'ships_saturday', 'packaging_rules', 'notes', 'sales_rep', 'sales_rep_phone', 'sales_rep_email', 'ops_manager', 'ops_manager_phone', 'ops_manager_email', 'warehouse_manager', 'warehouse_manager_phone', 'warehouse_manager_email', 'ship_from_address', 'return_address'];
 const Text = ({ f, set, k, label, type = 'text', placeholder }) => (
   <div className="field"><label>{label}</label><input type={type} value={f[k] ?? ''} placeholder={placeholder || ''} onChange={(e) => set(k, e.target.value)} /></div>
 );
@@ -147,6 +147,9 @@ function SettingsForm({ org, onSaved }) {
           <Text f={f} set={set} k="ops_manager" label="Account Operations Manager" />
           <Text f={f} set={set} k="ops_manager_phone" label="Phone" />
           <Text f={f} set={set} k="ops_manager_email" label="Email" type="email" />
+          <Text f={f} set={set} k="warehouse_manager" label="Warehouse Manager" />
+          <Text f={f} set={set} k="warehouse_manager_phone" label="Phone" />
+          <Text f={f} set={set} k="warehouse_manager_email" label="Email" type="email" />
         </div>
       </section>
 

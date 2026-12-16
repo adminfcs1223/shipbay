@@ -72,6 +72,35 @@ export function Steps({ done, mini }) {
   );
 }
 
+/* ---------- Transfers and the ShipBay team ---------- */
+// A transfer is stock sent on to another warehouse by freight. It is kept as an order (source 'transfer') so it sits with
+// the brand's other orders, but it is not a customer shipment and stays out of the shipped totals.
+export const isTransfer = (o) => o?.source === 'transfer';
+export const transferPill = (o, s) => (s?.delivered_at ? ['Delivered', 'ok'] : o.status === 'shipped' ? ['On its way', 'warn'] : orderPill(o));
+// The freight row behind each transfer (carrier, tracking, when it left and when it was delivered), keyed by order id.
+export function useDeliveries(org, orders) {
+  const ids = (orders || []).filter(isTransfer).map((o) => o.id).join(',');
+  const [m, setM] = useState({});
+  useEffect(() => {
+    if (!org || !ids) { setM({}); return undefined; }
+    let on = true;
+    supabase.from('shipments').select('order_id, carrier, tracking, shipped_at, delivered_at').eq('org_id', org).in('order_id', ids.split(','))
+      .then(({ data }) => { if (on) setM(Object.fromEntries((data || []).map((s) => [s.order_id, s]))); });
+    return () => { on = false; };
+  }, [org, ids]);
+  return m;
+}
+// The ShipBay people on an account: one row a person, with every role that person holds.
+export const teamRows = (org) => {
+  const rows = [];
+  [[org?.sales_rep, 'Sales and onboarding'], [org?.ops_manager, 'Account operations manager'], [org?.warehouse_manager, 'Warehouse manager']].forEach(([name, role]) => {
+    const n = (name || '').trim(); if (!n) return;
+    const hit = rows.find((r) => r.name.toLowerCase() === n.toLowerCase());
+    if (hit) hit.roles.push(role); else rows.push({ name: n, roles: [role] });
+  });
+  return rows;
+};
+
 /* ---------- Dialog ---------- */
 export function Modal({ onClose, wide, children }) {
   useEffect(() => {

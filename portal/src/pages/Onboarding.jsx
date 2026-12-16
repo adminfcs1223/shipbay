@@ -234,6 +234,7 @@ function AccountDetail({ account, me, onChange }) {
         <div>
           <small>Sales rep</small><span>{org.sales_rep}</span><div className="sub2">{org.sales_rep_phone}<br />{org.sales_rep_email}</div>
           <small style={{ marginTop: 12 }}>Account Operations Manager</small><span>{org.ops_manager}</span><div className="sub2">{org.ops_manager_phone}<br />{org.ops_manager_email}</div>
+          {org.warehouse_manager && <><small style={{ marginTop: 12 }}>Warehouse Manager</small><span>{org.warehouse_manager}</span><div className="sub2">{org.warehouse_manager_phone}<br />{org.warehouse_manager_email}</div></>}
         </div>
       </div>
 

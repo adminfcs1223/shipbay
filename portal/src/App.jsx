@@ -270,7 +270,7 @@ const CLIENT_NAV = [
   { key: 'corders', label: 'Orders', icon: Ico.orders, page: reviewed(ClientOrders, ClientOrdersNew) },
   { key: 'products', label: 'Products', icon: Ico.skus, page: reviewed(ClientProducts, ClientProductsNew) },
   { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: reviewed(ClientWarehouse, ClientWarehouseNew) },
-  { key: 'freight', label: 'Freight', icon: Ico.receiving, page: ClientFreight, viewOnly: true },
+  { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight, viewOnly: true },
   { key: 'documents', label: 'Documents', icon: Ico.documents, page: ClientDocuments },
 ];
 
