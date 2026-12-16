@@ -1703,3 +1703,7 @@ tr.voided td:last-child { text-decoration: none; }
 input.tick { accent-color: var(--orange); width: 17px; height: 17px; margin: 0; vertical-align: middle; cursor: pointer; }
 input.tick:disabled { cursor: progress; opacity: .5; }
 table.skus tr.inactive td .statuspill { text-decoration: none; }
+
+/* On hand count on the Products list (2026-12-16) */
+table.skus th.n, table.skus td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.skus td.n.zero { color: var(--muted-2); }

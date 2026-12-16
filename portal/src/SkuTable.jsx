@@ -31,7 +31,7 @@ export default function SkuTable({ orgId, title = 'Products', staff = false, can
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const [showInactive, setShowInactive] = useState(false);
-  const [stocked, setStocked] = useState(() => new Set());   // sku ids with units on hand
+  const [onHand, setOnHand] = useState(() => new Map());   // sku id -> units on hand (inventory_levels)
 
   const load = async () => {
     if (!orgId) return;
@@ -39,15 +39,16 @@ export default function SkuTable({ orgId, title = 'Products', staff = false, can
       supabase.from('skus').select('*').eq('org_id', orgId).order('sku'),
       supabase.from('inventory_levels').select('sku_id, on_hand').eq('org_id', orgId),
     ]);
-    setStocked(new Set((lv.data || []).filter((l) => l.on_hand > 0).map((l) => l.sku_id)));
+    setOnHand(new Map((lv.data || []).map((l) => [l.sku_id, Number(l.on_hand || 0)])));
     setRows(data || []);
     onCount?.((data || []).filter((r) => r.active).length);
   };
   useEffect(() => { load(); setEditing(null); }, [orgId]);
 
+  const qty = (id) => onHand.get(id) || 0;
   // In stock first, then everything at zero; each group keeps its SKU order.
   const list = useMemo(() => (rows || []).filter((r) => (showInactive || r.active) && (!q || [r.sku, r.name, r.variant, r.barcode, r.supplier, ...(r.asins || [])].join(' ').toLowerCase().includes(q.toLowerCase())))
-    .sort((a, b) => stocked.has(b.id) - stocked.has(a.id)), [rows, q, showInactive, stocked]);
+    .sort((a, b) => (qty(b.id) > 0) - (qty(a.id) > 0)), [rows, q, showInactive, onHand]);
   const active = (rows || []).filter((r) => r.active).length;
   // products that came from an inventory list carry ASINs, a supplier and expected units; show those columns only then
   const listed = (rows || []).some((r) => r.expected_qty != null || r.asins?.length || r.supplier);
@@ -88,7 +89,7 @@ export default function SkuTable({ orgId, title = 'Products', staff = false, can
 
   const editRow = (
     <tr className="editing">
-      {COLS.map(([k, , type]) => <td key={k}>{cell(k, type)}</td>)}
+      {COLS.map(([k, , type]) => [<td key={k}>{cell(k, type)}</td>, k === 'name' && <td key="on_hand" className="n">{editing === 'new' ? '' : qty(editing).toLocaleString('en-US')}</td>])}
       {showMark && <td />}
       {listed && <td colSpan={3} />}
       <td className="r"><button className="btn-xs primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button> <button className="btn-xs" onClick={cancel}>Cancel</button></td>
@@ -107,14 +108,14 @@ export default function SkuTable({ orgId, title = 'Products', staff = false, can
       {msg && <div className={`msg ${msg.kind}`} style={{ margin: '12px 18px 0' }}>{msg.text}</div>}
       <div className="tablewrap">
         <table className="skus">
-          <thead><tr>{COLS.map(([k, l, , w]) => <th key={k} style={{ minWidth: w }}>{l}</th>)}{showMark && <th style={{ minWidth: 90 }}>Assembled</th>}{listed && <><th style={{ minWidth: 110 }}>ASIN</th><th style={{ minWidth: 100 }}>Supplier</th><th style={{ minWidth: 90 }}>Expected</th></>}<th style={{ minWidth: 110 }} /></tr></thead>
+          <thead><tr>{COLS.map(([k, l, , w]) => [<th key={k} style={{ minWidth: w }}>{l}</th>, k === 'name' && <th key="on_hand" className="n" style={{ minWidth: 80 }}>On hand</th>])}{showMark && <th style={{ minWidth: 90 }}>Assembled</th>}{listed && <><th style={{ minWidth: 110 }}>ASIN</th><th style={{ minWidth: 100 }}>Supplier</th><th style={{ minWidth: 90 }}>Expected</th></>}<th style={{ minWidth: 110 }} /></tr></thead>
           <tbody>
             {editing === 'new' && editRow}
-            {rows === null ? <tr><td colSpan={COLS.length + 5} className="empty">Loading…</td></tr>
-              : list.length === 0 && editing !== 'new' ? <tr><td colSpan={COLS.length + 5} className="empty">{q ? 'No SKUs match.' : staff ? 'No SKUs yet — upload the client’s CSV from Onboarding → Inventory, or add one here.' : 'No products yet. Add them here or upload your inventory list from the Overview.'}</td></tr>
+            {rows === null ? <tr><td colSpan={COLS.length + 6} className="empty">Loading…</td></tr>
+              : list.length === 0 && editing !== 'new' ? <tr><td colSpan={COLS.length + 6} className="empty">{q ? 'No SKUs match.' : staff ? 'No SKUs yet — upload the client’s CSV from Onboarding → Inventory, or add one here.' : 'No products yet. Add them here or upload your inventory list from the Overview.'}</td></tr>
               : list.map((r) => editing === r.id ? <EditRowWrapper key={r.id}>{editRow}</EditRowWrapper> : (
                 <tr key={r.id} className={r.active ? '' : 'inactive'}>
-                  <td><b>{r.sku}</b></td><td>{r.name}</td><td>{r.variant || ''}</td><td>{r.barcode || ''}</td>
+                  <td><b>{r.sku}</b></td><td>{r.name}</td><td className={qty(r.id) > 0 ? 'n' : 'n zero'}>{qty(r.id) > 0 ? <b>{qty(r.id).toLocaleString('en-US')}</b> : qty(r.id).toLocaleString('en-US')}</td><td>{r.variant || ''}</td><td>{r.barcode || ''}</td>
                   <td>{r.weight_oz ?? ''}</td><td>{r.dims_in || ''}</td><td>{r.declared_value != null ? `$${Number(r.declared_value).toFixed(2)}` : ''}</td>
                   <td>{PACKAGING.find((p) => p[0] === (r.packaging || ''))?.[1] || ''}</td><td>{r.low_stock_threshold ?? ''}</td>
                   {showMark && <td>{canTick
