@@ -42,7 +42,8 @@ export default function ClientWarehouse({ me, title, onChanged }) {
   }), [d]);
   const open = orders.filter((o) => o.isOpen); const openProblems = (d?.problems || []).filter((p) => !p.resolved_at);
   const orderNo = (id) => orders.find((o) => o.id === id)?.order_number || '';
-  const stock = (d?.stock || []).filter((s) => s.active !== false);
+  // In stock first, then everything at zero; each group keeps the name order it was read in.
+  const stock = useMemo(() => (d?.stock || []).filter((s) => s.active !== false).sort((a, b) => (b.on_hand > 0) - (a.on_hand > 0)), [d]);
 
   if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
   return (

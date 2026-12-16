@@ -31,16 +31,23 @@ export default function SkuTable({ orgId, title = 'Products', staff = false, onC
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const [showInactive, setShowInactive] = useState(false);
+  const [stocked, setStocked] = useState(() => new Set());   // sku ids with units on hand
 
   const load = async () => {
     if (!orgId) return;
-    const { data } = await supabase.from('skus').select('*').eq('org_id', orgId).order('sku');
+    const [{ data }, lv] = await Promise.all([
+      supabase.from('skus').select('*').eq('org_id', orgId).order('sku'),
+      supabase.from('inventory_levels').select('sku_id, on_hand').eq('org_id', orgId),
+    ]);
+    setStocked(new Set((lv.data || []).filter((l) => l.on_hand > 0).map((l) => l.sku_id)));
     setRows(data || []);
     onCount?.((data || []).filter((r) => r.active).length);
   };
   useEffect(() => { load(); setEditing(null); }, [orgId]);
 
-  const list = useMemo(() => (rows || []).filter((r) => (showInactive || r.active) && (!q || [r.sku, r.name, r.variant, r.barcode, r.supplier, ...(r.asins || [])].join(' ').toLowerCase().includes(q.toLowerCase()))), [rows, q, showInactive]);
+  // In stock first, then everything at zero; each group keeps its SKU order.
+  const list = useMemo(() => (rows || []).filter((r) => (showInactive || r.active) && (!q || [r.sku, r.name, r.variant, r.barcode, r.supplier, ...(r.asins || [])].join(' ').toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => stocked.has(b.id) - stocked.has(a.id)), [rows, q, showInactive, stocked]);
   const active = (rows || []).filter((r) => r.active).length;
   // products that came from an inventory list carry ASINs, a supplier and expected units; show those columns only then
   const listed = (rows || []).some((r) => r.expected_qty != null || r.asins?.length || r.supplier);
