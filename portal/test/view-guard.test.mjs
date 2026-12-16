@@ -67,6 +67,28 @@ test('unknown tables, writes, functions and other RPCs are refused', async () =>
   assert.equal(calls.length, 0);
 });
 
+test('the assembled mark: one product of the viewed brand, that flag only', async () => {
+  setViewAsOrg(MAILERS);
+  const id = '33333333-3333-4333-8333-333333333333'; const tick = JSON.stringify({ assembled: true });
+  const patch = (path, body = tick) => go(path, { method: 'PATCH', body });
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}&select=id`)).status, 200);
+  assert.equal(calls[0].method, 'PATCH');
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify({ assembled: false }))).status, 200);
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${RECORDS}`)).status, 403, 'another brand');
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}`)).status, 403, 'no brand named');
+  assert.equal((await patch(`/rest/v1/skus?org_id=eq.${MAILERS}`)).status, 403, 'every product at once');
+  assert.equal((await patch(`/rest/v1/skus?id=in.(${id})&org_id=eq.${MAILERS}`)).status, 403, 'a list of products');
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}&active=eq.true`)).status, 403, 'extra filter');
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}&select=*`)).status, 403, 'reads back more than the id');
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify({ assembled: true, name: 'x' }))).status, 403, 'another column');
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify({ name: 'x' }))).status, 403);
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify({ assembled: 'yes' }))).status, 403);
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify([{ assembled: true }]))).status, 403);
+  assert.equal((await patch(`/rest/v1/orders?id=eq.${id}&org_id=eq.${MAILERS}`)).status, 403, 'another table');
+  assert.equal((await go(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, { method: 'DELETE' })).status, 403);
+  assert.equal((await go('/rest/v1/skus', { method: 'POST', body: tick })).status, 403);
+});
+
 test('read-only RPC only for the viewed brand', async () => {
   setViewAsOrg(MAILERS);
   assert.equal((await go('/rest/v1/rpc/wms_org_connector', { method: 'POST', body: JSON.stringify({ p_org: MAILERS }) })).status, 200);

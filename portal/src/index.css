@@ -1698,3 +1698,8 @@ tr.voided td:last-child { text-decoration: none; }
 .shipcal .scd.wait { background: repeating-linear-gradient(135deg, var(--orange-tint) 0 8px, var(--surface) 8px 16px); }
 .shipcal .scd.sel { box-shadow: inset 0 0 0 2px var(--ink); }
 .scdetail { padding: 12px 20px; }
+
+/* Assembled mark on the Stock and Products lists (2026-12-16) */
+input.tick { accent-color: var(--orange); width: 17px; height: 17px; margin: 0; vertical-align: middle; cursor: pointer; }
+input.tick:disabled { cursor: progress; opacity: .5; }
+table.skus tr.inactive td .statuspill { text-decoration: none; }

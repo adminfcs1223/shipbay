@@ -270,7 +270,7 @@ function ViewAs({ me }) {
   const pick = (o) => { setViewAsOrg(o?.id || null); setAs(o || null); };
   useEffect(() => () => setViewAsOrg(null), []);
   if (!as) return <Shell me={me} viewAs={me?.role === 'shipbay_admin' ? pick : null} />;
-  const client = { ...me, role: 'client_admin', isStaff: false, isSetter: false, isSalesOnly: false, is_owner: false, is_sales: false, org_id: as.id, orgName: as.name, viewOnly: true };
+  const client = { ...me, role: 'client_admin', isStaff: false, isSetter: false, isSalesOnly: false, is_owner: false, is_sales: false, org_id: as.id, orgName: as.name, viewOnly: true, canAssemble: true };
   return (
     <>
       <div className="viewasbar"><span>Viewing <b>{as.name}</b> as the client. Read-only.</span><button onClick={() => pick(null)}>Back to admin</button></div>

@@ -22,7 +22,7 @@ export default function ClientWarehouse({ me, title, onChanged }) {
     if (!org) return;
     const [o, s, p, pr, i, c] = await Promise.all([
       supabase.from('orders').select('id, order_number, ship_by, status, closed_at, received_at, total_units, notes, order_lines(id, sku, name, qty, picked_at)').eq('org_id', org).eq('source', 'connector').order('received_at', { ascending: false }).limit(300),
-      supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active').eq('org_id', org).order('name'),
+      supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled').eq('org_id', org).order('name'),
       supabase.from('wms_pallets').select('id, psku, status, item_no, item_name, cartons, units_per_carton, units_total, mixed, fba, cle, received_at, stored_at').eq('org_id', org).neq('status', 'void').order('received_at', { ascending: false }).limit(300),
       supabase.from('wms_pick_problems').select('id, line_id, order_id, kind, found, note, reported_at, resolved_at, resolved_how, order_lines(sku, name, qty)').eq('org_id', org).order('reported_at', { ascending: false }).limit(100),
       supabase.from('inbound_shipments').select('id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, notes, created_at, approved_at').eq('org_id', org).order('created_at', { ascending: false }).limit(100),
@@ -44,6 +44,16 @@ export default function ClientWarehouse({ me, title, onChanged }) {
   const orderNo = (id) => orders.find((o) => o.id === id)?.order_number || '';
   // In stock first, then everything at zero; each group keeps the name order it was read in.
   const stock = useMemo(() => (d?.stock || []).filter((s) => s.active !== false).sort((a, b) => (b.on_hand > 0) - (a.on_hand > 0)), [d]);
+  // Assembled: ShipBay ticks it (here in the hub, and while viewing the brand's portal as the client); the brand sees the mark.
+  const canTick = !!(me.isStaff || me.canAssemble); const showMark = canTick || stock.some((s) => s.assembled);
+  const [ticking, setTicking] = useState(null);
+  const setAssembled = async (s, assembled) => {
+    setTicking(s.sku_id);
+    const { data, error } = await supabase.from('skus').update({ assembled }).eq('id', s.sku_id).eq('org_id', org).select('id');
+    setTicking(null);
+    if (error || !data?.length) return setMsg({ kind: 'err', text: error?.message || 'That product could not be updated.' });
+    setD((x) => ({ ...x, stock: x.stock.map((r) => (r.sku_id === s.sku_id ? { ...r, assembled } : r)) }));
+  };
 
   if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
   return (
@@ -76,10 +86,14 @@ export default function ClientWarehouse({ me, title, onChanged }) {
 
             {tab === 'stock' && (stock.length === 0 ? <div className="empty">No products on file yet.</div> : (
               <div className="tablewrap"><table className="ordertable">
-                <thead><tr><th>Product</th><th>Item #</th><th className="n">On hand</th><th className="n">On open orders</th><th className="n">Available</th></tr></thead>
+                <thead><tr><th>Product</th>{showMark && <th>Assembled</th>}<th>Item #</th><th className="n">On hand</th><th className="n">On open orders</th><th className="n">Available</th></tr></thead>
                 <tbody>{stock.map((s) => (
                   <tr key={s.sku_id} className={s.on_hand ? '' : 'muted'}>
-                    <td><b>{s.name}</b></td><td className="mono sm">{s.sku}</td><td className="n"><b>{num(s.on_hand)}</b></td><td className="n">{num(s.reserved)}</td><td className="n">{num(s.on_hand - s.reserved)}</td>
+                    <td><b>{s.name}</b></td>
+                    {showMark && <td>{canTick
+                      ? <input type="checkbox" className="tick" checked={!!s.assembled} disabled={ticking === s.sku_id} onChange={(e) => setAssembled(s, e.target.checked)} aria-label={`${s.name} assembled`} />
+                      : s.assembled ? <span className="statuspill ok">Assembled</span> : null}</td>}
+                    <td className="mono sm">{s.sku}</td><td className="n"><b>{num(s.on_hand)}</b></td><td className="n">{num(s.reserved)}</td><td className="n">{num(s.on_hand - s.reserved)}</td>
                   </tr>))}</tbody>
               </table></div>))}
 

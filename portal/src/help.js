@@ -64,7 +64,7 @@ export const HELP = {
   // client side
   home: { title: 'Overview', what: 'Where your account stands and what we need from you.', steps: ['The four tiles are your onboarding phases; click one to see each step and upload what’s asked.', 'Once you’re live, this page shows today’s orders, units on hand and anything waiting on you.', 'Your team card has who to call. Inbound stock goes to the address shown.'] },
   corders: { title: 'Orders', what: 'Every order we’ve received for you, with status and tracking.', steps: ['New = in our queue. Packed = verified and boxed. Shipped = label bought; click the tracking number to follow it.', 'On hold means something needs your answer — your account manager will have messaged you.'] },
-  products: { title: 'Products', what: 'Your catalog as we have it.', steps: ['Check codes, barcodes and weights — these drive picking accuracy and postage. Send corrections to your account manager.'] },
+  products: { title: 'Products', what: 'Your catalog as we have it.', steps: ['Check codes, barcodes and weights — these drive picking accuracy and postage. Send corrections to your account manager.', 'Assembled marks a product ShipBay has finished assembling. ShipBay sets it.'] },
   documents: { title: 'Documents', what: 'Everything you’ve sent us and its review status.', steps: ['Pending = we have it and are reviewing. Approved = done. Rejected = see the note and re-upload from Overview.'] },
   owner: {
     title: 'the Owner area',

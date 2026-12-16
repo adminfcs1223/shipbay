@@ -23,7 +23,7 @@ const clean = (row) => {
   return r;
 };
 
-export default function SkuTable({ orgId, title = 'Products', staff = false, onCount }) {
+export default function SkuTable({ orgId, title = 'Products', staff = false, canAssemble = false, onCount }) {
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState(null); // id or 'new'
@@ -71,6 +71,16 @@ export default function SkuTable({ orgId, title = 'Products', staff = false, onC
     await supabase.from('skus').update({ active }).eq('id', r.id); load();
   };
   const onKey = (e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') cancel(); };
+  // Assembled: ShipBay ticks it (the staff catalog, and while viewing the brand's portal as the client); the brand sees the mark.
+  const canTick = staff || canAssemble; const showMark = canTick || (rows || []).some((r) => r.assembled);
+  const [ticking, setTicking] = useState(null);
+  const setAssembled = async (r, assembled) => {
+    setTicking(r.id); setMsg(null);
+    const { data, error } = await supabase.from('skus').update({ assembled }).eq('id', r.id).eq('org_id', orgId).select('id');
+    setTicking(null);
+    if (error || !data?.length) return setMsg({ kind: 'err', text: error?.message || 'That product could not be updated.' });
+    setRows((all) => all.map((x) => (x.id === r.id ? { ...x, assembled } : x)));
+  };
 
   const cell = (k, type) => type === 'select'
     ? <select value={draft[k] ?? ''} onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))}>{PACKAGING.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -79,6 +89,7 @@ export default function SkuTable({ orgId, title = 'Products', staff = false, onC
   const editRow = (
     <tr className="editing">
       {COLS.map(([k, , type]) => <td key={k}>{cell(k, type)}</td>)}
+      {showMark && <td />}
       {listed && <td colSpan={3} />}
       <td className="r"><button className="btn-xs primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button> <button className="btn-xs" onClick={cancel}>Cancel</button></td>
     </tr>
@@ -96,16 +107,19 @@ export default function SkuTable({ orgId, title = 'Products', staff = false, onC
       {msg && <div className={`msg ${msg.kind}`} style={{ margin: '12px 18px 0' }}>{msg.text}</div>}
       <div className="tablewrap">
         <table className="skus">
-          <thead><tr>{COLS.map(([k, l, , w]) => <th key={k} style={{ minWidth: w }}>{l}</th>)}{listed && <><th style={{ minWidth: 110 }}>ASIN</th><th style={{ minWidth: 100 }}>Supplier</th><th style={{ minWidth: 90 }}>Expected</th></>}<th style={{ minWidth: 110 }} /></tr></thead>
+          <thead><tr>{COLS.map(([k, l, , w]) => <th key={k} style={{ minWidth: w }}>{l}</th>)}{showMark && <th style={{ minWidth: 90 }}>Assembled</th>}{listed && <><th style={{ minWidth: 110 }}>ASIN</th><th style={{ minWidth: 100 }}>Supplier</th><th style={{ minWidth: 90 }}>Expected</th></>}<th style={{ minWidth: 110 }} /></tr></thead>
           <tbody>
             {editing === 'new' && editRow}
-            {rows === null ? <tr><td colSpan={COLS.length + 4} className="empty">Loading…</td></tr>
-              : list.length === 0 && editing !== 'new' ? <tr><td colSpan={COLS.length + 4} className="empty">{q ? 'No SKUs match.' : staff ? 'No SKUs yet — upload the client’s CSV from Onboarding → Inventory, or add one here.' : 'No products yet. Add them here or upload your inventory list from the Overview.'}</td></tr>
+            {rows === null ? <tr><td colSpan={COLS.length + 5} className="empty">Loading…</td></tr>
+              : list.length === 0 && editing !== 'new' ? <tr><td colSpan={COLS.length + 5} className="empty">{q ? 'No SKUs match.' : staff ? 'No SKUs yet — upload the client’s CSV from Onboarding → Inventory, or add one here.' : 'No products yet. Add them here or upload your inventory list from the Overview.'}</td></tr>
               : list.map((r) => editing === r.id ? <EditRowWrapper key={r.id}>{editRow}</EditRowWrapper> : (
                 <tr key={r.id} className={r.active ? '' : 'inactive'}>
                   <td><b>{r.sku}</b></td><td>{r.name}</td><td>{r.variant || ''}</td><td>{r.barcode || ''}</td>
                   <td>{r.weight_oz ?? ''}</td><td>{r.dims_in || ''}</td><td>{r.declared_value != null ? `$${Number(r.declared_value).toFixed(2)}` : ''}</td>
                   <td>{PACKAGING.find((p) => p[0] === (r.packaging || ''))?.[1] || ''}</td><td>{r.low_stock_threshold ?? ''}</td>
+                  {showMark && <td>{canTick
+                    ? <input type="checkbox" className="tick" checked={!!r.assembled} disabled={ticking === r.id} onChange={(e) => setAssembled(r, e.target.checked)} aria-label={`${r.sku} assembled`} />
+                    : r.assembled ? <span className="statuspill ok">Assembled</span> : null}</td>}
                   {listed && <><td className="sm">{(r.asins || []).join(' / ')}</td><td>{r.supplier || ''}</td><td title={r.expected_qty != null ? `FBA ${r.expected_fba || 0} · FBM ${r.expected_fbm || 0}` : ''}>{r.expected_qty != null ? Number(r.expected_qty).toLocaleString() : ''}</td></>}
                   <td className="r">
                     {r.active ? <><button className="edit" onClick={() => startEdit(r)}>edit</button> · <button className="edit" onClick={() => setActive(r, false)}>remove</button></> : <button className="edit" onClick={() => setActive(r, true)}>restore</button>}

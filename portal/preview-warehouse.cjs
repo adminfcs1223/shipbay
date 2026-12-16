@@ -15,7 +15,7 @@ const data = {
     { id: 'r0', org_id: 'od', order_number: 'DEMO-0998', ship_by: T, status: 'new', closed_at: ago(20), received_at: ago(30), total_units: 2, order_lines: [L('g', 'DEMO-PIN-SET', 'Enamel Pin Set', 2, 0)] },
     { id: 'x1', org_id: 'o1', order_number: 'SOULED-77', ship_by: T, status: 'new', closed_at: null, received_at: ago(2), total_units: 1, order_lines: [L('z', 'ITM-000169', 'Should never show', 1, 0)] },
   ],
-  inventory_levels: [['DEMO-TEE-BLK-M', 'Logo Tee, Black, M', 49, 1], ['DEMO-CAP-NVY', 'Dad Cap, Navy', 29, 0], ['DEMO-MUG-11', 'Ceramic Mug, 11 oz', 24, 2], ['DEMO-BTL-20', 'Steel Bottle, 20 oz', 2, 4], ['DEMO-POSTER-18', 'Poster, 18 × 24', 0, 0]].map(([sku, name, on_hand, reserved], i) => ({ sku_id: `k${i}`, org_id: 'od', sku, name, on_hand, reserved, active: true })),
+  inventory_levels: [['DEMO-TEE-BLK-M', 'Logo Tee, Black, M', 49, 1], ['DEMO-CAP-NVY', 'Dad Cap, Navy', 29, 0], ['DEMO-MUG-11', 'Ceramic Mug, 11 oz', 24, 2], ['DEMO-BTL-20', 'Steel Bottle, 20 oz', 2, 4], ['DEMO-POSTER-18', 'Poster, 18 × 24', 0, 0]].map(([sku, name, on_hand, reserved], i) => ({ sku_id: `k${i}`, org_id: 'od', sku, name, on_hand, reserved, active: true, assembled: i === 0 })),
   wms_pallets: [
     { id: 'p1', org_id: 'od', psku: 'PSKU-000041', status: 'stored', item_no: 'DEMO-TEE-BLK-M', item_name: 'Logo Tee, Black, M', cartons: 4, units_per_carton: 12, units_total: null, mixed: false, fba: false, cle: false, received_at: ago(50), stored_at: ago(49) },
     { id: 'p2', org_id: 'od', psku: 'PSKU-000042', status: 'open', item_no: null, item_name: 'Mixed pallet · 3 products', cartons: 20, units_per_carton: null, units_total: null, mixed: true, fba: true, cle: false, received_at: ago(3), stored_at: null },

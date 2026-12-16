@@ -6,6 +6,8 @@
 //   • order lines and wave orders (no org_id of their own) are read only for one order already shown to this view;
 //   • any other table or view, every write, every edge function and every RPC except the read-only ones listed here
 //     (called for this brand only) is refused;
+//   • one write is let through: ShipBay ticking or unticking "assembled" on one product of the brand being viewed
+//     (the brand itself cannot change that mark; the database refuses it);
 //   • stored files are opened only under the brand's own folder.
 let viewAsOrg = null;
 let viewAsOrders = new Set();   // order ids this view has been shown, from brand-limited reads of orders / v_orders_queue
@@ -25,6 +27,15 @@ const remember = async (res) => {
   try { const rows = await res.clone().json(); (Array.isArray(rows) ? rows : [rows]).forEach((r) => { if (r && r.id) viewAsOrders.add(String(r.id)); }); } catch { /* not JSON rows */ }
   return res;
 };
+// The assembled mark: exactly one product by id, in the brand being viewed, and a body holding that flag and nothing else.
+const assembledTick = (url, init) => {
+  const q = url.searchParams; const keys = [...q.keys()];
+  if (!keys.every((k) => ['id', 'org_id', 'select'].includes(k)) || q.getAll('id').length !== 1 || q.getAll('org_id').length !== 1 || q.getAll('select').length > 1) return false;
+  if (!/^eq\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(q.get('id')) || q.get('org_id') !== `eq.${viewAsOrg}`) return false;
+  if (q.has('select') && q.get('select') !== 'id') return false;
+  let body; try { body = JSON.parse(init.body); } catch { return false; }
+  return !!body && !Array.isArray(body) && Object.keys(body).length === 1 && typeof body.assembled === 'boolean';
+};
 export const viewGuard = (input, init = {}, doFetch = fetch) => {
   if (!viewAsOrg) return doFetch(input, init);
   let url; try { url = new URL(typeof input === 'string' ? input : input.url); } catch { return refused(NOT_SHOWN); }
@@ -40,6 +51,7 @@ export const viewGuard = (input, init = {}, doFetch = fetch) => {
     return body && body[arg] === viewAsOrg ? doFetch(input, init) : refused(NOT_SHOWN);
   }
   if (rest) {
+    if (method === 'PATCH' && decodeURIComponent(rest[2]) === 'skus') return assembledTick(url, init) ? doFetch(input, init) : refused();
     if (!read) return refused();
     const t = decodeURIComponent(rest[2]); const q = url.searchParams; const mine = `eq.${viewAsOrg}`;
     if (ORG_TABLES.has(t)) {
