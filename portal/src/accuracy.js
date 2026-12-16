@@ -14,6 +14,10 @@ const n = (v) => Number(v) || 0;
 const DELIVERED = ['received', 'discrepancy'];
 const counted = (l) => (l.posted || n(l.qty_received) > 0 ? n(l.qty_received) : n(l.qty_expected));
 
+// While this is true the client pages show no accuracy figure: the dashboard tile reads --- and the Accuracy tab shows
+// the audit notice (Derek, 2026-12-16). Set it to false to bring the worked figures back.
+export const ACCURACY_AUDIT = true;
+
 export function accuracy({ stock = [], deliveries = [], orders = [] } = {}) {
   const by = new Map();
   const row = (id, seed = {}) => {

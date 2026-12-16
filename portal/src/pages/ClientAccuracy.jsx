@@ -1,13 +1,27 @@
 // Client Accuracy: checks what ShipBay reports for each product (shipped + transferred + on hand) against what was
 // delivered to us, and shows the packing slip count beside it. The sums are in accuracy.js; this page only draws them.
 import { num, useAccuracy } from '../clientKit';
-import { pct } from '../accuracy';
+import { pct, ACCURACY_AUDIT } from '../accuracy';
 
 const signed = (v) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${num(Math.abs(v))}`);
 const tone = (m) => (m == null ? 'muted' : m >= 1 ? 'ok' : m >= 0.98 ? 'warn' : 'bad');
 const Cells = ({ r }) => (<><td className="n">{num(r.expected)}</td><td className="n">{num(r.delivered)}</td><td className="n">{num(r.shipped)}</td><td className="n">{num(r.transferred)}</td><td className="n">{num(r.onHand)}</td><td className="n"><b>{num(r.reported)}</b></td></>);
 
-export default function ClientAccuracy({ me }) {
+function Audit() {
+  return (
+    <>
+      <div className="cv-head">
+        <div><h1>Accuracy<span className="dot">.</span></h1></div>
+        <div className="cv-ticker"><div><b>---</b><small>Accuracy</small></div></div>
+      </div>
+      <div className="card"><div className="cv-audit"><b>We are performing an accuracy audit.</b><span>You’ll be made aware when it is ready.</span></div></div>
+    </>
+  );
+}
+
+export default function ClientAccuracy(props) { return ACCURACY_AUDIT ? <Audit /> : <Worked {...props} />; }
+
+function Worked({ me }) {
   const org = me?.org_id;
   const { a, err } = useAccuracy(org);
   if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;

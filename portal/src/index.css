@@ -1932,3 +1932,7 @@ table.cv-acctable tr.total td { background: var(--bg); border-top: 1.5px solid v
 .cv-savebar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--surface); border-radius: 0 0 17px 17px; }
 .cv-savebar span { margin-right: auto; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 
+
+.cv-audit { padding: 64px 24px; text-align: center; display: grid; gap: 8px; }
+.cv-audit b { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.cv-audit span { font-size: 15px; color: var(--muted); }
