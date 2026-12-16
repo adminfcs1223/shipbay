@@ -1,0 +1,92 @@
+// Shared pieces for the client pages that are being reviewed in "View as client" (dashboard, Orders, Products, Warehouse,
+// Freight). A real client login keeps the earlier pages until these are switched on for it (see `reviewed` in App.jsx).
+import { useEffect, useState } from 'react';
+import { supabase } from './lib';
+
+export const num = (n) => Number(n || 0).toLocaleString('en-US');
+export const day = (d) => (d ? new Date(String(d).length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+export const dayLong = (d) => (d ? new Date(String(d).length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '');
+
+const svg = (d) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
+export const Glyph = {
+  box: svg(<><path d="M21 8l-9-5-9 5v8l9 5 9-5z" /><path d="M3 8l9 5 9-5" /><path d="M12 13v8" /></>),
+  check: svg(<path d="M5 12.5l4.5 4.5L19 7.5" />),
+  truck: svg(<><path d="M2 6h11v10H2z" /><path d="M13 9h4l4 4v3h-8" /><circle cx="6.5" cy="17.5" r="1.8" /><circle cx="17" cy="17.5" r="1.8" /></>),
+};
+
+/* ---------- Stock ---------- */
+// A product counted in cartons says so in its name, e.g. "VM Tattoos (cartons)".
+export const unitWord = (s) => (/\(cartons?\)/i.test(s?.name || '') ? 'cartons' : 'units');
+export const lowAt = (s) => (s?.low_stock_threshold == null ? 5 : Number(s.low_stock_threshold));
+export const stockState = (s) => (Number(s.on_hand || 0) <= 0 ? 'out' : Number(s.on_hand) <= lowAt(s) ? 'low' : 'in');
+// inventory_levels rows joined to the product's own row (picture, units per case), in stock first.
+export const joinStock = (levels, skus) => {
+  const by = new Map((skus || []).map((s) => [s.id, s]));
+  return (levels || []).filter((l) => l.active !== false).map((l) => ({ ...l, id: l.sku_id, image_url: by.get(l.sku_id)?.image_url || null, units_per_case: by.get(l.sku_id)?.units_per_case || null, on_hand: Number(l.on_hand || 0), reserved: Number(l.reserved || 0) }))
+    .sort((a, b) => (b.on_hand > 0) - (a.on_hand > 0) || b.on_hand - a.on_hand || String(a.name).localeCompare(String(b.name)));
+};
+export const stockTotals = (stock) => ({
+  units: stock.reduce((t, s) => t + Math.max(0, s.on_hand), 0), reserved: stock.reduce((t, s) => t + s.reserved, 0),
+  inStock: stock.filter((s) => s.on_hand > 0).length, low: stock.filter((s) => stockState(s) === 'low').length, out: stock.filter((s) => stockState(s) === 'out').length,
+});
+
+/* ---------- Product pictures ---------- */
+// skus.image_url holds either a full web address or a path in the private product-photos bucket (<brand id>/<file>).
+export const PHOTO_BUCKET = 'product-photos';
+export function usePics(rows) {
+  const [pics, setPics] = useState({});
+  const key = (rows || []).filter((r) => r.image_url).map((r) => `${r.id}:${r.image_url}`).join('|');
+  useEffect(() => {
+    let live = true; const want = (rows || []).filter((r) => r.image_url);
+    Promise.all(want.map(async (r) => {
+      if (/^https?:\/\//.test(r.image_url)) return [r.id, r.image_url];
+      const { data } = await supabase.storage.from(PHOTO_BUCKET).createSignedUrl(r.image_url, 3600);
+      return [r.id, data?.signedUrl || null];
+    })).then((pairs) => { if (live) setPics(Object.fromEntries(pairs.filter((p) => p[1]))); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return pics;
+}
+export const Pic = ({ src, small }) => (
+  <div className={`cv-pic${small ? ' small' : ''}`}>{src ? <img src={src} alt="" loading="lazy" /> : <div className="cv-ph">{Glyph.box}{!small && <span>No photo yet</span>}</div>}</div>
+);
+
+/* ---------- Orders ---------- */
+export const ORDER_STEPS = ['Received', 'Picked', 'Packed', 'Shipped'];
+const DONE = { new: 1, on_hold: 1, backordered: 1, picked: 2, packed: 3, shipped: 4 };
+export const orderDone = (o) => DONE[o.status] || 0;
+export const orderPill = (o) => ({ shipped: ['Shipped', 'ok'], packed: ['Packed', 'ok'], picked: ['Picked, ready to pack', 'warn'], new: ['Waiting to be picked', 'muted'], on_hold: ['On hold', 'warn'], backordered: ['Backordered', 'bad'], cancelled: ['Cancelled', 'muted'] }[o.status] || [o.status, 'muted']);
+export const orderUnits = (o) => Number(o.units ?? o.total_units ?? 0);
+export const isOpen = (o) => ['new', 'picked', 'packed'].includes(o.status);
+export function Steps({ done, mini }) {
+  return (
+    <ol className={`cv-steps${mini ? ' mini' : ''}`} aria-label={`${ORDER_STEPS[Math.max(0, done - 1)]}`}>
+      {ORDER_STEPS.map((label, i) => (
+        <li key={label} className={i < done ? 'done' : i === done ? 'now' : ''} style={{ '--i': i }}><i>{i < done && !mini ? Glyph.check : null}</i>{!mini && <span>{label}</span>}</li>
+      ))}
+    </ol>
+  );
+}
+
+/* ---------- Dialog ---------- */
+export function Modal({ onClose, wide, children }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return <div className="overlay" onClick={onClose}><div className={`modal cv-modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>{children}</div></div>;
+}
+
+// A number that counts up once when it first shows (skipped when the person has asked for less motion).
+export function CountUp({ to }) {
+  const [n, setN] = useState(to);
+  useEffect(() => {
+    if (!to || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setN(to); return undefined; }
+    let raf; const t0 = performance.now(); const ms = 1100;
+    const tick = (t) => { const p = Math.min(1, (t - t0) / ms); setN(Math.round(to * (1 - (1 - p) ** 3))); if (p < 1) raf = requestAnimationFrame(tick); };
+    setN(0); raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [to]);
+  return <>{num(n)}</>;
+}

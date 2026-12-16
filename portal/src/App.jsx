@@ -15,6 +15,11 @@ import Quotes from './pages/Quotes';
 import ClientOrders from './pages/ClientOrders';
 import AdminSettings from './pages/AdminSettings';
 import ClientWarehouse from './pages/ClientWarehouse';
+import ClientDash from './pages/ClientDash';
+import ClientOrdersNew from './pages/ClientOrdersNew';
+import ClientProductsNew from './pages/ClientProductsNew';
+import ClientWarehouseNew from './pages/ClientWarehouseNew';
+import ClientFreight from './pages/ClientFreight';
 import WmsWindow from './pages/WmsWindow';
 import WmsBilling from './pages/WmsBilling';
 import Owner from './pages/owner/Owner';
@@ -254,12 +259,16 @@ const SALES_NAV = [
 ];
 // Orders, Receiving and Pack & Ship left the menu on 2026-11-14 (the WMS tab replaces them); links to them still open.
 const HIDDEN_PAGES = { orders: Orders, receiving: Receiving, pack: PackShip, onboarding: Onboarding, quotes: Quotes, compliance: Compliance, settings: ClientSettings, markets: Marketplaces, admin: AdminSettings };
+// Client pages in review (2026-12-16): the dashboard, Orders, Products, Warehouse and Freight pages show only when an admin
+// opens a brand with "View as client" (me.viewOnly). A client's own login keeps the earlier page until Derek says to switch.
+const reviewed = (Old, New) => function Reviewed(props) { return props.me?.viewOnly ? <New {...props} /> : <Old {...props} />; };
 const CLIENT_NAV = [
   { group: 'Your account' },
-  { key: 'home', label: 'Overview', icon: Ico.home, page: ClientHome },
-  { key: 'corders', label: 'Orders', icon: Ico.orders, page: ClientOrders },
-  { key: 'products', label: 'Products', icon: Ico.skus, page: ClientProducts },
-  { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: ClientWarehouse },
+  { key: 'home', label: 'Overview', icon: Ico.home, page: reviewed(ClientHome, ClientDash) },
+  { key: 'corders', label: 'Orders', icon: Ico.orders, page: reviewed(ClientOrders, ClientOrdersNew) },
+  { key: 'products', label: 'Products', icon: Ico.skus, page: reviewed(ClientProducts, ClientProductsNew) },
+  { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: reviewed(ClientWarehouse, ClientWarehouseNew) },
+  { key: 'freight', label: 'Freight', icon: Ico.receiving, page: ClientFreight, viewOnly: true },
   { key: 'documents', label: 'Documents', icon: Ico.documents, page: ClientDocuments },
 ];
 
@@ -290,7 +299,7 @@ function ViewAsPicker({ onPick }) {
 }
 
 function Shell({ me, viewAs }) {
-  const nav = (!me ? [] : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter((n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales));
+  const nav = (!me ? [] : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter((n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales) && (!n.viewOnly || me?.viewOnly));
   const items = nav.filter((n) => n.key);
   const [page, setPage] = useState(null);
   const [params, setParams] = useState({});
@@ -320,7 +329,7 @@ function Shell({ me, viewAs }) {
         </div>
       </aside>
       <main className="content">
-        {Page && <PageHelp page={page} />}
+        {Page && <PageHelp page={page} review={!!me?.viewOnly} />}
         {Page ? <div className="page-enter" key={page}>
           {me?.isStaff && active?.brandFirst && (
             <div className="workbar">

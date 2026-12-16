@@ -181,7 +181,7 @@ function Deliveries({ me, rows, reload, say }) {
   );
 }
 
-function Connection({ me, conn, reload, say }) {
+export function Connection({ me, conn, reload, say }) {
   const [shown, setShown] = useState(null); const [busy, setBusy] = useState(false);
   const active = conn.keys.filter((k) => !k.revoked_at);
   const make = async () => {

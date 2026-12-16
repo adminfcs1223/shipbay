@@ -1,0 +1,221 @@
+// Client Overview once a brand is past onboarding: what shipped, what is on hand, what is on its way in, and the two
+// things a client adds here (a shipment on its way to us, or a purchase order). Read from the same rows the floor works on.
+import { useEffect, useMemo, useState } from 'react';
+import { supabase } from '../lib';
+import { num, day, dayLong, Pic, usePics, joinStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal } from '../clientKit';
+
+const INBOUND = { expected: ['Confirmed', 'muted'], in_transit: ['On its way', 'warn'], received: ['Received', 'ok'], discrepancy: ['Received with a difference', 'bad'], cancelled: ['Cancelled', 'muted'] };
+const inboundPill = (r) => (!r.approved_at && ['expected', 'in_transit'].includes(r.status) ? ['Waiting for ShipBay to confirm', 'warn'] : INBOUND[r.status] || [r.status, 'muted']);
+const MOVE = { adjust: 'Count updated', receive: 'Received', pick: 'Picked for an order', transfer: 'Moved in the warehouse' };
+
+export default function ClientDash({ me, go }) {
+  const org = me?.org_id;
+  const [d, setD] = useState(null); const [err, setErr] = useState(null); const [adding, setAdding] = useState(null); const [msg, setMsg] = useState(null);
+  const load = async () => {
+    if (!org) return;
+    const [o, q, lv, sk, inb, mv, pr] = await Promise.all([
+      supabase.from('orgs').select('id, name, status, contact_name, sales_rep, ops_manager').eq('id', org).maybeSingle(),
+      supabase.from('v_orders_queue').select('id, order_number, status, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
+      supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
+      supabase.from('skus').select('id, image_url, units_per_case').eq('org_id', org),
+      supabase.from('inbound_shipments').select('id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at').eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
+      supabase.from('inventory_moves').select('id, sku_id, qty, reason, created_at').eq('org_id', org).order('created_at', { ascending: false }).limit(8),
+      supabase.from('wms_pick_problems').select('id').eq('org_id', org).is('resolved_at', null).limit(100),
+    ]);
+    const e = o.error || q.error || lv.error || sk.error || inb.error || mv.error;
+    setErr(e ? e.message : null);
+    setD({ org: o.data || {}, orders: q.data || [], stock: joinStock(lv.data, sk.data), inbound: inb.data || [], moves: mv.data || [], problems: (pr.data || []).length });
+  };
+  useEffect(() => { load(); }, [org]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pics = usePics(d?.stock);
+  const t = useMemo(() => stockTotals(d?.stock || []), [d]);
+  if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
+  if (!d) return <div className="card"><div className="empty">Loading…</div></div>;
+
+  // The brand's own contact is greeted by name; while ShipBay looks at the page as the client it shows that contact, not the admin.
+  const first = ((me.viewOnly ? d.org.contact_name : me.full_name) || d.org.contact_name || '').trim().split(/\s+/)[0] || 'there';
+  const shipped = d.orders.filter((o) => o.status === 'shipped'); const open = d.orders.filter(isOpen); const hold = d.orders.filter((o) => o.status === 'on_hold');
+  const coming = d.inbound.filter((r) => !['received', 'discrepancy', 'cancelled'].includes(r.status));
+  const waiting = coming.filter((r) => !r.approved_at);
+  const inStock = d.stock.filter((s) => s.on_hand > 0);
+  const nameOf = (id) => d.stock.find((s) => s.sku_id === id)?.name || 'A product';
+  const attn = [[hold.length, 'Orders on hold'], [t.low, 'Products low on stock'], [waiting.length, 'Deliveries waiting for ShipBay to confirm'], [d.problems, 'Problems found while picking']];
+
+  return (
+    <>
+      <div className="cv-head">
+        <div><div className="cv-eyebrow">{d.org.name || me.orgName}</div><h1>Welcome, {first}<span className="dot">.</span></h1></div>
+        <div className="cv-ticker">
+          <div><b>{num(open.length)}</b><small>Open orders</small></div>
+          <div><b>{num(shipped.reduce((s, o) => s + orderUnits(o), 0))}</b><small>Units shipped</small></div>
+          <div><b>{num(t.units)}</b><small>Units on hand</small></div>
+          <div><b>{num(coming.length)}</b><small>Deliveries booked</small></div>
+        </div>
+      </div>
+      {err && <div className="msg err">{err}</div>}
+      {msg && <div className={`msg ${msg.kind} flash`}>{msg.text}<button onClick={() => setMsg(null)} aria-label="Dismiss">×</button></div>}
+      <div className="cv-actions">
+        <button className="btn-sm primary" onClick={() => setAdding('shipment')}>+ Add shipment</button>
+        <button className="btn-sm" onClick={() => setAdding('po')}>+ Add PO</button>
+      </div>
+
+      <div className="cv-two">
+        <div className="cv-stack">
+          <div className="card">
+            <div className="cardhead"><h3>Inventory</h3><button className="cv-link" onClick={() => go('products')}>See all products</button></div>
+            <div className="cv-strip">
+              <div><b>{num(t.units)}</b><small>Units on hand</small></div>
+              <div><b>{num(t.inStock)}</b><small>Products in stock</small></div>
+              <div className={t.low ? 'hot' : ''}><b>{num(t.low)}</b><small>Low stock</small></div>
+              <div><b>{num(t.out)}</b><small>Out of stock</small></div>
+              <div><b>{num(t.reserved)}</b><small>On open orders</small></div>
+              <div><b>{num(t.units - t.reserved)}</b><small>Available</small></div>
+            </div>
+            {inStock.length > 0 && (
+              <div className="cv-chiprow">
+                {inStock.slice(0, 12).map((s) => (
+                  <button key={s.sku_id} className="cv-chip" onClick={() => go('products')}>
+                    <Pic src={pics[s.sku_id]} small /><span>{s.name}</span><b>{num(s.on_hand)}{unitWord(s) === 'cartons' && <small>cartons</small>}</b>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div className="cardhead"><h3>Recent orders</h3><button className="cv-link" onClick={() => go('corders')}>All orders</button></div>
+            {d.orders.length === 0 ? <div className="empty">No orders yet.</div> : (
+              <div className="cv-olist">{d.orders.slice(0, 5).map((o) => { const p = orderPill(o); return (
+                <button key={o.id} className={`cv-orow${o.status === 'shipped' ? ' shipped' : ''}`} onClick={() => go('corders')}>
+                  <span className="who"><b>{o.order_number}</b><small>{day(o.shipped_at || o.placed_at)}</small></span>
+                  <span className="what">{num(o.line_count)} {Number(o.line_count) === 1 ? 'product' : 'products'}</span>
+                  <Steps done={orderDone(o)} mini />
+                  <span className="u"><b>{num(orderUnits(o))}</b><small>units</small></span>
+                  <span className="st"><span className={`statuspill ${p[1]}`}>{p[0]}</span></span>
+                </button>); })}
+              </div>)}
+          </div>
+
+          <div className="card">
+            <div className="cardhead"><h3>Recent shipments</h3></div>
+            {shipped.length === 0 ? <div className="empty">Nothing has shipped yet.</div> : (
+              <div className="tablewrap"><table className="ordertable cv-table">
+                <thead><tr><th>Shipped</th><th>Order</th><th className="n">Units</th><th>Carrier</th><th>Tracking</th></tr></thead>
+                <tbody>{shipped.slice(0, 5).map((o) => (
+                  <tr key={o.id}>
+                    <td>{dayLong(o.shipped_at) || <span className="statuspill ok">Shipped</span>}</td><td><b>{o.order_number}</b></td><td className="n"><b>{num(orderUnits(o))}</b></td>
+                    <td>{o.carrier || '—'}</td><td>{o.tracking ? (o.tracking_url ? <a href={o.tracking_url} target="_blank" rel="noreferrer">{o.tracking}</a> : o.tracking) : '—'}</td>
+                  </tr>))}</tbody>
+              </table></div>)}
+          </div>
+
+          <div className="card">
+            <div className="cardhead"><h3>Deliveries and POs</h3><button className="cv-link" onClick={() => setAdding('shipment')}>Add one</button></div>
+            {d.inbound.length === 0 ? <div className="empty">Nothing is booked to arrive.</div> : (
+              <div className="tablewrap"><table className="ordertable cv-table">
+                <thead><tr><th>Arrives</th><th>Reference</th><th>Carrier</th><th className="n">Pallets</th><th className="n">Cartons</th><th>Status</th></tr></thead>
+                <tbody>{d.inbound.slice(0, 8).map((r) => { const p = inboundPill(r); return (
+                  <tr key={r.id}>
+                    <td><b>{dayLong(r.expected_at) || '—'}</b></td><td>{r.reference || '—'}</td><td>{[r.carrier, r.tracking].filter(Boolean).join(' · ') || '—'}</td>
+                    <td className="n">{r.pallets || '—'}</td><td className="n">{r.cartons || '—'}</td><td><span className={`statuspill ${p[1]}`}>{p[0]}</span></td>
+                  </tr>); })}</tbody>
+              </table></div>)}
+          </div>
+
+          <div className="card">
+            <div className="cardhead"><h3>Stock activity</h3></div>
+            {d.moves.length === 0 ? <div className="empty">No stock changes yet.</div> : (
+              <div className="tablewrap"><table className="ordertable cv-table">
+                <thead><tr><th>When</th><th>Product</th><th>What happened</th><th className="n">Change</th></tr></thead>
+                <tbody>{d.moves.map((m) => (
+                  <tr key={m.id}><td>{day(m.created_at)}</td><td><b>{nameOf(m.sku_id)}</b></td><td>{MOVE[m.reason] || 'Stock change'}</td><td className={`n ${m.qty < 0 ? 'cv-down' : 'cv-up'}`}>{m.qty > 0 ? '+' : ''}{num(m.qty)}</td></tr>))}</tbody>
+              </table></div>)}
+          </div>
+        </div>
+
+        <aside className="cv-stack">
+          <div className="card">
+            <div className="cardhead"><h3>Needs attention</h3></div>
+            <ul className="cv-attn">{attn.map(([n, label]) => <li key={label} className={n ? '' : 'zero'}><b>{num(n)}</b><span>{label}</span></li>)}</ul>
+          </div>
+          {(d.org.sales_rep || d.org.ops_manager) && (
+            <div className="card">
+              <div className="cardhead"><h3>Your ShipBay team</h3></div>
+              <div className="cv-people">
+                {d.org.sales_rep && <div><b>{d.org.sales_rep}</b><small>Sales and onboarding</small></div>}
+                {d.org.ops_manager && <div><b>{d.org.ops_manager}</b><small>Account operations manager</small></div>}
+              </div>
+            </div>)}
+          <div className="card">
+            <div className="cardhead"><h3>Send inventory to</h3></div>
+            <div className="cv-people"><div><b>ShipBay, {d.org.name}</b><small>115 Stryker Ln, Unit 10, Hillsborough Township, NJ 08844</small></div></div>
+          </div>
+        </aside>
+      </div>
+
+      {adding && <AddInbound me={me} kind={adding} stock={d.stock} onClose={() => setAdding(null)} onDone={() => { setAdding(null); setMsg({ kind: 'ok', text: 'Sent. ShipBay confirms it, then it goes on the warehouse schedule.' }); load(); }} />}
+    </>
+  );
+}
+
+// A shipment already on its way, or a purchase order placed with a supplier. Both land as a delivery for ShipBay to confirm.
+function AddInbound({ me, kind: startKind, stock, onClose, onDone }) {
+  const [kind, setKind] = useState(startKind);
+  const [f, setF] = useState({ expected_at: '', reference: '', carrier: '', tracking: '', pallets: '', cartons: '', notes: '' });
+  const [lines, setLines] = useState([{ sku_id: '', qty: '' }]); const [busy, setBusy] = useState(false); const [err, setErr] = useState(null);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const setLine = (i, k, v) => setLines((all) => all.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const po = kind === 'po';
+  const save = async (e) => {
+    e.preventDefault(); if (busy || me.viewOnly) return;
+    const good = lines.filter((l) => l.sku_id && Number(l.qty) > 0);
+    if (!f.expected_at) return setErr('Pick the day it arrives.');
+    if (!Number(f.pallets) && !Number(f.cartons) && good.length === 0) return setErr('Enter how many pallets or cartons are coming, or add a product and quantity.');
+    setBusy(true); setErr(null);
+    const ref = f.reference.trim();
+    const { data, error } = await supabase.from('inbound_shipments').insert({ org_id: me.org_id, status: 'expected', expected_at: f.expected_at, pallets: Number(f.pallets) || null, cartons: Number(f.cartons) || null,
+      carrier: f.carrier.trim() || null, tracking: f.tracking.trim() || null, reference: po ? `PO ${ref || f.expected_at}` : ref || `Delivery ${f.expected_at}`, notes: f.notes.trim() || null, created_by: me.id }).select('id').single();
+    if (error) { setBusy(false); return setErr(error.message); }
+    if (good.length) {
+      const res = await supabase.from('inbound_lines').insert(good.map((l) => ({ inbound_id: data.id, sku_id: l.sku_id, qty_expected: Math.round(Number(l.qty)) })));
+      if (res.error) { setBusy(false); return setErr(`The delivery was saved, but its products were not: ${res.error.message}`); }
+    }
+    setBusy(false); onDone();
+  };
+  return (
+    <Modal onClose={onClose} wide>
+      <h3>{po ? 'Add a purchase order' : 'Add a shipment'}<span className="dot">.</span></h3>
+      <form onSubmit={save} className="cv-form">
+        <div className="cv-seg" role="group" aria-label="What are you adding">
+          <button type="button" aria-pressed={!po} onClick={() => setKind('shipment')}>Shipment on its way</button>
+          <button type="button" aria-pressed={po} onClick={() => setKind('po')}>Purchase order</button>
+        </div>
+        <div className="cv-fgrid">
+          <div className="field"><label>Arrives</label><input type="date" value={f.expected_at} onChange={set('expected_at')} required /></div>
+          <div className="field"><label>{po ? 'PO number' : 'Your reference'}</label><input value={f.reference} onChange={set('reference')} maxLength={100} /></div>
+          <div className="field"><label>Carrier</label><input value={f.carrier} onChange={set('carrier')} maxLength={80} /></div>
+          <div className="field"><label>Tracking or PRO #</label><input value={f.tracking} onChange={set('tracking')} maxLength={120} /></div>
+          <div className="field"><label>Pallets</label><input type="number" min="0" inputMode="numeric" value={f.pallets} onChange={set('pallets')} /></div>
+          <div className="field"><label>Cartons</label><input type="number" min="0" inputMode="numeric" value={f.cartons} onChange={set('cartons')} /></div>
+        </div>
+        <div>
+          <div className="cv-lbl">What’s coming</div>
+          <div className="cv-lines">
+            {lines.map((l, i) => (
+              <div className="cv-line" key={i}>
+                <select value={l.sku_id} onChange={(e) => setLine(i, 'sku_id', e.target.value)} aria-label="Product"><option value="">Choose a product</option>{stock.map((s) => <option key={s.sku_id} value={s.sku_id}>{s.name}</option>)}</select>
+                <input type="number" min="0" inputMode="numeric" placeholder="Qty" value={l.qty} onChange={(e) => setLine(i, 'qty', e.target.value)} aria-label="Quantity" />
+                {lines.length > 1 ? <button type="button" className="btn-xs" onClick={() => setLines((all) => all.filter((_, j) => j !== i))}>Remove</button> : <span />}
+              </div>))}
+          </div>
+          <button type="button" className="cv-link" onClick={() => setLines((all) => [...all, { sku_id: '', qty: '' }])}>+ Another product</button>
+        </div>
+        <div className="field"><label>Notes for the warehouse</label><input value={f.notes} onChange={set('notes')} maxLength={500} /></div>
+        {err && <div className="msg err">{err}</div>}
+        {me.viewOnly && <div className="msg ok">You are viewing this as the client, so nothing saves from here.</div>}
+        <div className="row"><button type="button" className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy || me.viewOnly}>{busy ? 'Sending…' : po ? 'Send PO to ShipBay' : 'Send to ShipBay'}</button></div>
+      </form>
+    </Modal>
+  );
+}

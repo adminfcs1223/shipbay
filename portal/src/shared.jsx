@@ -4,8 +4,8 @@ import { supabase } from './lib';
 import { HELP } from './help';
 
 /* ---------- Quick help: collapsed by default after the first look, per screen, per browser ---------- */
-export function PageHelp({ page }) {
-  const h = HELP[page];
+export function PageHelp({ page, review }) {
+  const h = (review && HELP[`${page}_review`]) || HELP[page];   // _review = the client pages shown in View as client only
   const [open, setOpen] = useState(false);   // collapsed to the orange ? until tapped
   if (!h) return null;
   if (!open) return <button className="helpdot" onClick={() => setOpen(true)} title={`How ${h.title} works`} aria-label={`How ${h.title} works`}>?</button>;
