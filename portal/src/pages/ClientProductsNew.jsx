@@ -1,7 +1,8 @@
 // Client Products: every product with its picture and the count on hand, under an inventory bar that also filters.
+// Packaging sits in its own group at the top and stays out of the unit totals.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
-import { num, Pic, usePics, joinStock, stockTotals, stockState, unitWord, lowAt, Modal } from '../clientKit';
+import { num, Pic, usePics, joinStock, splitStock, isPackaging, stockTotals, stockState, unitWord, lowAt, Modal } from '../clientKit';
 
 const FILTERS = [['in', 'In stock'], ['low', 'Low stock'], ['out', 'Out of stock'], ['all', 'All']];
 
@@ -13,14 +14,15 @@ export default function ClientProductsNew({ me }) {
     if (!org) return;
     Promise.all([
       supabase.from('inventory_levels').select('sku_id, sku, name, variant, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
-      supabase.from('skus').select('id, image_url, units_per_case').eq('org_id', org),
+      supabase.from('skus').select('id, image_url, units_per_case, kind').eq('org_id', org),
     ]).then(([lv, sk]) => { setErr((lv.error || sk.error)?.message || null); setStock(joinStock(lv.data, sk.data)); });
   }, [org]);
   const pics = usePics(stock);
-  const t = useMemo(() => stockTotals(stock || []), [stock]);
-  const list = useMemo(() => (stock || []).filter((s) => (f === 'all' || (f === 'in' ? s.on_hand > 0 : stockState(s) === f)) && (!q || `${s.name} ${s.sku} ${s.variant || ''}`.toLowerCase().includes(q.toLowerCase()))), [stock, f, q]);
+  const { products, packaging } = useMemo(() => splitStock(stock), [stock]);
+  const t = useMemo(() => stockTotals(products), [products]);
+  const list = useMemo(() => products.filter((s) => (f === 'all' || (f === 'in' ? s.on_hand > 0 : stockState(s) === f)) && (!q || `${s.name} ${s.sku} ${s.variant || ''}`.toLowerCase().includes(q.toLowerCase()))), [products, f, q]);
   if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
-  const count = { in: t.inStock, low: t.low, out: t.out, all: (stock || []).length };
+  const count = { in: t.inStock, low: t.low, out: t.out, all: products.length };
   const picked = (stock || []).find((s) => s.sku_id === sel);
   // Assembled is ShipBay's mark: ticked while looking at the brand's portal as the client; the brand only sees it.
   const setAssembled = async (s, assembled) => {
@@ -44,7 +46,7 @@ export default function ClientProductsNew({ me }) {
         <div className="cv-ticker">
           <div><b>{num(t.units)}</b><small>Units on hand</small></div>
           <div><b>{num(t.inStock)}</b><small>In stock</small></div>
-          <div><b>{num((stock || []).length)}</b><small>Products</small></div>
+          <div><b>{num(products.length)}</b><small>Products</small></div>
         </div>
       </div>
       {err && <div className="msg err">{err}</div>}
@@ -58,6 +60,16 @@ export default function ClientProductsNew({ me }) {
           <div><b>{num(t.reserved)}</b><small>On open orders</small></div>
           <div><b>{num(t.units - t.reserved)}</b><small>Available</small></div>
         </div>
+        {packaging.length > 0 && (
+          <div className="cv-pack">
+            <div className="cv-packhead"><b>Packaging</b><small>Not counted in units on hand</small></div>
+            <div className="cv-chiprow wrap">
+              {packaging.map((s) => (
+                <button key={s.sku_id} className="cv-chip big" onClick={() => setSel(s.sku_id)}>
+                  <Pic src={pics[s.sku_id]} small /><span>{s.name}</span><b>{num(s.on_hand)}<small>on hand</small></b>
+                </button>))}
+            </div>
+          </div>)}
       </div>
 
       <div className="cv-tools">
@@ -93,7 +105,7 @@ export default function ClientProductsNew({ me }) {
         <Modal onClose={() => setSel(null)} wide>
           <div className="cv-big"><Pic src={pics[picked.sku_id]} /></div>
           <h3>{picked.name}</h3>
-          <div className="sm">{picked.sku}{picked.variant ? ` · ${picked.variant}` : ''}</div>
+          <div className="sm">{picked.sku}{picked.variant ? ` · ${picked.variant}` : ''}{isPackaging(picked) ? ' · Packaging' : ''}</div>
           <div className="cv-facts">
             <div><b>{num(picked.on_hand)}</b><small>{unitWord(picked) === 'cartons' ? 'Cartons on hand' : 'On hand'}</small></div>
             <div><b>{num(picked.reserved)}</b><small>On open orders</small></div>

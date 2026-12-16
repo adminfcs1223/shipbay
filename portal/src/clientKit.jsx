@@ -19,12 +19,15 @@ export const Glyph = {
 export const unitWord = (s) => (/\(cartons?\)/i.test(s?.name || '') ? 'cartons' : 'units');
 export const lowAt = (s) => (s?.low_stock_threshold == null ? 5 : Number(s.low_stock_threshold));
 export const stockState = (s) => (Number(s.on_hand || 0) <= 0 ? 'out' : Number(s.on_hand) <= lowAt(s) ? 'low' : 'in');
-// inventory_levels rows joined to the product's own row (picture, units per case), in stock first.
+// inventory_levels rows joined to the product's own row (picture, units per case, product or packaging), in stock first.
 export const joinStock = (levels, skus) => {
   const by = new Map((skus || []).map((s) => [s.id, s]));
-  return (levels || []).filter((l) => l.active !== false).map((l) => ({ ...l, id: l.sku_id, image_url: by.get(l.sku_id)?.image_url || null, units_per_case: by.get(l.sku_id)?.units_per_case || null, on_hand: Number(l.on_hand || 0), reserved: Number(l.reserved || 0) }))
+  return (levels || []).filter((l) => l.active !== false).map((l) => ({ ...l, id: l.sku_id, image_url: by.get(l.sku_id)?.image_url || null, units_per_case: by.get(l.sku_id)?.units_per_case || null, kind: by.get(l.sku_id)?.kind || 'product', on_hand: Number(l.on_hand || 0), reserved: Number(l.reserved || 0) }))
     .sort((a, b) => (b.on_hand > 0) - (a.on_hand > 0) || b.on_hand - a.on_hand || String(a.name).localeCompare(String(b.name)));
 };
+// Packaging (shipping boxes and the like) is held for the brand but is not something it sells, so it is kept out of the unit totals.
+export const isPackaging = (s) => s.kind === 'packaging';
+export const splitStock = (stock) => ({ products: (stock || []).filter((s) => !isPackaging(s)), packaging: (stock || []).filter(isPackaging) });
 export const stockTotals = (stock) => ({
   units: stock.reduce((t, s) => t + Math.max(0, s.on_hand), 0), reserved: stock.reduce((t, s) => t + s.reserved, 0),
   inStock: stock.filter((s) => s.on_hand > 0).length, low: stock.filter((s) => stockState(s) === 'low').length, out: stock.filter((s) => stockState(s) === 'out').length,

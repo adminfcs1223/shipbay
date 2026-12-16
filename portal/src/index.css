@@ -1892,3 +1892,12 @@ table.cv-table a { color: var(--orange-deep); font-weight: 600; }
 .cv-ptile { display: grid; gap: 4px; align-content: start; justify-items: start; }
 .cv-ptile .cv-pic { border-radius: var(--r); margin-bottom: 4px; }
 .cv-ptile b { font-size: 13px; font-weight: 700; line-height: 1.25; } .cv-ptile small { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+
+/* Packaging: its own row under the inventory bar, kept out of the unit totals */
+.cv-pack { border-top: 1px solid var(--line); }
+.cv-packhead { display: flex; align-items: baseline; gap: 10px; padding: 16px 20px 0; }
+.cv-packhead b { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.cv-packhead small { font-size: 13px; font-weight: 600; color: var(--muted); }
+.cv-chip.big { padding: 8px 18px 8px 8px; font-size: 14px; max-width: 360px; }
+.cv-chip.big .cv-pic.small { width: 52px; height: 52px; }
+.cv-chip.big b { font-size: 16px; }

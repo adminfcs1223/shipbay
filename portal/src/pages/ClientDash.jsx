@@ -2,7 +2,7 @@
 // things a client adds here (a shipment on its way to us, or a purchase order). Read from the same rows the floor works on.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
-import { num, day, dayLong, Pic, usePics, joinStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal } from '../clientKit';
+import { num, day, dayLong, Pic, usePics, joinStock, splitStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal } from '../clientKit';
 
 const INBOUND = { expected: ['Confirmed', 'muted'], in_transit: ['On its way', 'warn'], received: ['Received', 'ok'], discrepancy: ['Received with a difference', 'bad'], cancelled: ['Cancelled', 'muted'] };
 const inboundPill = (r) => (!r.approved_at && ['expected', 'in_transit'].includes(r.status) ? ['Waiting for ShipBay to confirm', 'warn'] : INBOUND[r.status] || [r.status, 'muted']);
@@ -17,7 +17,7 @@ export default function ClientDash({ me, go }) {
       supabase.from('orgs').select('id, name, status, contact_name, sales_rep, ops_manager').eq('id', org).maybeSingle(),
       supabase.from('v_orders_queue').select('id, order_number, status, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
-      supabase.from('skus').select('id, image_url, units_per_case').eq('org_id', org),
+      supabase.from('skus').select('id, image_url, units_per_case, kind').eq('org_id', org),
       supabase.from('inbound_shipments').select('id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at').eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
       supabase.from('inventory_moves').select('id, sku_id, qty, reason, created_at').eq('org_id', org).order('created_at', { ascending: false }).limit(8),
       supabase.from('wms_pick_problems').select('id').eq('org_id', org).is('resolved_at', null).limit(100),
@@ -29,7 +29,10 @@ export default function ClientDash({ me, go }) {
   useEffect(() => { load(); }, [org]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const pics = usePics(d?.stock);
-  const t = useMemo(() => stockTotals(d?.stock || []), [d]);
+  // Packaging is held for the brand but is not sold, so the unit totals leave it out and it gets its own figure.
+  const { products, packaging } = useMemo(() => splitStock(d?.stock), [d]);
+  const t = useMemo(() => stockTotals(products), [products]);
+  const packUnits = packaging.reduce((n, s) => n + Math.max(0, s.on_hand), 0);
   if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
   if (!d) return <div className="card"><div className="empty">Loading…</div></div>;
 
@@ -38,7 +41,7 @@ export default function ClientDash({ me, go }) {
   const shipped = d.orders.filter((o) => o.status === 'shipped'); const open = d.orders.filter(isOpen); const hold = d.orders.filter((o) => o.status === 'on_hold');
   const coming = d.inbound.filter((r) => !['received', 'discrepancy', 'cancelled'].includes(r.status));
   const waiting = coming.filter((r) => !r.approved_at);
-  const inStock = d.stock.filter((s) => s.on_hand > 0);
+  const inStock = products.filter((s) => s.on_hand > 0);
   const nameOf = (id) => d.stock.find((s) => s.sku_id === id)?.name || 'A product';
   const attn = [[hold.length, 'Orders on hold'], [t.low, 'Products low on stock'], [waiting.length, 'Deliveries waiting for ShipBay to confirm'], [d.problems, 'Problems found while picking']];
 
@@ -71,6 +74,7 @@ export default function ClientDash({ me, go }) {
               <div><b>{num(t.out)}</b><small>Out of stock</small></div>
               <div><b>{num(t.reserved)}</b><small>On open orders</small></div>
               <div><b>{num(t.units - t.reserved)}</b><small>Available</small></div>
+              {packaging.length > 0 && <div><b>{num(packUnits)}</b><small>Packaging on hand</small></div>}
             </div>
             {inStock.length > 0 && (
               <div className="cv-chiprow">
