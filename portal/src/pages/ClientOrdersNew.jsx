@@ -68,7 +68,8 @@ export default function ClientOrdersNew({ me }) {
             <Steps done={4} />
             {heroLines.length > 0 && (
               <>
-                <div className="cv-split">{heroLines.map((l, i) => <span key={l.id} className={`s${Math.min(i, 2)}`} style={{ flexGrow: Math.max(1, l.qty) }} />)}</div>
+                {/* one line has nothing to split, so the bar only shows when there are two or more */}
+                {heroLines.length > 1 && <div className="cv-split">{heroLines.map((l, i) => <span key={l.id} className={`s${Math.min(i, 2)}`} style={{ flexGrow: Math.max(1, l.qty) }} />)}</div>}
                 <div className="cv-legend">{heroLines.map((l, i) => <span key={l.id}><i className={`s${Math.min(i, 2)}`} />{l.name}<b>{num(l.qty)}</b></span>)}</div>
               </>)}
             {hero.tracking && <div className="cv-track">{Glyph.truck}<span>{hero.carrier ? `${hero.carrier} · ` : ''}{hero.tracking_url ? <a href={hero.tracking_url} target="_blank" rel="noreferrer">{hero.tracking}</a> : hero.tracking}</span></div>}

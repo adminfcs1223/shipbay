@@ -2,9 +2,10 @@
 // things a client adds here (a shipment on its way to us, or a purchase order). Read from the same rows the floor works on.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
-import { num, day, dayLong, Pic, usePics, joinStock, splitStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal, isTransfer, transferPill, useDeliveries, teamRows } from '../clientKit';
+import { num, day, dayLong, Pic, usePics, joinStock, splitStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal, isTransfer, transferPill, useDeliveries, teamRows, useAccuracy } from '../clientKit';
+import { pct } from '../accuracy';
 
-const INBOUND = { expected: ['Confirmed', 'muted'], in_transit: ['On its way', 'warn'], received: ['Received', 'ok'], discrepancy: ['Received with a difference', 'bad'], cancelled: ['Cancelled', 'muted'] };
+const INBOUND = { expected: ['Confirmed', 'muted'], in_transit: ['On its way', 'warn'], received: ['Delivered', 'ok'], discrepancy: ['Delivered with a difference', 'bad'], cancelled: ['Cancelled', 'muted'] };
 const inboundPill = (r) => (!r.approved_at && ['expected', 'in_transit'].includes(r.status) ? ['Waiting for ShipBay to confirm', 'warn'] : INBOUND[r.status] || [r.status, 'muted']);
 const MOVE = { adjust: 'Count updated', receive: 'Received', pick: 'Picked for an order', transfer: 'Moved in the warehouse' };
 
@@ -30,6 +31,7 @@ export default function ClientDash({ me, go }) {
 
   const pics = usePics(d?.stock);
   const ship = useDeliveries(org, d?.orders);
+  const { a: acc } = useAccuracy(org);
   // Packaging is held for the brand but is not sold, so the unit totals leave it out and it gets its own figure.
   const { products, packaging } = useMemo(() => splitStock(d?.stock), [d]);
   const t = useMemo(() => stockTotals(products), [products]);
@@ -59,10 +61,11 @@ export default function ClientDash({ me, go }) {
       <div className="cv-head">
         <div><div className="cv-eyebrow">{d.org.name || me.orgName}</div><h1>Welcome, {first}<span className="dot">.</span></h1></div>
         <div className="cv-ticker">
+          <button onClick={() => go('accuracy')}><b>{acc ? pct(acc.accuracy) : '—'}</b><small>Accuracy</small></button>
           <div><b>{num(open.length)}</b><small>Open orders</small></div>
           <div><b>{num(shipped.reduce((s, o) => s + orderUnits(o), 0))}</b><small>Units shipped</small></div>
           <div><b>{num(t.units)}</b><small>Units on hand</small></div>
-          <div><b>{num(coming.length)}</b><small>Deliveries booked</small></div>
+          <div><b>{num(coming.length)}</b><small>Pending deliveries</small></div>
         </div>
       </div>
       {err && <div className="msg err">{err}</div>}
@@ -146,7 +149,7 @@ export default function ClientDash({ me, go }) {
             </div>)}
           <div className="card">
             <div className="cardhead"><h3>Send inventory to</h3></div>
-            <div className="cv-people"><div><b>ShipBay, {d.org.name}</b><small>115 Stryker Ln, Unit 10, Hillsborough Township, NJ 08844</small></div></div>
+            <div className="cv-people"><div><b>ShipBay, {d.org.name}</b><small>115 Stryker Ln, Building 4, Hillsborough Township, NJ 08844</small></div></div>
           </div>
         </aside>
       </div>

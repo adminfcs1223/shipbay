@@ -27,14 +27,16 @@ const remember = async (res) => {
   try { const rows = await res.clone().json(); (Array.isArray(rows) ? rows : [rows]).forEach((r) => { if (r && r.id) viewAsOrders.add(String(r.id)); }); } catch { /* not JSON rows */ }
   return res;
 };
-// The assembled mark: exactly one product by id, in the brand being viewed, and a body holding that flag and nothing else.
+// Two things can be saved on a product from here: the assembled mark and its low stock number. Exactly one product by id, in
+// the brand being viewed, and a body holding that one value and nothing else.
+const lowNumber = (v) => Number.isInteger(v) && v >= 0 && v <= 1000000;
 const assembledTick = (url, init) => {
   const q = url.searchParams; const keys = [...q.keys()];
   if (!keys.every((k) => ['id', 'org_id', 'select'].includes(k)) || q.getAll('id').length !== 1 || q.getAll('org_id').length !== 1 || q.getAll('select').length > 1) return false;
   if (!/^eq\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(q.get('id')) || q.get('org_id') !== `eq.${viewAsOrg}`) return false;
   if (q.has('select') && q.get('select') !== 'id') return false;
   let body; try { body = JSON.parse(init.body); } catch { return false; }
-  return !!body && !Array.isArray(body) && Object.keys(body).length === 1 && typeof body.assembled === 'boolean';
+  return !!body && !Array.isArray(body) && Object.keys(body).length === 1 && (typeof body.assembled === 'boolean' || lowNumber(body.low_stock_threshold));
 };
 export const viewGuard = (input, init = {}, doFetch = fetch) => {
   if (!viewAsOrg) return doFetch(input, init);

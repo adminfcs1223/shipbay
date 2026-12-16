@@ -2,6 +2,7 @@
 // Freight). A real client login keeps the earlier pages until these are switched on for it (see `reviewed` in App.jsx).
 import { useEffect, useState } from 'react';
 import { supabase } from './lib';
+import { accuracy } from './accuracy';
 
 export const num = (n) => Number(n || 0).toLocaleString('en-US');
 export const day = (d) => (d ? new Date(String(d).length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
@@ -121,4 +122,41 @@ export function CountUp({ to }) {
     return () => cancelAnimationFrame(raf);
   }, [to]);
   return <>{num(n)}</>;
+}
+
+/* ---------- Accuracy ---------- */
+// Loads what the accuracy figure is worked out from (see accuracy.js): stock on hand, every delivery with its slip lines and
+// every shipped order with its lines. Lines ride along with their parent row, which is also what View as client lets through.
+const PAGE = 1000;
+async function allRows(build) {
+  const out = [];
+  for (let i = 0; i < 20; i += 1) {
+    const { data, error } = await build().range(i * PAGE, i * PAGE + PAGE - 1);
+    if (error) throw error;
+    out.push(...(data || []));
+    if ((data || []).length < PAGE) return { rows: out, capped: false };
+  }
+  return { rows: out, capped: true };
+}
+export function useAccuracy(org) {
+  const [a, setA] = useState(null); const [err, setErr] = useState(null);
+  useEffect(() => {
+    if (!org) return undefined;
+    let on = true;
+    (async () => {
+      try {
+        const [lv, sk, inb, ord] = await Promise.all([
+          supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, active').eq('org_id', org),
+          supabase.from('skus').select('id, kind').eq('org_id', org),
+          allRows(() => supabase.from('inbound_shipments').select('id, status, inbound_lines(sku_id, qty_expected, qty_received, posted)').eq('org_id', org).order('id')),
+          allRows(() => supabase.from('orders').select('id, order_number, source, status, order_lines(sku_id, sku, name, qty)').eq('org_id', org).eq('status', 'shipped').order('id')),
+        ]);
+        if (lv.error || sk.error) throw (lv.error || sk.error);
+        const res = accuracy({ stock: joinStock(lv.data, sk.data), deliveries: inb.rows, orders: ord.rows });
+        if (on) { setA({ ...res, capped: inb.capped || ord.capped }); setErr(null); }
+      } catch (e) { if (on) { setA(null); setErr(e.message || 'Could not load the counts.'); } }
+    })();
+    return () => { on = false; };
+  }, [org]);
+  return { a, err };
 }

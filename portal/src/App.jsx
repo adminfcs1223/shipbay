@@ -20,6 +20,8 @@ import ClientOrdersNew from './pages/ClientOrdersNew';
 import ClientProductsNew from './pages/ClientProductsNew';
 import ClientWarehouseNew from './pages/ClientWarehouseNew';
 import ClientFreight from './pages/ClientFreight';
+import ClientAccuracy from './pages/ClientAccuracy';
+import ClientAlerts from './pages/ClientAlerts';
 import WmsWindow from './pages/WmsWindow';
 import WmsBilling from './pages/WmsBilling';
 import Skus from './pages/Skus';
@@ -261,7 +263,7 @@ const SALES_NAV = [
 ];
 // Orders, Receiving and Pack & Ship left the menu on 2026-11-14 (the WMS tab replaces them); links to them still open.
 const HIDDEN_PAGES = { orders: Orders, receiving: Receiving, pack: PackShip, onboarding: Onboarding, quotes: Quotes, compliance: Compliance, settings: ClientSettings, markets: Marketplaces, admin: AdminSettings };
-// Client pages in review (2026-12-16): the dashboard, Orders, Products, Warehouse and Freight pages show only when an admin
+// Client pages in review (2026-12-16): the dashboard, Orders, Products, Warehouse, Freight, Accuracy and Settings pages show only when an admin
 // opens a brand with "View as client" (me.viewOnly). A client's own login keeps the earlier page until Derek says to switch.
 const reviewed = (Old, New) => function Reviewed(props) { return props.me?.viewOnly ? <New {...props} /> : <Old {...props} />; };
 const CLIENT_NAV = [
@@ -271,7 +273,9 @@ const CLIENT_NAV = [
   { key: 'products', label: 'Products', icon: Ico.skus, page: reviewed(ClientProducts, ClientProductsNew) },
   { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: reviewed(ClientWarehouse, ClientWarehouseNew) },
   { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight, viewOnly: true },
+  { key: 'accuracy', label: 'Accuracy', icon: Ico.compliance, page: ClientAccuracy, viewOnly: true },
   { key: 'documents', label: 'Documents', icon: Ico.documents, page: ClientDocuments },
+  { key: 'csettings', label: 'Settings', icon: Ico.settings, page: ClientAlerts, viewOnly: true },
 ];
 
 // An admin can open any brand's portal as the brand sees it (read-only). The switch sits under the admin's name; a bar
