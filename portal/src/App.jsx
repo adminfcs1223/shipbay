@@ -22,6 +22,7 @@ import ClientWarehouseNew from './pages/ClientWarehouseNew';
 import ClientFreight from './pages/ClientFreight';
 import WmsWindow from './pages/WmsWindow';
 import WmsBilling from './pages/WmsBilling';
+import Skus from './pages/Skus';
 import Owner from './pages/owner/Owner';
 import SalesDesk from './pages/SalesDesk';
 import ApptSetting from './pages/ApptSetting';
@@ -238,6 +239,7 @@ const STAFF_NAV = [
   // development builds only (VITE_SHIP_DIRECT=1): Pack & Ship back in the menu for manual orders and test-tracking shipments
   ...((import.meta.env && import.meta.env.VITE_SHIP_DIRECT) === '1' ? [{ key: 'pack', label: 'Pack & Ship', icon: Ico.receiving, page: PackShip }] : []),
   { key: 'wmsbilling', label: 'Billing', icon: Ico.quotes, page: WmsBilling },
+  { key: 'skus', label: 'SKUs', icon: Ico.skus, page: Skus },
   { group: 'Sales', salesOnly: true },
   { key: 'apptsetting', label: 'Appt. Setting', icon: Ico.appt, page: ApptSetting, salesOnly: true },
   { key: 'salesdesk', label: 'CRM', icon: Ico.sales, page: SalesDesk, salesOnly: true },
