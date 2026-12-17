@@ -1718,9 +1718,15 @@ table.skus td.n.zero { color: var(--muted-2); }
 .cv-ticker b { font-size: 38px; font-weight: 800; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
 .cv-ticker small { font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 6px; }
 .cv-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+/* Both columns are held to their own width: without minmax(0, 1fr) on the stack a wide row (the product chips) stretched
+   the left cards out underneath the side cards and off the page. */
 .cv-two { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-.cv-stack { display: grid; gap: 16px; min-width: 0; }
-@media (max-width: 1080px) { .cv-two { grid-template-columns: minmax(0, 1fr); } .cv-head h1 { font-size: 36px; } .cv-ticker { gap: 24px; } .cv-ticker b { font-size: 30px; } .cv-ticker > div { align-items: flex-start; } }
+.cv-two > * { min-width: 0; }
+.cv-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.cv-stack > * { min-width: 0; }
+/* The side cards drop under the main column before it gets too narrow to read, and sit side by side there. */
+@media (max-width: 1240px) { .cv-two { grid-template-columns: minmax(0, 1fr); } .cv-two > aside.cv-stack { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); align-items: start; } }
+@media (max-width: 1080px) { .cv-head h1 { font-size: 36px; } .cv-ticker { gap: 24px; } .cv-ticker b { font-size: 30px; } .cv-ticker > div { align-items: flex-start; } }
 .cv-link { background: none; border: 0; padding: 0; font: 600 13.5px var(--font-body); color: var(--orange-deep); cursor: pointer; }
 .cv-link:hover { text-decoration: underline; }
 
@@ -1734,9 +1740,9 @@ table.skus td.n.zero { color: var(--muted-2); }
 .cv-strip button { cursor: pointer; box-shadow: inset 0 -3px 0 transparent; transition: box-shadow .2s, background .2s; }
 .cv-strip button:hover { background: var(--bg); }
 .cv-strip button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--orange); }
-.cv-chiprow { display: flex; gap: 10px; padding: 14px 20px 18px; border-top: 1px solid var(--line); overflow-x: auto; }
-.cv-chiprow.wrap { flex-wrap: wrap; overflow: visible; border-top: 0; }
-.cv-chip { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; max-width: 280px; padding: 6px 14px 6px 6px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); font: 600 13px var(--font-body); color: var(--ink); }
+.cv-chiprow { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 20px 18px; border-top: 1px solid var(--line); }
+.cv-chiprow.wrap { border-top: 0; }
+.cv-chip { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; max-width: min(280px, 100%); padding: 6px 14px 6px 6px; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); font: 600 13px var(--font-body); color: var(--ink); }
 button.cv-chip { cursor: pointer; } button.cv-chip:hover { border-color: var(--ink); }
 .cv-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-chip b { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -1762,8 +1768,9 @@ table.cv-table a { color: var(--orange-deep); font-weight: 600; }
 .cv-up { color: var(--green); font-weight: 700; } .cv-down { color: var(--red); font-weight: 700; } .cv-zero { color: var(--muted-2); }
 
 /* order rows and the four steps */
-.cv-olist { display: grid; }
-.cv-orow { display: grid; grid-template-columns: minmax(180px, 1.5fr) minmax(90px, .7fr) 120px 110px minmax(150px, auto); align-items: center; gap: 18px; padding: 15px 20px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background .2s; }
+/* Each row fits the card it is in, whatever the window width: columns drop out as the card narrows (see the @container rules). */
+.cv-olist { display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size; }
+.cv-orow { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, .7fr) 104px 110px 156px; align-items: center; gap: 16px; padding: 15px 20px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background .2s; }
 .cv-orow:last-child { border-bottom: 0; border-radius: 0 0 17px 17px; }
 .cv-orow:hover { background: var(--bg); }
 /* shipped marker: a short rounded bar inside the row, clear of the card's corners (an edge stripe bent round the last row's corner) */
@@ -1771,10 +1778,13 @@ table.cv-table a { color: var(--orange-deep); font-weight: 600; }
 .cv-orow.shipped::before { content: ''; position: absolute; left: 8px; top: 14px; bottom: 14px; width: 4px; border-radius: 99px; background: var(--green); }
 .cv-orow .who { display: grid; gap: 2px; min-width: 0; } .cv-orow .who b { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-orow small { font-size: 12.5px; color: var(--muted); font-weight: 500; }
-.cv-orow .what { font-size: 13.5px; color: var(--muted); }
+.cv-orow > * { min-width: 0; }
+.cv-orow .what { font-size: 13.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-orow .u { display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; } .cv-orow .u b { font-size: 20px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .cv-orow .st { text-align: right; }
-@media (max-width: 900px) { .cv-orow { grid-template-columns: minmax(0, 1fr) auto; } .cv-orow .what, .cv-orow .cv-steps { display: none; } .cv-orow .st { grid-column: 1 / -1; text-align: left; } }
+@container (max-width: 760px) { .cv-orow { grid-template-columns: minmax(0, 1fr) 104px 110px 156px; } .cv-orow .what { display: none; } }
+@container (max-width: 600px) { .cv-orow { grid-template-columns: minmax(0, 1fr) auto; } .cv-orow .cv-steps { display: none; } .cv-orow .st { grid-column: 1 / -1; text-align: left; } }
+@supports not (container-type: inline-size) { @media (max-width: 1100px) { .cv-orow { grid-template-columns: minmax(0, 1fr) auto; } .cv-orow .what, .cv-orow .cv-steps { display: none; } .cv-orow .st { grid-column: 1 / -1; text-align: left; } } }
 .cv-steps { list-style: none; margin: 0; padding: 0; display: flex; }
 .cv-steps li { flex: 1; position: relative; display: grid; justify-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted-2); }
 .cv-steps li::before { content: ''; position: absolute; top: 12px; right: 50%; width: 100%; height: 4px; background: var(--line-2); }
@@ -1902,7 +1912,7 @@ table.cv-table a { color: var(--orange-deep); font-weight: 600; }
 .cv-packhead { display: flex; align-items: baseline; gap: 10px; padding: 16px 20px 0; }
 .cv-packhead b { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
 .cv-packhead small { font-size: 13px; font-weight: 600; color: var(--muted); }
-.cv-chip.big { padding: 8px 18px 8px 8px; font-size: 14px; max-width: 360px; }
+.cv-chip.big { padding: 8px 18px 8px 8px; font-size: 14px; max-width: min(360px, 100%); }
 .cv-chip.big .cv-pic.small { width: 52px; height: 52px; }
 .cv-chip.big b { font-size: 16px; }
 .cv-note { margin: 14px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
