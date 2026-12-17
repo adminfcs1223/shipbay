@@ -1869,7 +1869,7 @@ table.cv-table a { color: var(--orange-deep); font-weight: 600; }
 .cv-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin: 14px 0 0; }
 .cv-details > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; min-width: 0; }
 .cv-details dt { color: var(--muted); font-weight: 600; } .cv-details dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; } .cv-details dd.none { color: var(--muted-2); font-weight: 500; }
-.cv-saved { font-size: 13.5px; font-weight: 600; color: #177A56; }
+.cv-none { color: var(--muted-2); }
 @media (max-width: 560px) { .cv-fgrid, .cv-details { grid-template-columns: minmax(0, 1fr); } }
 .cv-lbl { font-size: 13px; font-weight: 600; margin-bottom: 7px; }
 .cv-lines { display: grid; gap: 8px; margin-bottom: 10px; }
