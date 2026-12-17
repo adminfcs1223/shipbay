@@ -104,7 +104,10 @@ test('product details: the columns a brand may correct, one product of the viewe
   assert.equal((await patch({ name: 'x'.repeat(201) })).status, 403, 'too long');
   assert.equal((await patch({ weight_oz: '12' })).status, 403, 'number sent as text');
   assert.equal((await patch({ weight_oz: -1 })).status, 403);
-  for (const k of ['assembled', 'low_stock_threshold', 'units_per_case', 'kind', 'active', 'org_id', 'image_url', 'location_id', 'packaging', 'id'])
+  assert.equal((await patch({ name: 'A', low_stock_threshold: 12 })).status, 200, 'low stock number beside a detail');
+  assert.equal((await patch({ name: 'A', low_stock_threshold: -1 })).status, 403);
+  assert.equal((await patch({ name: 'A', low_stock_threshold: '12' })).status, 403);
+  for (const k of ['assembled', 'units_per_case', 'kind', 'active', 'org_id', 'image_url', 'location_id', 'packaging', 'id'])
     assert.equal((await patch({ name: 'A', [k]: k === 'assembled' ? true : 1 })).status, 403, `${k} beside a detail`);
   for (const k of ['units_per_case', 'kind', 'active', 'org_id', 'image_url', 'location_id', 'packaging'])
     assert.equal((await patch({ [k]: 1 })).status, 403, k);

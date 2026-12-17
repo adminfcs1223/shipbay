@@ -6,9 +6,9 @@
 //   • order lines and wave orders (no org_id of their own) are read only for one order already shown to this view;
 //   • any other table or view, every write, every edge function and every RPC except the read-only ones listed here
 //     (called for this brand only) is refused;
-//   • three saves are let through, each on one product of the brand being viewed: the "assembled" mark (the brand itself
-//     cannot change that one; the database refuses it), its low stock number, and the details a brand may correct on
-//     its own Products page (name, item number, variant, barcode, weight, size, declared value);
+//   • two saves are let through, each on one product of the brand being viewed: the "assembled" mark (the brand itself
+//     cannot change that one; the database refuses it), and the details a brand may correct on its own Settings page
+//     (name, item number, variant, barcode, weight, size, declared value, low stock number);
 //   • stored files are opened only under the brand's own folder.
 let viewAsOrg = null;
 let viewAsOrders = new Set();   // order ids this view has been shown, from brand-limited reads of orders / v_orders_queue
@@ -28,8 +28,8 @@ const remember = async (res) => {
   try { const rows = await res.clone().json(); (Array.isArray(rows) ? rows : [rows]).forEach((r) => { if (r && r.id) viewAsOrders.add(String(r.id)); }); } catch { /* not JSON rows */ }
   return res;
 };
-// What can be saved on a product from here: the assembled mark, its low stock number, or the details the brand may correct on
-// its Products page. Exactly one product by id, in the brand being viewed, and a body holding those values and nothing else.
+// What can be saved on a product from here: the assembled mark alone, or the details the brand may correct on its Settings
+// page, low stock number included. Exactly one product by id, in the brand being viewed, and a body holding those values only.
 const lowNumber = (v) => Number.isInteger(v) && v >= 0 && v <= 1000000;
 const DETAIL_TEXT = { name: 200, sku: 80, variant: 120, barcode: 64, dims_in: 40 };   // column -> longest text
 const DETAIL_NUMBER = { weight_oz: 100000, declared_value: 1000000 };                  // column -> largest number
@@ -48,7 +48,7 @@ const productSave = (url, init) => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const sent = Object.keys(body);
   if (sent.length === 1 && (typeof body.assembled === 'boolean' || lowNumber(body.low_stock_threshold))) return true;
-  return sent.length > 0 && sent.every((k) => detailValue(k, body[k]));
+  return sent.length > 0 && sent.every((k) => (k === 'low_stock_threshold' ? lowNumber(body[k]) : detailValue(k, body[k])));
 };
 export const viewGuard = (input, init = {}, doFetch = fetch) => {
   if (!viewAsOrg) return doFetch(input, init);
