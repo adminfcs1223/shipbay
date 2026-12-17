@@ -81,12 +81,33 @@ test('the assembled mark: one product of the viewed brand, that flag only', asyn
   assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}&active=eq.true`)).status, 403, 'extra filter');
   assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}&select=*`)).status, 403, 'reads back more than the id');
   assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify({ assembled: true, name: 'x' }))).status, 403, 'another column');
-  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify({ name: 'x' }))).status, 403);
+  assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify({ kind: 'packaging' }))).status, 403);
   assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify({ assembled: 'yes' }))).status, 403);
   assert.equal((await patch(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, JSON.stringify([{ assembled: true }]))).status, 403);
   assert.equal((await patch(`/rest/v1/orders?id=eq.${id}&org_id=eq.${MAILERS}`)).status, 403, 'another table');
   assert.equal((await go(`/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}`, { method: 'DELETE' })).status, 403);
   assert.equal((await go('/rest/v1/skus', { method: 'POST', body: tick })).status, 403);
+});
+
+test('product details: the columns a brand may correct, one product of the viewed brand', async () => {
+  setViewAsOrg(MAILERS);
+  const id = '33333333-3333-4333-8333-333333333333'; const own = `/rest/v1/skus?id=eq.${id}&org_id=eq.${MAILERS}&select=id`;
+  const patch = (body, path = own) => go(path, { method: 'PATCH', body: JSON.stringify(body) });
+  assert.equal((await patch({ name: 'Volume 135 mailer' })).status, 200);
+  assert.equal((await patch({ name: 'A', sku: 'VM-135', variant: null, barcode: '0123456789012', weight_oz: 12.5, dims_in: '13 x 13 x 1', declared_value: 30 })).status, 200);
+  assert.equal((await patch({ weight_oz: null, declared_value: null, barcode: null, dims_in: null })).status, 200, 'optional fields can be cleared');
+  assert.equal((await patch({ name: 'A' }, `/rest/v1/skus?id=eq.${id}&org_id=eq.${RECORDS}&select=id`)).status, 403, 'another brand');
+  assert.equal((await patch({ name: 'A' }, `/rest/v1/skus?org_id=eq.${MAILERS}`)).status, 403, 'every product at once');
+  assert.equal((await patch({})).status, 403, 'nothing to save');
+  assert.equal((await patch({ name: null })).status, 403, 'name cannot be blank');
+  assert.equal((await patch({ sku: '  ' })).status, 403, 'item number cannot be blank');
+  assert.equal((await patch({ name: 'x'.repeat(201) })).status, 403, 'too long');
+  assert.equal((await patch({ weight_oz: '12' })).status, 403, 'number sent as text');
+  assert.equal((await patch({ weight_oz: -1 })).status, 403);
+  for (const k of ['assembled', 'low_stock_threshold', 'units_per_case', 'kind', 'active', 'org_id', 'image_url', 'location_id', 'packaging', 'id'])
+    assert.equal((await patch({ name: 'A', [k]: k === 'assembled' ? true : 1 })).status, 403, `${k} beside a detail`);
+  for (const k of ['units_per_case', 'kind', 'active', 'org_id', 'image_url', 'location_id', 'packaging'])
+    assert.equal((await patch({ [k]: 1 })).status, 403, k);
 });
 
 test('read-only RPC only for the viewed brand', async () => {
