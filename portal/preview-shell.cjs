@@ -21,11 +21,12 @@ const T = { orgs, profiles: [{ id: UID, email: 'derekh@shipbay3pl.com', full_nam
   // sign-in
   await page.goto('http://localhost:4174/'); await page.evaluate(() => localStorage.removeItem('shipbay-auth')); await page.goto('http://localhost:4174/?signin');  await page.waitForTimeout(900); await shot('00-signin');
   await page.evaluate((UID) => { const s = { access_token: 'x.y.z', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: UID, email: 'derekh@shipbay3pl.com', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } }; localStorage.setItem('shipbay-auth', JSON.stringify(s)); }, UID);
-  await page.goto('http://localhost:4174/'); await page.waitForTimeout(1200); await shot('01-orders');
-  await page.locator('.sidenav .navitem', { hasText: /Receiving/ }).click(); await page.waitForTimeout(800); await shot('02-receiving');
-  await page.locator('.sidenav .navitem', { hasText: /Pack/ }).click(); await page.waitForTimeout(800); await shot('03-pack');
+  await page.goto('http://localhost:4174/'); await page.waitForTimeout(1200); await shot('01-home');
+  await page.locator('.sidenav .navitem', { hasText: /^Clients$/ }).click(); await page.waitForTimeout(800); await shot('02-clients');
+  await page.locator('.ad-client').first().click().catch(() => {}); await page.waitForTimeout(1000); await shot('03-client');
+  await page.locator('.ad-back').click().catch(() => {}); await page.locator('.ad-more').click().catch(() => {}); await page.waitForTimeout(400);
   await page.locator('.sidenav .navitem', { hasText: /^CRM$/ }).click().catch(() => {}); await page.waitForTimeout(1200); await shot('04-crm');
   await page.locator('.sidenav .navitem', { hasText: /^Admin$/ }).click().catch(() => {}); await page.waitForTimeout(1200); await shot('05-admin');
-  await page.setViewportSize({ width: 390, height: 844 }); await page.locator('.sidenav .navitem', { hasText: /Orders/ }).click().catch(() => {}); await page.waitForTimeout(800); await shot('06-mobile');
+  await page.setViewportSize({ width: 390, height: 844 }); await page.locator('.sidenav .navitem', { hasText: /^Home$/ }).click().catch(() => {}); await page.waitForTimeout(800); await shot('06-mobile');
   await browser.close(); srv.close(); console.log('done', OUT);
 })();

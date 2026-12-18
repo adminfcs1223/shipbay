@@ -66,7 +66,7 @@ export default function ClientSettings() {
   );
 }
 
-function SettingsForm({ org, onSaved }) {
+export function SettingsForm({ org, onSaved }) {
   const pick = (o) => Object.fromEntries(FIELDS.map((k) => [k, o[k] ?? (k.endsWith('_address') ? {} : k.startsWith('notify') || k === 'ships_saturday' || k === 'founding_account' ? false : '')]));
   const [f, setF] = useState(() => pick(org));
   const [saved, setSaved] = useState(pick(org));

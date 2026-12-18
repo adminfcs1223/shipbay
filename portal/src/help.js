@@ -1,39 +1,6 @@
 // Quick help shown at the top of every screen ("How this works"). Keyed by nav key. Plain language, written for the
 // person standing at the station or the client opening the portal for the first time.
 export const HELP = {
-  orders: {
-    title: 'Orders',
-    what: 'Every order we have to ship, for every brand, sorted by the date it has to leave.',
-    steps: [
-      'Start on the overview: all brands, oldest deadline first. Red = late, orange = due today or tomorrow.',
-      'Click an order (or a brand card) to open that brand’s orders page. Everything from here on is one brand.',
-      'Sync pulls in new orders from wherever that brand’s orders live (Veeqo, Shopify or both — set under the ⚙ Order settings on the brand page). Orders also arrive on their own; Sync just catches up.',
-      'Hold an order when something’s wrong (address, stock, customer question). Release it to put it back in the queue.',
-      'Pack & ship → sends the order to the packing station. Packing slip prints the slip with the barcode the station scans.',
-    ],
-  },
-  receiving: {
-    title: 'Receiving',
-    what: 'Checking in a brand’s inbound stock so it becomes inventory we can ship.',
-    steps: [
-      'Pick the brand, then the inbound (or create one: what’s coming, how, when, and the expected SKUs + quantities).',
-      'Choose the SKU you’re about to count. If the units already have our 3×1 labels, scan them. If not, print a batch, stick them on, then scan.',
-      'Scan one unit at a time. A scan that isn’t the chosen SKU is refused (red) so counts can’t cross. Use − / + to fix a miscount.',
-      'Repeat for each SKU. The line turns green when the count matches what was expected.',
-      'Set the put-away location (or scan a bin label), then Finalize. Inventory posts once; differences from the expected list are flagged for the client.',
-    ],
-  },
-  pack: {
-    title: 'Pack & Ship',
-    what: 'The packing station: verify the pick, weigh the box, buy the label, print it.',
-    steps: [
-      'Pick the brand. The queue shows that brand’s open orders, deadline first.',
-      'Scan the packing slip barcode to pull an order up (or click it). Then scan every unit — a wrong item or an extra unit is refused.',
-      'When every unit is scanned, pick the packaging, confirm the weight from the scale, and Get rates.',
-      'Choose a rate and Buy label & ship. The label opens for the 4×6 printer; tracking goes back to the brand’s system automatically.',
-      'Label bought somewhere else? Use “Enter tracking manually”. Need an order that isn’t in the system (sample, replacement, wholesale)? Create order.',
-    ],
-  },
   onboarding: {
     title: 'Onboarding',
     what: 'Getting a new brand from signed quote to live, in four phases: Paperwork, Systems, Inventory, Go-live.',
@@ -57,11 +24,21 @@ export const HELP = {
     ],
   },
   compliance: { title: 'Compliance', what: 'Documents brands have sent that need a yes or a no.', steps: ['Open a document, read it, Approve or Reject with a note.', 'Approving completes the matching onboarding step; rejecting tells the brand what to fix.'] },
-  skus: { title: 'SKUs', what: 'Every brand’s catalog: codes, barcodes, weights, packaging.', steps: ['Pick a brand to see its items. Fix a barcode or weight here when a scan or a label rate comes out wrong.', 'New SKUs arrive automatically from orders and the catalog import; remove ones that shouldn’t be picked.', 'On hand is the warehouse count for that item. It changes through receiving, adjustments and shipped orders, not by editing the row.', 'Product pictures: drop several files named with their SKU code (vm135-std.jpg), or use Add picture on one product. JPG, PNG or WebP. The brand sees them on its Products page.'] },
   markets: { title: 'Integrations', what: 'ShipBay-level keys and app credentials that the connections run on.', steps: ['Veeqo and Resend keys live here; brand-specific connections are made under that brand’s Onboarding → Systems.', 'OAuth app keys (Shopify, Amazon, eBay, Etsy, TikTok) are only needed if we move from pasted tokens to one-click connects.'] },
   settings: { title: 'Client settings', what: 'Contact, ship-from address and portal details per brand.', steps: ['Pick the brand, edit, save. The ship-from address is what carriers see on labels for that brand.'] },
   admin: { title: 'Admin settings', what: 'Who can sign in to shipbay.dashboard, and as what.', steps: ['Add user: staff get the warehouse and client screens; client admins/users get their brand’s portal only. A temporary password is shown once and can be emailed.', 'Reset password when someone is locked out. Deactivate instead of deleting — history stays intact and they can be switched back on.', 'Only shipbay admins see this page.'] },
   // client side
+  ahome: { title: 'Home', what: 'What needs ShipBay today, across every client.', steps: ['The headline counts deliveries and purchase orders that clients have sent and that nobody has confirmed yet. Confirm puts one on the warehouse schedule. Decline cancels it.', 'Sent in by clients lists the latest deliveries, purchase orders, documents and inventory lists that came from a client login. Open goes to that client. Review opens an inventory list that is waiting.', 'Needs you counts what is open: shipments to confirm, documents and inventory lists to review, orders on hold, products low on stock and problems found while picking.', 'Click a client to open their portal with the ShipBay controls on.'] },
+  clients: { title: 'Clients', what: 'Every client, with what is waiting on each.', steps: ['Each card shows shipments to confirm, open orders, units on hand and products low on stock.', 'Click a card to open that client.', 'Open orders counts orders that are new, picked or packed. Units on hand leaves out packaging.'] },
+  a_home: { title: 'Client overview', what: 'This client’s Overview as they see it, with the ShipBay controls on.', steps: ['Shipments waiting to be confirmed show at the top with Confirm and Decline.', 'A shipment or PO you add here is confirmed straight away and goes on the warehouse schedule.', 'All clients, at the top of the menu, takes you back. View as client, under your name, shows the page exactly as the client has it, read-only.'] },
+  a_corders: { title: 'Client orders', what: 'Every order received for this client and how far along it is.', steps: ['Each order moves through four steps: Received, Picked, Packed, Shipped.', 'A transfer to another warehouse has its own tab and is not counted in units shipped.', 'Click an order to see its products and tracking.'] },
+  a_products: { title: 'Client products', what: 'This client’s products, with the settings only ShipBay can change.', steps: ['Add product creates a product for this client. Add pictures opens the picture uploader.', 'Click a product for its details. Under ShipBay only you can set the count on hand, units per case, whether it is a product or packaging, and what it ships in. Tick Assembled there too.', 'A new count is saved as a stock adjustment with your reason, so the history stays.', 'Remove this product takes it off the client’s list and keeps its history. Removed products are listed at the bottom with Put back.', 'Name, item number, barcode, weight and size are edited on Settings.'] },
+  a_warehouse: { title: 'Client warehouse', what: 'This client’s pallets on the floor and what is on each one.', steps: ['Each tile is one pallet. Click a pallet to see the products on it.', 'A pallet drawn with dashed cartons has arrived but has not been counted yet.', 'Pallets are received, counted and moved in the WMS.'] },
+  a_freight: { title: 'Client freight & transfers', what: 'This client’s stock sent on to another warehouse, and pallet freight in and out.', steps: ['A transfer is not counted in units shipped.'] },
+  a_accuracy: { title: 'Client accuracy', what: 'How closely our counts match what was delivered.', steps: ['An accuracy audit is running, so the client sees no figure yet.'] },
+  a_documents: { title: 'Client documents', what: 'Everything on file for this client.', steps: ['Open shows the file.', 'Approve marks a document the client sent as accepted.', 'Needs a new copy sends it back with your note, which the client sees.'] },
+  a_billing: { title: 'Client billing', what: 'What the floor recorded for this client in a month, and the charges that adds up to.', steps: ['Pick the month. Charges are counted from WMS activity at this client’s rates.', 'A charge counted by hand has a box for the quantity. What you type is for working out the total and is not saved.', 'The total is a working figure, not an invoice. Invoices are made in QuickBooks.', 'Download CSV saves the month’s recorded activity.'] },
+  a_csettings: { title: 'Client settings', what: 'This client’s product details and their account with ShipBay.', steps: ['Product details: press Edit beside a product to correct its name, item number, variant, barcode, weight, size, declared value or low stock alert. The client can edit these too.', 'Client logins switches the new portal pages on or off for this client’s own logins.', 'The account form holds the contacts, addresses, how they ship and their portal logins. Save at the top of the form.'] },
   home: { title: 'Overview', what: 'Where your account stands and what we need from you.', steps: ['The four tiles are your onboarding phases; click one to see each step and upload what’s asked.', 'Once you’re live, this page shows today’s orders, units on hand and anything waiting on you.', 'Your team card has who to call. Inbound stock goes to the address shown.'] },
   corders: { title: 'Orders', what: 'Every order we’ve received for you, with status and tracking.', steps: ['New = in our queue. Packed = verified and boxed. Shipped = label bought; click the tracking number to follow it.', 'On hold means something needs your answer — your account manager will have messaged you.'] },
   products: { title: 'Products', what: 'Your catalog as we have it.', steps: ['Check codes, barcodes and weights — these drive picking accuracy and postage. Send corrections to your account manager.', 'On hand is the count we hold for you in the warehouse right now. Products with stock are listed first. Warehouse → Stock also shows what is on open orders and what is available.', 'Assembled marks a product ShipBay has finished assembling. ShipBay sets it.'] },

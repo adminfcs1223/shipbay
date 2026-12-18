@@ -1,9 +1,12 @@
 // Client Products: every product with its picture and the count on hand, under an inventory bar that also filters.
 // Packaging sits in its own group at the top and stays out of the unit totals.
 // A product opens with its own details (barcode, weight, size, declared value). The brand corrects those on its Settings page.
+// With the client open as a ShipBay admin (me.admin) the page also adds products, pictures and the ShipBay-only settings.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
 import { num, Pic, usePics, joinStock, splitStock, isPackaging, stockTotals, stockState, unitWord, lowAt, Modal } from '../clientKit';
+import ProductPhotos from '../ProductPhotos';
+import { AdminProductPanel, AddProduct, RemovedProducts } from '../AdminProduct';
 
 const FILTERS = [['in', 'In stock'], ['low', 'Low stock'], ['out', 'Out of stock'], ['all', 'All']];
 
@@ -12,13 +15,23 @@ export default function ClientProductsNew({ me }) {
   const [stock, setStock] = useState(null); const [err, setErr] = useState(null); const [msg, setMsg] = useState(null);
   const [f, setF] = useState('in'); const [q, setQ] = useState(''); const [layout, setLayout] = useState('pictures'); const [sel, setSel] = useState(null); const [ticking, setTicking] = useState(false);
   const [more, setMore] = useState({});   // product id -> its own details (barcode, weight, size, declared value)
-  useEffect(() => {
+  const [adding, setAdding] = useState(false); const [photos, setPhotos] = useState(false); const [ok, setOk] = useState(null); const [removed, setRemoved] = useState([]); const [restoring, setRestoring] = useState(null);
+  const load = () => {
     if (!org) return;
     Promise.all([
-      supabase.from('inventory_levels').select('sku_id, sku, name, variant, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
+      supabase.from('inventory_levels').select('sku_id, sku, name, variant, packaging, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
       supabase.from('skus').select('id, image_url, units_per_case, kind, barcode, weight_oz, dims_in, declared_value').eq('org_id', org),
-    ]).then(([lv, sk]) => { setErr((lv.error || sk.error)?.message || null); setStock(joinStock(lv.data, sk.data)); setMore(Object.fromEntries((sk.data || []).map((r) => [r.id, r]))); });
-  }, [org]);
+      me.admin ? supabase.from('skus').select('id, sku, name').eq('org_id', org).eq('active', false).order('name') : Promise.resolve({ data: [] }),
+    ]).then(([lv, sk, gone]) => { setErr((lv.error || sk.error)?.message || null); setStock(joinStock(lv.data, sk.data)); setMore(Object.fromEntries((sk.data || []).map((r) => [r.id, r]))); setRemoved(gone.data || []); });
+  };
+  useEffect(load, [org]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const restore = async (r) => {
+    setRestoring(r.id);
+    const { data, error } = await supabase.from('skus').update({ active: true }).eq('id', r.id).eq('org_id', org).select('id');
+    setRestoring(null);
+    if (error || !data?.length) return setMsg(error?.message || 'That product could not be put back.');
+    setOk(`${r.name} is back on the list.`); load();
+  };
   const pics = usePics(stock);
   const { products, packaging } = useMemo(() => splitStock(stock), [stock]);
   const t = useMemo(() => stockTotals(products), [products]);
@@ -53,6 +66,13 @@ export default function ClientProductsNew({ me }) {
       </div>
       {err && <div className="msg err">{err}</div>}
       {msg && <div className="msg err flash">{msg}<button onClick={() => setMsg(null)} aria-label="Dismiss">×</button></div>}
+      {ok && <div className="msg ok flash">{ok}<button onClick={() => setOk(null)} aria-label="Dismiss">×</button></div>}
+      {me.admin && (
+        <div className="cv-actions">
+          <button className="btn-sm primary" onClick={() => setAdding(true)}>+ Add product</button>
+          <button className="btn-sm" aria-expanded={photos} onClick={() => setPhotos((v) => !v)}>{photos ? 'Hide pictures' : 'Add pictures'}</button>
+        </div>)}
+      {me.admin && photos && <div style={{ marginBottom: 16 }}><ProductPhotos orgId={org} /></div>}
 
       <div className="card">
         <div className="cv-strip">
@@ -126,7 +146,12 @@ export default function ClientProductsNew({ me }) {
             <span style={{ flex: 1 }} />
             <button className="btn-sm primary" onClick={() => setSel(null)}>Done</button>
           </div>
+          {me.admin && <AdminProductPanel key={picked.sku_id} me={me} s={picked}
+            onSaved={(patch) => setStock((all) => all.map((r) => (r.sku_id === picked.sku_id ? { ...r, ...patch } : r)))}
+            onRemoved={() => { setSel(null); setOk(`${picked.name} was removed from the list.`); load(); }} />}
         </Modal>)}
+      {me.admin && <RemovedProducts rows={removed} onRestore={restore} busy={restoring} />}
+      {adding && <AddProduct me={me} onClose={() => setAdding(false)} onDone={(text) => { setAdding(false); setOk(text); setF('all'); load(); }} />}
     </>
   );
 }

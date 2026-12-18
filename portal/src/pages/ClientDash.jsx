@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
 import { num, day, dayLong, Pic, usePics, joinStock, splitStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal, isTransfer, transferPill, useDeliveries, teamRows, useAccuracy } from '../clientKit';
 import { pct, ACCURACY_AUDIT } from '../accuracy';
+import { ToConfirm, isWaiting } from '../adminKit';
 
 const INBOUND = { expected: ['Confirmed', 'muted'], in_transit: ['On its way', 'warn'], received: ['Delivered', 'ok'], discrepancy: ['Delivered with a difference', 'bad'], cancelled: ['Cancelled', 'muted'] };
 const inboundPill = (r) => (!r.approved_at && ['expected', 'in_transit'].includes(r.status) ? ['Waiting for ShipBay to confirm', 'warn'] : INBOUND[r.status] || [r.status, 'muted']);
@@ -19,7 +20,7 @@ export default function ClientDash({ me, go }) {
       supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
       supabase.from('skus').select('id, image_url, units_per_case, kind').eq('org_id', org),
-      supabase.from('inbound_shipments').select('id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at').eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
+      supabase.from('inbound_shipments').select(`id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at${me.admin ? ', org_id, notes, created_by, inbound_lines(qty_expected, skus(sku, name))' : ''}`).eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
       supabase.from('inventory_moves').select('id, sku_id, qty, reason, created_at').eq('org_id', org).order('created_at', { ascending: false }).limit(8),
       supabase.from('wms_pick_problems').select('id').eq('org_id', org).is('resolved_at', null).limit(100),
     ]);
@@ -54,12 +55,14 @@ export default function ClientDash({ me, go }) {
   const waiting = coming.filter((r) => !r.approved_at);
   const inStock = products.filter((s) => s.on_hand > 0);
   const nameOf = (id) => d.stock.find((s) => s.sku_id === id)?.name || 'A product';
-  const attn = [[hold.length, 'Orders on hold'], [t.low, 'Products low on stock'], [waiting.length, 'Deliveries waiting for ShipBay to confirm'], [d.problems, 'Problems found while picking']];
+  const attn = [[hold.length, 'Orders on hold'], [t.low, 'Products low on stock'], [waiting.length, me.admin ? 'Deliveries to confirm' : 'Deliveries waiting for ShipBay to confirm'], [d.problems, 'Problems found while picking']];
 
   return (
     <>
       <div className="cv-head">
-        <div><div className="cv-eyebrow">{d.org.name || me.orgName}</div><h1>Welcome, {first}<span className="dot">.</span></h1></div>
+        {me.admin
+          ? <div><div className="cv-eyebrow">Client</div><h1>{d.org.name || me.orgName}<span className="dot">.</span></h1></div>
+          : <div><div className="cv-eyebrow">{d.org.name || me.orgName}</div><h1>Welcome, {first}<span className="dot">.</span></h1></div>}
         <div className="cv-ticker">
           <button onClick={() => go('accuracy')}><b>{ACCURACY_AUDIT ? '---' : acc ? pct(acc.accuracy) : '—'}</b><small>Accuracy</small></button>
           <div><b>{num(open.length)}</b><small>Open orders</small></div>
@@ -77,6 +80,11 @@ export default function ClientDash({ me, go }) {
 
       <div className="cv-two">
         <div className="cv-stack">
+          {me.admin && waiting.length > 0 && (
+            <div className="card">
+              <div className="cardhead"><h3>{waiting.length === 1 ? '1 shipment to confirm' : `${num(waiting.length)} shipments to confirm`}</h3></div>
+              <ToConfirm me={me} rows={waiting.filter(isWaiting)} onChange={(text, ok) => { if (ok) setMsg({ kind: 'ok', text }); load(); }} />
+            </div>)}
           <div className="card">
             <div className="cardhead"><h3>Inventory</h3><button className="cv-link" onClick={() => go('products')}>See all products</button></div>
             <div className="cv-strip">
@@ -144,7 +152,7 @@ export default function ClientDash({ me, go }) {
           </div>
           {team.length > 0 && (
             <div className="card">
-              <div className="cardhead"><h3>Your ShipBay team</h3></div>
+              <div className="cardhead"><h3>{me.admin ? 'ShipBay team' : 'Your ShipBay team'}</h3></div>
               <div className="cv-people">{team.map((p) => <div key={p.name}><b>{p.name}</b><small>{p.roles.join(' · ')}</small></div>)}</div>
             </div>)}
           <div className="card">
@@ -154,7 +162,7 @@ export default function ClientDash({ me, go }) {
         </aside>
       </div>
 
-      {adding && <AddInbound me={me} kind={adding} stock={d.stock} onClose={() => setAdding(null)} onDone={() => { setAdding(null); setMsg({ kind: 'ok', text: 'Sent. ShipBay confirms it, then it goes on the warehouse schedule.' }); load(); }} />}
+      {adding && <AddInbound me={me} kind={adding} stock={d.stock} onClose={() => setAdding(null)} onDone={() => { setAdding(null); setMsg({ kind: 'ok', text: me.admin ? 'Added and confirmed. It is on the warehouse schedule.' : 'Sent. ShipBay confirms it, then it goes on the warehouse schedule.' }); load(); }} />}
     </>
   );
 }
@@ -214,7 +222,7 @@ function AddInbound({ me, kind: startKind, stock, onClose, onDone }) {
         <div className="field"><label>Notes for the warehouse</label><input value={f.notes} onChange={set('notes')} maxLength={500} /></div>
         {err && <div className="msg err">{err}</div>}
         {me.viewOnly && <div className="msg ok">You are viewing this as the client, so nothing saves from here.</div>}
-        <div className="row"><button type="button" className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy || me.viewOnly}>{busy ? 'Sending…' : po ? 'Send PO to ShipBay' : 'Send to ShipBay'}</button></div>
+        <div className="row"><button type="button" className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy || me.viewOnly}>{busy ? 'Sending…' : me.admin ? 'Add to the schedule' : po ? 'Send PO to ShipBay' : 'Send to ShipBay'}</button></div>
       </form>
     </Modal>
   );

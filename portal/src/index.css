@@ -1952,3 +1952,49 @@ table.cv-acctable tr.total td { background: var(--bg); border-top: 1.5px solid v
 .cv-audit { padding: 64px 24px; text-align: center; display: grid; gap: 8px; }
 .cv-audit b { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 .cv-audit span { font-size: 15px; color: var(--muted); }
+
+/* ---------- ShipBay admin pages (2026-12-18): Home, Clients, and the ShipBay-only controls inside a client ---------- */
+.ad-confirm { display: grid; }
+.ad-crow { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.ad-crow:first-child { border-top: 0; }
+.ad-crow .who { display: grid; gap: 4px; min-width: 0; justify-items: start; }
+.ad-crow .who b { font-size: 16.5px; font-weight: 800; letter-spacing: -.01em; }
+.ad-crow .who small { font-size: 13px; color: var(--muted); }
+.ad-crow .act { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; font-size: 13.5px; font-weight: 600; }
+.ad-by { font-size: 12.5px; font-weight: 500; color: var(--muted); margin-top: 2px; }
+.ad-acts { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.ad-acts input { width: min(220px, 100%); padding: 6px 10px; border: 1.5px solid var(--line-2); border-radius: 8px; font: 13px var(--font-body); color: var(--ink); background: var(--surface); }
+.ad-list { display: grid; padding: 6px 0; }
+.ad-list button { display: grid; gap: 3px; padding: 10px 20px; border: 0; background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer; transition: background .2s; }
+.ad-list button:hover { background: var(--bg); }
+.ad-list b { font-size: 14.5px; font-weight: 700; }
+.ad-list small { font-size: 12.5px; color: var(--muted); }
+.ad-clients { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+.ad-client { display: block; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); text-align: left; font: inherit; color: var(--ink); cursor: pointer; overflow: hidden; transition: border-color .2s, box-shadow .2s, transform .2s; }
+.ad-client:hover { border-color: var(--ink); transform: translateY(-1px); box-shadow: var(--shadow-1); }
+.ad-client .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--line); font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+.ad-client .cv-strip b { font-size: 24px; }
+.ad-client .cv-strip > * { padding: 14px 20px; }
+.ad-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 14px; }
+.ad-panelhead { font-size: 13px; font-weight: 700; color: var(--orange-deep); }
+.ad-prow { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.ad-prow .field { margin-bottom: 0; min-width: 120px; }
+.ad-prow .field input, .ad-prow .field select { padding: 9px 11px; font-size: 14px; border-radius: 10px; }
+.ad-prow .grow { flex: 1; min-width: 160px; }
+.ad-prow.end { justify-content: space-between; align-items: center; font-size: 13.5px; }
+.ad-pad { padding: 16px 20px; }
+.ad-under { display: grid; gap: 18px; margin-top: 18px; }
+.ad-back { display: block; width: 100%; margin: 14px 0 0; padding: 8px 14px; border: 0; border-radius: 10px; background: none; text-align: left; font: 600 13.5px var(--font-body); color: var(--muted); cursor: pointer; }
+.ad-back:hover { background: var(--paper-2); color: var(--ink); }
+.ad-clientname { margin: 10px 14px 8px; font-size: 17px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); overflow-wrap: anywhere; }
+.ad-more { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: 22px 0 4px; padding: 6px 14px; border: 0; background: none; font: 600 13px var(--font-body); color: var(--muted-2); cursor: pointer; }
+.ad-more:hover { color: var(--ink); }
+@media (max-width: 900px) {
+  .ad-crow { flex-direction: column; }
+  .ad-crow .act { justify-content: flex-start; }
+  .ad-clients { grid-template-columns: 1fr; }
+  .ad-back, .ad-more { width: auto; margin: 0; }
+  .ad-clientname { margin: 0 8px; }
+}
+.ad-panelhead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ad-panelhead small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
