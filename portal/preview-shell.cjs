@@ -25,7 +25,9 @@ const T = { orgs, profiles: [{ id: UID, email: 'derekh@shipbay3pl.com', full_nam
   await page.locator('.sidenav .navitem', { hasText: /^Clients$/ }).click(); await page.waitForTimeout(800); await shot('02-clients');
   await page.locator('.ad-client').first().click().catch(() => {}); await page.waitForTimeout(1000); await shot('03-client');
   await page.locator('.ad-back').click().catch(() => {}); await page.locator('.ad-more').click().catch(() => {}); await page.waitForTimeout(400);
-  await page.locator('.sidenav .navitem', { hasText: /^CRM$/ }).click().catch(() => {}); await page.waitForTimeout(1200); await shot('04-crm');
+  await page.locator('.sidenav .navitem', { hasText: /^Onboarding$/ }).click().catch(() => {}); await page.waitForTimeout(1200); await shot('04-onboarding');
+  for (const [t, f] of [['Quotes', '04b-quotes'], ['Document review', '04c-docs']]) { await page.locator('.ownertabs button', { hasText: t }).click().catch(() => {}); await page.waitForTimeout(900); await shot(f); }
+  await page.locator('.sidenav .navitem', { hasText: /^ShipHero$/ }).click().catch(() => {}); await page.waitForTimeout(800); await shot('04d-shiphero');
   await page.locator('.sidenav .navitem', { hasText: /^Admin$/ }).click().catch(() => {}); await page.waitForTimeout(1200); await shot('05-admin');
   await page.setViewportSize({ width: 390, height: 844 }); await page.locator('.sidenav .navitem', { hasText: /^Home$/ }).click().catch(() => {}); await page.waitForTimeout(800); await shot('06-mobile');
   await browser.close(); srv.close(); console.log('done', OUT);

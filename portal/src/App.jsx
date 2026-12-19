@@ -16,10 +16,9 @@ import ClientAlerts from './pages/ClientAlerts';
 import AdminHome from './pages/AdminHome';
 import AdminClients from './pages/AdminClients';
 import { AdminClientSettings, AdminClientDocuments, AdminClientBilling } from './pages/AdminClient';
-import WmsWindow from './pages/WmsWindow';
+import ShipHeroWindow from './pages/ShipHeroWindow';
+import OnboardingHub from './pages/OnboardingHub';
 import Owner from './pages/owner/Owner';
-import SalesDesk from './pages/SalesDesk';
-import ApptSetting from './pages/ApptSetting';
 import VersionWatch from './VersionWatch';
 import { PageHelp } from './shared';
 
@@ -231,13 +230,12 @@ const Ico = {
 const STAFF_NAV = [
   { key: 'ahome', label: 'Home', icon: Ico.home, page: AdminHome },
   { key: 'clients', label: 'Clients', icon: Ico.admin, page: AdminClients },
+  { key: 'onboarding', label: 'Onboarding', icon: Ico.onboarding, page: OnboardingHub, ownerOnly: true },
 ];
-// Jobs that live nowhere else stay reachable under More at the foot of the menu: the floor's WMS, the two Sales screens (the
-// HubSpot mirror) and the owner's Admin area (financials, team, logins, connections and keys, quotes, onboarding).
+// Under More at the foot of the menu (2026-12-19): ShipHero (replaced the ShipBay WMS) and the owner's Admin settings.
+// CRM and Appt. Setting were removed.
 const STAFF_MORE = [
-  { key: 'wms', label: 'WMS', icon: Ico.receiving, page: WmsWindow },
-  { key: 'apptsetting', label: 'Appt. Setting', icon: Ico.appt, page: ApptSetting, salesOnly: true },
-  { key: 'salesdesk', label: 'CRM', icon: Ico.sales, page: SalesDesk, salesOnly: true },
+  { key: 'shiphero', label: 'ShipHero', icon: Ico.receiving, page: ShipHeroWindow },
   { key: 'owner', label: 'Admin', icon: Ico.owner, page: Owner, ownerOnly: true },
 ];
 // What staff see inside one client: the client's pages as the client has them, with Documents, Billing and Settings in their ShipBay form.
@@ -252,17 +250,9 @@ const ADMIN_CLIENT_NAV = [
   { key: 'billing', label: 'Billing', icon: Ico.quotes, page: AdminClientBilling },
   { key: 'csettings', label: 'Settings', icon: Ico.settings, page: AdminClientSettings },
 ];
-// An appointment setter gets one screen: dial, script, book. No warehouse, no CRM, no client data.
-const SETTER_NAV = [
-  { group: 'Sales' },
-  { key: 'apptsetting', label: 'Appt. Setting', icon: Ico.appt, page: ApptSetting },
-];
-// The sales role: the two Sales screens and nothing else in the menu.
-const SALES_NAV = [
-  { group: 'Sales' },
-  { key: 'apptsetting', label: 'Appt. Setting', icon: Ico.appt, page: ApptSetting },
-  { key: 'salesdesk', label: 'CRM', icon: Ico.sales, page: SalesDesk },
-];
+// Setter and sales logins (CRM and Appt. Setting were removed 2026-12-19) have no screens left.
+const SETTER_NAV = [];
+const SALES_NAV = [];
 // New client pages (2026-12-16): the dashboard, Orders, Products, Warehouse, Freight, Accuracy and Settings pages show when an admin opens a brand
 // with "View as client" (me.viewOnly), and for a client login whose brand has orgs.client_portal_v2 switched on (me.newPortal). Vinyl Moon is on;
 // every other brand's client logins keep the earlier pages until Derek says to switch them.
