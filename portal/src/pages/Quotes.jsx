@@ -4,7 +4,7 @@
 // Math lives in ../quote.js, the printed document in ../proposal.js; a quote row is just the saved inputs.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
-import { compute, scenarios, phases, ratesFromCard, serviceList, money, pct, fmtVol, MODELS, MODEL, modelOf, isOneTime, VAS_GROUPS, INCLUDED, DEFAULT_INCLUDED, DEFAULT_PROPOSAL, BENCHMARKS, BENCHMARK_SOURCES, DEFAULT_INPUTS, DEFAULT_COSTS, RATE_CARD_V2 } from '../quote';
+import { compute, scenarios, phases, ratesFromCard, serviceList, money, pct, fmtVol, MODELS, MODEL, modelOf, isOneTime, VAS_GROUPS, INCLUDED, DEFAULT_INCLUDED, DEFAULT_PROPOSAL, standardCard, BENCHMARKS, BENCHMARK_SOURCES, DEFAULT_INPUTS, DEFAULT_COSTS, RATE_CARD_V2 } from '../quote';
 import { openProposal } from '../proposal';
 
 const STATUS = { draft: ['Draft', 'muted'], sent: ['Sent', 'navy'], accepted: ['Accepted', 'ok'], declined: ['Declined', 'bad'], superseded: ['Superseded', 'muted'] };
@@ -37,7 +37,7 @@ export default function Quotes({ me, params, embedded = false }) {
   const flash = (kind, text) => setMsg({ kind, text });
   const createQuote = async (f) => {
     const orders = Number(f.orders) || DEFAULT_INPUTS.orders;
-    const c = card || RATE_CARD_V2;
+    const c = standardCard(card);
     const rates = ratesFromCard(c, orders, f.model, Number(f.inputs?.drops_per_month) || 1);
     const inputs = { ...DEFAULT_INPUTS, ...(f.model === 'subscription' ? { batch_share: 1, batch_days: 3, drops_per_month: 1, units_per_order: 1 } : {}), ...(f.model === 'launch' ? { batch_days: 5, storage_months: 2, pallets: 6, inbound_pallets: 6 } : {}), ...(f.model === 'b2b' ? { pallets_out: 2 } : {}), ...(f.inputs || {}), orders };
     const { data, error } = await supabase.from('quotes').insert({ company: f.company.trim(), contact_name: f.contact_name || null, contact_email: f.contact_email || null, contact_phone: f.contact_phone || null, lead_id: f.lead_id || null, org_id: f.org_id || null, label: f.label || 'Quote', model: f.model, inputs, rates, costs: DEFAULT_COSTS, services: {}, proposal: { included: DEFAULT_INCLUDED }, scenarios: [Math.round(orders * 0.75), orders, Math.round(orders * 1.5)], created_by: me?.id || null }).select('id').single();
@@ -97,7 +97,7 @@ function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
   const pickCompany = (v) => { const a = accounts.find((x) => (x.company || '').toLowerCase() === v.trim().toLowerCase()); setF(a ? { ...f, company: a.company, lead_id: a.id, org_id: a.org_id || null, contact_name: f.contact_name || a.contact_name || '', contact_email: f.contact_email || a.email || '', contact_phone: f.contact_phone || a.phone || '' } : { ...f, company: v, lead_id: null, org_id: null }); };
   const linked = f.lead_id ? accounts.find((x) => x.id === f.lead_id) : null;
   // live bill from the standard card
-  const c = card || RATE_CARD_V2; const orders = Number(f.orders) || 0;
+  const c = standardCard(card); const orders = Number(f.orders) || 0;
   const draft = { model: f.model, inputs: { ...DEFAULT_INPUTS, ...(f.model === 'subscription' ? { batch_share: 1, batch_days: 3, units_per_order: 1 } : {}), ...f.inputs, orders }, rates: ratesFromCard(c, orders, f.model, Number(f.inputs.drops_per_month) || 1), costs: DEFAULT_COSTS, services: {} };
   const m = useMemo(() => compute(draft), [JSON.stringify(draft)]);
   const submit = async (e) => { e.preventDefault(); if (!f.company.trim()) return; setBusy(true); await onCreate(f); setBusy(false); };
@@ -189,7 +189,7 @@ export function BillCard({ m, model, tier, title }) {
         <tr><td className="sm">Per {unitWord}</td><td></td><td className="n sm">{money(m.servicesPerOrder)}</td></tr>
         {m.setupTotal ? <tr><td className="sm">One-time</td><td></td><td className="n sm">{money(m.setupTotal, 0)}</td></tr> : null}
       </tfoot></table>
-      <div className="sm billnote">Postage goes on their own carrier account — never on our invoice. No setup fee, no monthly minimum.</div>
+      <div className="sm billnote">Postage goes on their own carrier account — never on our invoice. $300 monthly minimum; the $125 account fee is on top.</div>
       <div className="billmargin"><span>ShipBay keeps</span><b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b><span>{pct(m.margin)} · {m.laborHours} labor hrs</span></div>
     </div>
   );
@@ -211,7 +211,7 @@ function Txt({ label, value, onChange, rows, help, placeholder }) {
   );
 }
 
-const norm = (q) => ({ model: modelOf(q), inputs: { ...DEFAULT_INPUTS, ...(q.inputs || {}) }, rates: { intro: { months: 0 }, ...(q.rates || {}) }, costs: { ...DEFAULT_COSTS, ...(q.costs || {}) }, services: q.services || {}, proposal: { ...DEFAULT_PROPOSAL, ...(q.proposal || {}) }, scenarios: q.scenarios?.length ? q.scenarios : [q.inputs?.orders || 500], notes: q.notes, label: q.label, status: q.status, internal_only: q.internal_only, contact_name: q.contact_name, contact_email: q.contact_email, contact_phone: q.contact_phone });
+const norm = (q) => ({ model: modelOf(q), inputs: { ...DEFAULT_INPUTS, ...(q.inputs || {}) }, rates: { intro: { months: 0 }, ...(q.rates || {}) }, costs: { ...DEFAULT_COSTS, ...(q.costs || {}) }, services: q.services || {}, proposal: { ...DEFAULT_PROPOSAL, standardCard, ...(q.proposal || {}) }, scenarios: q.scenarios?.length ? q.scenarios : [q.inputs?.orders || 500], notes: q.notes, label: q.label, status: q.status, internal_only: q.internal_only, contact_name: q.contact_name, contact_email: q.contact_email, contact_phone: q.contact_phone });
 
 /* ---------- Quote detail ---------- */
 function QuoteDetail({ q, card, onSaved, onErr }) {
@@ -247,7 +247,7 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
     if (error) return onErr(error.message);
     onSaved();
   };
-  const useStandard = () => { const r = ratesFromCard(card || RATE_CARD_V2, vol, d.model, Number(d.inputs.drops_per_month) || 1); setD((x) => ({ ...x, rates: { ...r, intro: x.rates.intro || { months: 0 } } })); };
+  const useStandard = () => { const r = ratesFromCard(standardCard(card), vol, d.model, Number(d.inputs.drops_per_month) || 1); setD((x) => ({ ...x, rates: { ...r, intro: x.rates.intro || { months: 0 } } })); };
   const duplicate = async () => {
     const { error } = await supabase.from('quotes').insert({ org_id: q.org_id, company: q.company, ...payload(), label: `${d.label} (copy)`, status: 'draft' });
     if (error) return onErr(error.message); onSaved('Copied — it’s in the list as a draft.');
@@ -356,7 +356,9 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
             {model === 'storage' && <Num label="Pallet in / out move" value={d.rates.pallet_move ?? 12} onChange={(v) => setR('pallet_move', v)} prefix="$" small />}
             <div className="qrow"><Num label="Receiving / pallet" value={d.rates.receiving_pallet} onChange={(v) => setR('receiving_pallet', v)} prefix="$" small /><Num label="/ carton" value={d.rates.receiving_carton} onChange={(v) => setR('receiving_carton', v)} prefix="$" small />{!oneTime && <Num label="Waived mo" value={d.rates.receiving_waived_months ?? 0} onChange={(v) => setR('receiving_waived_months', v)} small />}</div>
             {parcel && <div className="qrow"><Num label="Return" value={d.rates.returns} onChange={(v) => setR('returns', v)} step={0.25} prefix="$" small /><Num label="+ addl item" value={d.rates.returns_addl ?? 0.5} onChange={(v) => setR('returns_addl', v)} step={0.25} prefix="$" small /><Num label="Intl surcharge" value={d.rates.intl} onChange={(v) => setR('intl', v)} step={0.25} prefix="$" small /></div>}
-            {!oneTime && <div className="qrow"><Num label="Monthly minimum" value={d.rates.minimum} onChange={(v) => setR('minimum', v)} prefix="$" small help="0 = none" /><Num label="Waived mo" value={d.rates.minimum_waived_months ?? 0} onChange={(v) => setR('minimum_waived_months', v)} small /><Num label="Setup fee" value={d.rates.setup ?? 0} onChange={(v) => setR('setup', v)} prefix="$" small help="one-time · 0 = none" /></div>}
+            {!oneTime && <div className="qrow"><Num label="Monthly minimum" value={d.rates.minimum} onChange={(v) => setR('minimum', v)} prefix="$" small help="0 = none" /><Num label="Waived mo" value={d.rates.minimum_waived_months ?? 0} onChange={(v) => setR('minimum_waived_months', v)} small /><Num label="Account fee / mo" value={d.rates.account_fee ?? 0} onChange={(v) => setR('account_fee', v)} prefix="$" small help="on top of the minimum" /><Num label="Onboarding fee" value={d.rates.setup ?? 0} onChange={(v) => setR('setup', v)} prefix="$" small help="one-time · 0 = none" /></div>}
+            {!oneTime && <label className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '4px 0 10px' }}><input type="checkbox" checked={!!d.rates.term_12} onChange={(e) => setD((x) => ({ ...x, rates: { ...x.rates, term_12: e.target.checked, setup: e.target.checked ? 0 : (x.rates.setup_full || 500) } }))} /> 12-month term (waives the onboarding fee)</label>}
+            {['b2b', 'hybrid', 'fba'].includes(model) && <div className="sm" style={{ color: '#D14E00', marginBottom: 10 }}>Wholesale, FBA and kitting rates are on hold for review. We're not serving B2B clients yet.</div>}
             {parcel && <div className="qrow"><Num label="Postage markup" value={d.rates.postage_markup_pct ?? 0} onChange={(v) => setR('postage_markup_pct', v)} suffix="%" small help="0 = at cost" /><Num label="Postage guarantee avg" value={d.rates.postage_guarantee_avg ?? ''} onChange={(v) => setR('postage_guarantee_avg', v === '' ? null : v)} step={0.01} prefix="$" small help="blank = none" /></div>}
           </section>
 
@@ -498,7 +500,7 @@ function RateCard({ card, onSaved, onErr, me }) {
     setBusy(false); if (error) return onErr(error.message); onSaved();
   };
   const printCard = (print) => {
-    const q = { generic: true, id: 'card', company: 'Growing brands', model: 'dtc', inputs: { ...DEFAULT_INPUTS, orders: 500 }, rates: ratesFromCard(d, 500), costs: DEFAULT_COSTS, services: {}, proposal: { ...DEFAULT_PROPOSAL, included: DEFAULT_INCLUDED } };
+    const q = { generic: true, id: 'card', company: 'Growing brands', model: 'dtc', inputs: { ...DEFAULT_INPUTS, orders: 500 }, rates: ratesFromCard(d, 500), costs: DEFAULT_COSTS, services: {}, proposal: { ...DEFAULT_PROPOSAL, standardCard, included: DEFAULT_INCLUDED } };
     if (!openProposal(q, { print })) onErr('Your browser blocked the new tab — allow pop-ups and try again.');
   };
   const ex = d.extras || {};

@@ -53,14 +53,15 @@ export function rateSchedule(q) {
   ]);
   if (parcel && i.packaging !== 'client') grp('Packaging', [
     { label: 'Standard poly mailer', rate: n(r.mailer) > 0 ? rate(r.mailer) : 'included', unit: n(r.mailer) > 0 ? 'per order' : '' },
-    { label: 'Shipper box, single-wall', rate: rate(r.box_single), unit: 'per order' },
-    { label: 'Shipper box, double-wall', rate: rate(r.box_double), unit: 'per order' },
+    r.packaging_quoted && !n(r.box_single) ? { label: 'Boxes or packaging we supply', rate: 'quoted', unit: '', note: 'Priced to your SKUs once we know the sizes.' } : { label: 'Shipper box, single-wall', rate: rate(r.box_single), unit: 'per order' },
+    r.packaging_quoted && !n(r.box_single) ? null : { label: 'Shipper box, double-wall', rate: rate(r.box_double), unit: 'per order' },
     { label: 'Your own branded packaging', rate: 'no charge', unit: '', note: 'Send us your boxes, mailers or tissue and we store and use them at no cost.' },
   ]);
   grp('Storage', [
     { label: 'Pallet position', rate: rate(r.storage_pallet), unit: 'per pallet, per month', note: waive('storage') || '48 × 40 in, up to 60 in tall. Billed on the month-end count.' },
     n(r.storage_shelf) > 0 ? { label: 'Shelf', rate: rate(r.storage_shelf), unit: 'per shelf, per month', note: waive('storage') } : null,
     n(r.storage_bin) > 0 ? { label: 'Bin', rate: rate(r.storage_bin), unit: 'per bin, per month', note: waive('storage') } : null,
+    n(r.storage_aged_pct) > 0 ? { label: 'Aged inventory, over 180 days', rate: `+${n(r.storage_aged_pct)}%`, unit: 'on that position' } : null,
     model === 'storage' ? { label: 'Pallet in / out handling', rate: rate(r.pallet_move), unit: 'per move' } : null,
   ]);
   grp('Receiving', [
@@ -72,8 +73,10 @@ export function rateSchedule(q) {
     n(r.returns_addl) > 0 ? { label: 'Each additional unit in the return', rate: rate(r.returns_addl), unit: 'per unit' } : null,
   ]);
   if (!isOneTime(model)) grp('Account', [
-    { label: 'Monthly minimum', rate: n(r.minimum) > 0 ? rate(r.minimum, 0) : 'none', unit: n(r.minimum) > 0 ? 'per month' : '', note: n(r.minimum) > 0 ? (waive('minimum') || 'Fulfillment and storage charges count toward it; postage does not.') : 'You pay for what we do and nothing else.' },
-    { label: 'Setup & onboarding', rate: n(r.setup) > 0 ? rate(r.setup, 0) : 'none', unit: n(r.setup) > 0 ? 'one-time' : '' },
+    { label: 'Monthly minimum', rate: n(r.minimum) > 0 ? rate(r.minimum, 0) : 'none', unit: n(r.minimum) > 0 ? 'per month' : '', note: n(r.minimum) > 0 ? (waive('minimum') || 'Fulfillment and storage charges count toward it; postage and the account fee do not.') : 'You pay for what we do and nothing else.' },
+    n(r.account_fee) > 0 ? { label: 'Account fee', rate: rate(r.account_fee, 0), unit: 'per month', note: 'Portal, integrations and account management. Billed on top of the minimum.' } : null,
+    { label: 'Onboarding', rate: n(r.setup) > 0 ? rate(r.setup, 0) : (n(r.setup_full) > 0 ? 'waived' : 'none'), unit: n(r.setup) > 0 ? 'one-time' : '', note: n(r.setup_full) > 0 ? `${rate(r.setup_full, 0)} one-time, waived on a 12-month term.` : '' },
+    n(r.escalator_pct) > 0 ? { label: 'Annual rate adjustment', rate: `${n(r.escalator_pct)}%`, unit: 'per year', note: 'On the agreement anniversary.' } : null,
     parcel ? { label: 'Postage', rate: n(r.postage_markup_pct) > 0 ? `cost + ${n(r.postage_markup_pct)}%` : 'at cost', unit: '', note: r.postage_guarantee_avg ? `Guaranteed average of ${money(r.postage_guarantee_avg)} per parcel across your mix.` : 'Rate-shopped across USPS, UPS and FedEx at our negotiated rates. You see every label’s cost.' } : null,
   ]);
   return { groups: g, introMonths: introM };
@@ -190,13 +193,13 @@ export function proposalHtml(q, opts = {}) {
   const glance = generic ? `
     <div><small>Pick & pack from</small><b>${rate(q.rates?.pick_first)}</b><span>per order, mailer included</span></div>
     <div><small>Pallet storage</small><b>${rate(q.rates?.storage_pallet, 0)}</b><span>per pallet, per month</span></div>
-    <div><small>Monthly minimum</small><b>${n(q.rates?.minimum) ? rate(q.rates.minimum, 0) : 'None'}</b><span>${n(q.rates?.minimum_waived_months) ? `waived first ${n(q.rates.minimum_waived_months)} months` : 'pay for what we do'}</span></div>
-    <div><small>Contract</small><b>Monthly</b><span>30 days’ notice, no setup fee</span></div>`
+    <div><small>Monthly minimum</small><b>${n(q.rates?.minimum) ? rate(q.rates.minimum, 0) : 'None'}</b><span>${n(q.rates?.minimum_waived_months) ? `waived first ${n(q.rates.minimum_waived_months)} months` : (n(q.rates?.account_fee) ? `plus ${rate(q.rates.account_fee, 0)} account fee` : 'pay for what we do')}</span></div>
+    <div><small>Contract</small><b>Monthly</b><span>or 12 months, onboarding waived</span></div>`
     : `
     <div><small>${oneTime ? 'Project total' : 'Estimated services / month'}</small><b>${money(m.services, 0)}</b><span>at ${num(vol)} ${model.unit}${phs.length > 1 ? ` · ${phs[0].label.toLowerCase()}` : ''}</span></div>
     <div><small>Per ${model.unit.replace(/s$/, '')}, services</small><b>${money(m.servicesPerOrder)}</b><span>${m.postage && P.show_postage ? `${money(m.perOrder)} with postage` : 'all handling included'}</span></div>
     ${m.postage && P.show_postage ? `<div><small>Postage estimate</small><b>${money(m.postage, 0)}</b><span>at cost, ${money(q.rates?.postage_guarantee_avg || q.inputs?.avg_postage)} avg per parcel</span></div>` : `<div><small>Model</small><b>${esc(model.short)}</b><span>${esc(model.label)}</span></div>`}
-    <div><small>Terms</small><b>${n(q.rates?.minimum) && !oneTime ? rate(q.rates.minimum, 0) + ' min' : 'No minimum'}</b><span>${oneTime ? 'quoted as one project' : 'month-to-month, no setup fee'}</span></div>`;
+    <div><small>Terms</small><b>${n(q.rates?.minimum) && !oneTime ? rate(q.rates.minimum, 0) + ' min' : 'No minimum'}</b><span>${oneTime ? 'quoted as one project' : (q.rates?.term_12 ? '12-month term' : 'month-to-month')}</span></div>`;
   const page1 = `<section class="page">
     <div class="mast"><div class="logo">${LOGO}</div><div class="ref"><b>${esc(title)}</b><br>${longDate(today)}<br>Ref. ${ref}</div></div>
     <div class="cover-title"><div class="kicker">${generic ? 'E-commerce fulfillment · Hillsborough, New Jersey' : esc(model.label) + ' fulfillment'}</div><h1>${generic ? 'Fulfillment that<br>fits a growing brand<i>.</i>' : `Prepared for<br>${esc(q.company)}<i>.</i>`}</h1></div>
@@ -205,7 +208,7 @@ export function proposalHtml(q, opts = {}) {
         : `<div><small>Attention</small><b>${esc(q.contact_name || 'The founders')}</b><div>${esc(q.contact_email || '')}</div></div><div><small>Prepared by</small><b>${esc(P.prepared_by)}</b><div>${esc(P.prepared_title)} · ${esc(P.prepared_email)}${P.prepared_phone ? ' · ' + esc(P.prepared_phone) : ''}</div></div><div><small>Valid through</small><b>${longDate(validUntil)}</b></div><div><small>Basis</small><b>${num(vol)} ${model.unit}${oneTime ? '' : ' a month'}</b><div>${esc(model.label)}</div></div>`}
     </div>
     <div class="letter">${generic
-      ? paras('This is our standard rate card. Every number on it is what a new account pays from day one; there are no setup fees, no long-term contract and no surcharges that aren’t printed here.\n\nWe built ShipBay for brands doing a few hundred to a few thousand orders a month: the ones the large 3PLs treat as a ticket number. You get the same integrations and carrier rates, a warehouse 45 minutes from Newark, and a person who answers the phone.')
+      ? paras('This is our standard rate card. Every number on it is what a new account pays from day one; there are no surcharges that aren’t printed here, and onboarding is waived when you sign for twelve months.\n\nWe built ShipBay for brands doing a few hundred to a few thousand orders a month: the ones the large 3PLs treat as a ticket number. You get the same integrations and carrier rates, a warehouse 45 minutes from Newark, and a person who answers the phone.')
       : paras(fill(P.intro, q))}
       ${!generic && (P.highlights || []).filter(Boolean).length ? `<ul class="hl">${P.highlights.filter(Boolean).map((h) => `<li>${esc(fill(h, q))}</li>`).join('')}</ul>` : ''}
       ${generic ? '' : `<div class="sig"><b>${esc(P.prepared_by)}</b> <span>· ${esc(P.prepared_title)}</span></div>`}
