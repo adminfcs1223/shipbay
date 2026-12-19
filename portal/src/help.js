@@ -21,6 +21,7 @@ export const HELP = {
       'Value-added services: tick what they need — kitting, inserts, gift notes, FBA prep, lot tracking, routing-guide compliance, Saturday shifts and more. Set the rate and share; our labor and material cost ride along so the margin stays real. Tick what prints under “What’s included”.',
       'Proposal: write the opening in their words ({company}, {first}, {volume} fill themselves), three points that matter to them, terms and validity. Preview, then Save PDF (print dialog → Save as PDF, margins None). The standard rate card prints the same way as a generic rate card for cold outreach.',
       'Save, mark it Sent. When they sign, “Make it their rate card” turns the quote into their billing rates.',
+      'Close quote moves a quote out of the main list into Closed quotes at the bottom (it also drops off My Prospects). Reopen quote brings it back. Making it their rate card closes it too.',
     ],
   },
   compliance: { title: 'Compliance', what: 'Documents brands have sent that need a yes or a no.', steps: ['Open a document, read it, Approve or Reject with a note.', 'Approving completes the matching onboarding step; rejecting tells the brand what to fix.'] },

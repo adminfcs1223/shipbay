@@ -17,6 +17,7 @@ export default function Quotes({ me, params, embedded = false }) {
   const [sel, setSel] = useState('card');
   const [msg, setMsg] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
 
   const load = async () => {
     const [{ data: q }, { data: c }] = await Promise.all([
@@ -45,7 +46,15 @@ export default function Quotes({ me, params, embedded = false }) {
   };
 
 
-  const groups = useMemo(() => { const g = {}; for (const q of quotes || []) (g[q.company] ||= []).push(q); return g; }, [quotes]);
+  // A closed quote (decided_at set: closed by hand, or made into a client's rate card) leaves the main list for Closed quotes below.
+  const groups = useMemo(() => { const g = {}; for (const q of quotes || []) if (!q.decided_at) (g[q.company] ||= []).push(q); return g; }, [quotes]);
+  const closed = useMemo(() => (quotes || []).filter((q) => q.decided_at).sort((a, b) => (b.decided_at > a.decided_at ? 1 : -1)), [quotes]);
+  const item = (q) => (
+    <li key={q.id}><button className={`qitem ${sel === q.id ? 'active' : ''}`} onClick={() => setSel(q.id)}>
+      <div className="top"><b>{q.company}</b><span className={`statuspill ${STATUS[q.status]?.[1]}`}>{STATUS[q.status]?.[0]}</span></div>
+      <div className="meta"><span className="pill tiny">{MODEL[modelOf(q)].short}</span> {q.label}{q.internal_only ? ' · internal' : ''} · {fmtVol(q, q.inputs?.orders)}{q.contact_name ? ` · ${q.contact_name}` : ''}{q.decided_at ? ` · closed ${new Date(q.decided_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}</div>
+    </button></li>
+  );
   const current = sel !== 'card' ? (quotes || []).find((q) => q.id === sel) : null;
 
   return (
@@ -65,17 +74,14 @@ export default function Quotes({ me, params, embedded = false }) {
           <div className="cardhead"><h3>Prospects</h3><div className="spacer" /><button className="btn-xs primary" onClick={() => setAdding(true)}>+ New quote</button></div>
           <ul className="queuelist">
             <li><button className={`qitem ${sel === 'card' ? 'active' : ''}`} onClick={() => setSel('card')}><div className="top"><b>Standard rate card</b><span className={`pill ${card ? 'connected' : 'pending'}`}>{card ? 'current' : 'missing'}</span></div><div className="meta">Published tiers · industry comparison · printable</div></button></li>
-            {quotes === null ? <li className="empty">Loading…</li> : Object.entries(groups).map(([company, list]) => list.map((q) => (
-              <li key={q.id}><button className={`qitem ${sel === q.id ? 'active' : ''}`} onClick={() => setSel(q.id)}>
-                <div className="top"><b>{company}</b><span className={`statuspill ${STATUS[q.status]?.[1]}`}>{STATUS[q.status]?.[0]}</span></div>
-                <div className="meta"><span className="pill tiny">{MODEL[modelOf(q)].short}</span> {q.label}{q.internal_only ? ' · internal' : ''} · {fmtVol(q, q.inputs?.orders)}{q.contact_name ? ` · ${q.contact_name}` : ''}</div>
-              </button></li>
-            )))}
+            {quotes === null ? <li className="empty">Loading…</li> : Object.values(groups).map((list) => list.map(item))}
+            {closed.length > 0 && <li><button className="qitem closedtoggle" aria-expanded={showClosed} onClick={() => setShowClosed(!showClosed)}><div className="top"><b>Closed quotes ({closed.length})</b><span aria-hidden="true">{showClosed ? '−' : '+'}</span></div></button></li>}
+            {showClosed && closed.map(item)}
           </ul>
         </div>
 
         {sel === 'card' ? <RateCard card={card} onSaved={() => { load(); flash('ok', 'Standard rate card saved.'); }} onErr={(t) => flash('err', t)} me={me} />
-          : current ? <QuoteDetail key={current.id} q={current} card={card} onSaved={(t) => { load(); flash('ok', t || 'Quote saved.'); }} onErr={(t) => flash('err', t)} />
+          : current ? <QuoteDetail key={`${current.id}${current.decided_at || ''}`} q={current} card={card} onSaved={(t) => { load(); flash('ok', t || 'Quote saved.'); }} onErr={(t) => flash('err', t)} />
           : <div className="card detail"><div className="empty">Pick a quote on the left.</div></div>}
       </div>
       {adding && <NewQuote onClose={() => { setAdding(false); setPrefill(null); }} onCreate={createQuote} prefill={prefill} accounts={accounts} card={card} />}
@@ -256,6 +262,8 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
         <label className="chk"><input type="checkbox" checked={!!d.internal_only} onChange={(e) => setD({ ...d, internal_only: e.target.checked })} /> internal</label>
         <button className="btn-sm" onClick={useStandard} title="Replace the price lines with the standard rate card at this volume">Use standard rates</button>
         <button className="btn-sm" onClick={duplicate}>Duplicate</button>
+        {q.decided_at ? <button className="btn-sm" onClick={() => save({ decided_at: null })} disabled={busy}>Reopen quote</button>
+          : <button className="btn-sm" onClick={() => save({ decided_at: new Date().toISOString() })} disabled={busy}>Close quote</button>}
         {q.org_id && !d.internal_only && <button className="btn-sm" onClick={toRateCard} disabled={busy}>Make it their rate card</button>}
         <button className="btn-sm" onClick={() => preview(false)}>Preview proposal</button>
         <button className="btn-sm" onClick={() => preview(true)} title="Opens the proposal and the print dialog — choose Save as PDF">Save PDF</button>

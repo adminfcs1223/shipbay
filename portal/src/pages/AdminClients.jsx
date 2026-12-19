@@ -51,11 +51,11 @@ export default function AdminClients({ me, openClient }) {
 const QSTATUS = { draft: ['Draft', 'muted'], sent: ['Sent', 'navy'], accepted: ['Accepted', 'ok'] };
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—');
 
-// One card per company that has a live quote (draft, sent or accepted) and no client account yet. The newest quote leads.
+// One card per company that has an open quote (draft, sent or accepted, not closed) and no client account yet. The newest leads.
 function Prospects({ open }) {
   const [rows, setRows] = useState(null); const [err, setErr] = useState(null);
   useEffect(() => {
-    supabase.from('quotes').select('id, company, label, status, inputs, updated_at, created_at').is('org_id', null).eq('internal_only', false)
+    supabase.from('quotes').select('id, company, label, status, inputs, updated_at, created_at').is('org_id', null).is('decided_at', null).eq('internal_only', false)
       .in('status', ['draft', 'sent', 'accepted']).order('updated_at', { ascending: false }).then(({ data, error }) => {
         if (error) { setErr(error.message); setRows([]); return; }
         const by = new Map();
