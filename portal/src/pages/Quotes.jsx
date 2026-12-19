@@ -114,6 +114,7 @@ function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
               <div className="field"><label>Email</label><input type="email" value={f.contact_email} onChange={(e) => setF({ ...f, contact_email: e.target.value })} /></div>
               <div className="field"><label>Phone</label><input value={f.contact_phone} onChange={(e) => setF({ ...f, contact_phone: e.target.value })} /></div>
             </div>
+            <AboutThem inputs={f.inputs} setI={setI} />
             <QuickForm model={f.model} setModel={(k) => setF({ ...f, model: k })} orders={f.orders} setOrders={(v) => setF({ ...f, orders: v })} inputs={f.inputs} setI={setI} />
           </div>
           <div className="quickbill">
@@ -128,6 +129,24 @@ function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
 
 /** the inputs on the rate-card sheet, nothing else */
 const QUICK_DEFAULTS = { units_per_order: 1.2, packaging: 'client', box_share: 0.2, pallets: 2, pallets_60: 0, pallets_72: 0, half_pallets: 0, shelves: 4, bins: 0, inbound_pallets: 1, inbound_addl_skus: 0, inbound_mixed_pallets: 0, inbound_cartons: 5, returns: 5, intl_share: 0.02, label_units: 0, b2b_orders: 0, drops_per_month: 1, batch_days: 3, skus: 25 };
+// The first questions after contact info (Derek, 2026-12-19): what they sell, where they sell it, and what they expect from us.
+// Kept on the quote's inputs (inputs.product, inputs.channels, inputs.expectations); no pricing reads them.
+const CHANNELS = ['Shopify', 'Amazon', 'TikTok Shop', 'Etsy', 'eBay', 'Walmart', 'Wholesale / B2B', 'Own website', 'Other'];
+export function AboutThem({ inputs, setI }) {
+  const ch = inputs.channels || [];
+  const flip = (c) => setI('channels', ch.includes(c) ? ch.filter((x) => x !== c) : [...ch, c]);
+  return (
+    <>
+      <div className="lbl">Product description</div>
+      <div className="field"><textarea rows={2} style={{ width: "100%" }} value={inputs.product || ''} onChange={(e) => setI('product', e.target.value)} placeholder="What they sell, sizes, anything fragile, heavy or regulated" /></div>
+      <div className="lbl">Sales channels</div>
+      <div className="modelrow">{CHANNELS.map((c) => <button type="button" key={c} className={ch.includes(c) ? 'on' : ''} onClick={() => flip(c)}>{c}</button>)}</div>
+      <div className="lbl">Expectations</div>
+      <div className="field"><textarea rows={2} style={{ width: "100%" }} value={inputs.expectations || ''} onChange={(e) => setI('expectations', e.target.value)} placeholder="Ship times, cut-off, start date, growth, what went wrong with their last 3PL" /></div>
+    </>
+  );
+}
+
 export function QuickForm({ model, setModel, orders, setOrders, inputs, setI, compact = false }) {
   const M = MODEL[model]; const parcel = PARCEL.includes(model); const oneTime = isOneTime(model);
   return (
@@ -289,6 +308,7 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
       {tab === 'quote' && (
         <div className="quickgrid detailquick">
           <div className="quickform">
+            <AboutThem inputs={d.inputs} setI={setI} />
             <QuickForm model={d.model} setModel={(k) => setD({ ...d, model: k })} orders={d.inputs.orders} setOrders={(v) => setI('orders', v)} inputs={d.inputs} setI={setI} />
             <div className="row" style={{ marginTop: 12 }}><button className="btn-sm" onClick={useStandard}>Re-price from the standard card</button><span className="sm">Rates stay as saved when you change volumes; this re-pulls the tier and every line from the card.</span></div>
           </div>
