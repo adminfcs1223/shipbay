@@ -3,7 +3,7 @@
 // volumes, and the proposal document that prints to PDF. Plus the standard rate card against industry benchmarks.
 // Math lives in ../quote.js, the printed document in ../proposal.js; a quote row is just the saved inputs.
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../lib';
+import { supabase, fn } from '../lib';
 import { compute, scenarios, phases, ratesFromCard, serviceList, money, pct, fmtVol, MODELS, MODEL, modelOf, isOneTime, VAS_GROUPS, INCLUDED, DEFAULT_INCLUDED, DEFAULT_PROPOSAL, standardCard, BENCHMARKS, BENCHMARK_SOURCES, DEFAULT_INPUTS, DEFAULT_COSTS, RATE_CARD_V2 } from '../quote';
 import { openProposal } from '../proposal';
 
@@ -139,7 +139,7 @@ const QUICK_DEFAULTS = { units_per_order: 1.2, packaging: 'client', box_share: 0
 // Shipping page (Derek, 2026-12-19): per-SKU weight is the only required field; the rest helps quote postage.
 const SHIP_SERVICES = ['Ground (3–5 days)', '2-day', 'Overnight', 'Cheapest available'];
 const blankSku = () => ({ name: '', weight: '', l: '', w: '', h: '', own_box: false });
-export function ShippingForm({ ship, setShip }) {
+export function ShippingForm({ ship, setShip, markupPct, onUseAvg }) {
   const s = { skus: [blankSku()], services: [], ...(ship || {}) };
   const set = (k, v) => setShip({ ...s, [k]: v });
   const setSku = (i, k, v) => set('skus', s.skus.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
@@ -173,7 +173,36 @@ export function ShippingForm({ ship, setShip }) {
       </div>
       <label className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><input type="checkbox" checked={!!s.hazmat} onChange={(e) => set('hazmat', e.target.checked)} /> Hazmat: batteries, aerosols, perfume, alcohol or liquids</label>
       <div className="field" style={{ marginTop: 8 }}><label>Anything else about shipping</label><textarea rows={2} style={{ width: '100%' }} value={s.notes || ''} onChange={(e) => set('notes', e.target.value)} /></div>
+      {onUseAvg && <RealRates s={s} set={set} markupPct={markupPct} onUseAvg={onUseAvg} />}
     </>
+  );
+}
+/** Real postage from ShipHero (shipping-quote function): cheapest rate per SKU to a near, mid and far address, plus the quote's markup. */
+function RealRates({ s, set, markupPct, onUseAvg }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const r = s.rates; const mk = Number(markupPct) || 0;
+  const run = async () => {
+    setBusy(true); setErr('');
+    const res = await fn('shipping-quote', { action: 'quote', skus: s.skus.map((x) => ({ name: x.name, weight: Number(x.weight), l: Number(x.l), w: Number(x.w), h: Number(x.h) })) });
+    setBusy(false);
+    if (res.error) setErr(res.error); else set('rates', res);
+  };
+  const cost = (row) => Number(row?.cheapest?.cost);
+  const got = (r?.results || []).filter((x) => cost(x) > 0);
+  const avg = got.length ? got.reduce((a, x) => a + cost(x), 0) / got.length : 0;
+  const withMk = (v) => v * (1 + mk / 100);
+  const skuNames = [...new Set((r?.results || []).map((x) => x.sku))];
+  return (
+    <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+      <div className="row" style={{ gap: 10, alignItems: 'center' }}><div className="lbl" style={{ margin: 0 }}>Real rates from ShipHero</div><div className="spacer" /><button type="button" className="btn-sm primary" disabled={busy || !s.skus.some((x) => Number(x.weight) > 0)} onClick={run}>{busy ? 'Getting rates…' : r ? 'Get rates again' : 'Get real rates'}</button></div>
+      {err && <div className="sm" style={{ color: '#B42318', marginTop: 6 }}>{err}</div>}
+      {r && <>
+        <table className="tbl shiptbl" style={{ marginTop: 8 }}><thead><tr><th>SKU</th>{(r.destinations || []).map((d) => <th key={d.key}>{d.label}</th>)}</tr></thead><tbody>
+          {skuNames.map((n) => <tr key={n}><td>{n}</td>{(r.destinations || []).map((d) => { const x = r.results.find((y) => y.sku === n && y.dest === d.key); const c = cost(x); return <td key={d.key}>{c > 0 ? <><b>{money(withMk(c))}</b><div className="sm">{x.cheapest.name} · cost {money(c)}</div></> : <span className="sm">{(x?.errors || [])[0] || 'no rate'}</span>}</td>; })}</tr>)}
+        </tbody></table>
+        <div className="row" style={{ gap: 10, alignItems: 'center', marginTop: 8 }}><span className="sm">Average {money(withMk(avg))} per parcel{mk ? ` with your ${mk}% markup (cost ${money(avg)})` : ' (no markup set; set it under Advanced quote → Postage markup)'} · quoted {new Date(r.quoted_at).toLocaleString()}</span><div className="spacer" />{avg > 0 && <button type="button" className="btn-sm" onClick={() => onUseAvg(Math.round(avg * 100) / 100)}>Use as the postage average</button>}</div>
+      </>}
+    </div>
   );
 }
 const CHANNELS = ['Shopify', 'Amazon', 'TikTok Shop', 'Etsy', 'eBay', 'Walmart', 'Wholesale / B2B', 'Own website', 'Other'];
@@ -358,7 +387,7 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
           <div className="quickbill"><BillCard m={m} model={model} tier={d.rates.tier} title={hasIntro ? cur.label : undefined} /></div>
         </div>
       )}
-      {tab === 'shipping' && <div className="quickform" style={{ padding: '16px 18px 20px' }}><ShippingForm ship={d.inputs.shipping} setShip={(v) => setI('shipping', v)} /></div>}
+      {tab === 'shipping' && <div className="quickform" style={{ padding: '16px 18px 20px' }}><ShippingForm ship={d.inputs.shipping} setShip={(v) => setI('shipping', v)} markupPct={d.rates.postage_markup_pct} onUseAvg={(v) => setI('avg_postage', v)} /></div>}
       {tab === 'pricing' && <>
         <div className="qgrid">
           {/* prospect profile */}
