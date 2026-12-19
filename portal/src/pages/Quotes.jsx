@@ -93,6 +93,7 @@ export default function Quotes({ me, params, embedded = false }) {
 function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
   const [f, setF] = useState({ company: '', contact_name: '', contact_email: '', contact_phone: '', lead_id: null, org_id: null, label: 'Quote', model: 'dtc', orders: 500, inputs: { ...QUICK_DEFAULTS }, ...(prefill || {}) });
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(1);
   const setI = (k, v) => setF((x) => ({ ...x, inputs: { ...x.inputs, [k]: v } }));
   const pickCompany = (v) => { const a = accounts.find((x) => (x.company || '').toLowerCase() === v.trim().toLowerCase()); setF(a ? { ...f, company: a.company, lead_id: a.id, org_id: a.org_id || null, contact_name: f.contact_name || a.contact_name || '', contact_email: f.contact_email || a.email || '', contact_phone: f.contact_phone || a.phone || '' } : { ...f, company: v, lead_id: null, org_id: null }); };
   const linked = f.lead_id ? accounts.find((x) => x.id === f.lead_id) : null;
@@ -105,6 +106,10 @@ function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
     <div className="overlay" onClick={onClose}>
       <form className="modal xwide quick" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <div className="cardhead"><h3>New quote<span className="dot">.</span></h3><span className="sm">Their basics in, a quote out — from the {c.label || 'standard rate card'}. Fine-tune anything afterwards under Advanced quote.</span><div className="spacer" /><button type="button" className="btn-xs" onClick={onClose}>×</button></div>
+        {step === 2 ? <div className="quickform">
+          <ShippingForm ship={f.inputs.shipping} setShip={(v) => setI('shipping', v)} />
+          <div className="actions" style={{ marginTop: 16 }}><button type="button" className="btn-sm" onClick={() => setStep(1)}>← Back</button><button className="btn-sm primary" disabled={busy || !f.company.trim()}>{busy ? 'Creating…' : 'Create quote'}</button></div>
+        </div> :
         <div className="quickgrid">
           <div className="quickform">
             <div className="lbl">Who</div>
@@ -119,9 +124,9 @@ function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
           </div>
           <div className="quickbill">
             <BillCard m={m} model={f.model} tier={draft.rates.tier} />
-            <div className="actions"><button type="button" className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy || !f.company.trim()}>{busy ? 'Creating…' : 'Create quote'}</button></div>
+            <div className="actions"><button type="button" className="btn-sm" onClick={onClose}>Cancel</button><button type="button" className="btn-sm primary" disabled={!f.company.trim()} onClick={() => setStep(2)}>Shipping →</button></div>
           </div>
-        </div>
+        </div>}
       </form>
     </div>
   );
@@ -131,6 +136,46 @@ function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
 const QUICK_DEFAULTS = { units_per_order: 1.2, packaging: 'client', box_share: 0.2, pallets: 2, pallets_60: 0, pallets_72: 0, half_pallets: 0, shelves: 4, bins: 0, inbound_pallets: 1, inbound_addl_skus: 0, inbound_mixed_pallets: 0, inbound_cartons: 5, returns: 5, intl_share: 0.02, label_units: 0, b2b_orders: 0, drops_per_month: 1, batch_days: 3, skus: 25 };
 // The first questions after contact info (Derek, 2026-12-19): what they sell, where they sell it, and what they expect from us.
 // Kept on the quote's inputs (inputs.product, inputs.channels, inputs.expectations); no pricing reads them.
+// Shipping page (Derek, 2026-12-19): per-SKU weight is the only required field; the rest helps quote postage.
+const SHIP_SERVICES = ['Ground (3–5 days)', '2-day', 'Overnight', 'Cheapest available'];
+const blankSku = () => ({ name: '', weight: '', l: '', w: '', h: '', own_box: false });
+export function ShippingForm({ ship, setShip }) {
+  const s = { skus: [blankSku()], services: [], ...(ship || {}) };
+  const set = (k, v) => setShip({ ...s, [k]: v });
+  const setSku = (i, k, v) => set('skus', s.skus.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const flip = (c) => set('services', s.services.includes(c) ? s.services.filter((x) => x !== c) : [...s.services, c]);
+  const cell = { width: '100%' };
+  return (
+    <>
+      <div className="lbl">Products</div>
+      <table className="tbl shiptbl"><thead><tr><th>SKU / product</th><th>Weight (lb) *</th><th>L (in)</th><th>W (in)</th><th>H (in)</th><th>Ships in own box</th><th></th></tr></thead><tbody>
+        {s.skus.map((x, i) => <tr key={i}>
+          <td><input style={cell} value={x.name} onChange={(e) => setSku(i, 'name', e.target.value)} placeholder="e.g. 8 oz candle" /></td>
+          <td><input style={cell} type="number" step="0.01" min="0.01" required value={x.weight} onChange={(e) => setSku(i, 'weight', e.target.value)} /></td>
+          {['l', 'w', 'h'].map((k) => <td key={k}><input style={cell} type="number" step="0.1" min="0" value={x[k]} onChange={(e) => setSku(i, k, e.target.value)} /></td>)}
+          <td><input type="checkbox" checked={!!x.own_box} onChange={(e) => setSku(i, 'own_box', e.target.checked)} /></td>
+          <td>{s.skus.length > 1 && <button type="button" className="btn-xs" onClick={() => set('skus', s.skus.filter((_, j) => j !== i))}>×</button>}</td>
+        </tr>)}
+      </tbody></table>
+      <button type="button" className="btn-xs" onClick={() => set('skus', [...s.skus, blankSku()])}>+ Add SKU</button>
+      <div className="lbl">Shipping speed their customers expect</div>
+      <div className="modelrow">{SHIP_SERVICES.map((c) => <button type="button" key={c} className={s.services.includes(c) ? 'on' : ''} onClick={() => flip(c)}>{c}</button>)}</div>
+      <div className="qrow">
+        <Num label="Average postage today" value={s.current_avg ?? ''} onChange={(v) => set('current_avg', v)} step={0.01} prefix="$" small help="per order, if they know it" />
+        <Num label="Ships outside the US" value={s.intl_pct ?? ''} onChange={(v) => set('intl_pct', v)} suffix="%" small />
+        <Num label="Go to businesses" value={s.commercial_pct ?? ''} onChange={(v) => set('commercial_pct', v)} suffix="%" small help="rest residential" />
+      </div>
+      <div className="grid2">
+        <div className="field"><label>Where most orders go</label><input value={s.regions || ''} onChange={(e) => set('regions', e.target.value)} placeholder="e.g. West Coast, Texas, nationwide" /></div>
+        <div className="field"><label>Carrier they use now</label><input value={s.carrier || ''} onChange={(e) => set('carrier', e.target.value)} placeholder="USPS, UPS, FedEx, a 3PL's rates…" /></div>
+        <div className="field"><label>Free-shipping threshold</label><input value={s.free_ship || ''} onChange={(e) => set('free_ship', e.target.value)} placeholder="e.g. free over $50" /></div>
+        <div className="field"><label>Signature, insurance or high-value items</label><input value={s.signature || ''} onChange={(e) => set('signature', e.target.value)} /></div>
+      </div>
+      <label className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><input type="checkbox" checked={!!s.hazmat} onChange={(e) => set('hazmat', e.target.checked)} /> Hazmat: batteries, aerosols, perfume, alcohol or liquids</label>
+      <div className="field" style={{ marginTop: 8 }}><label>Anything else about shipping</label><textarea rows={2} style={{ width: '100%' }} value={s.notes || ''} onChange={(e) => set('notes', e.target.value)} /></div>
+    </>
+  );
+}
 const CHANNELS = ['Shopify', 'Amazon', 'TikTok Shop', 'Etsy', 'eBay', 'Walmart', 'Wholesale / B2B', 'Own website', 'Other'];
 export function AboutThem({ inputs, setI }) {
   const ch = inputs.channels || [];
@@ -151,8 +196,6 @@ export function QuickForm({ model, setModel, orders, setOrders, inputs, setI, co
   const M = MODEL[model]; const parcel = PARCEL.includes(model); const oneTime = isOneTime(model);
   return (
     <>
-      <div className="lbl">How they sell</div>
-      <div className="modelrow">{MODELS.map((x) => <button type="button" key={x.key} className={model === x.key ? 'on' : ''} title={x.desc} onClick={() => setModel(x.key)}>{x.short}</button>)}</div>
       <div className="lbl">Volume</div>
       <div className="qrow"><Num label={M.volume} value={orders} onChange={setOrders} small />{parcel && <Num label={model === 'subscription' ? 'Items per box' : 'Units per order'} value={inputs.units_per_order} onChange={(v) => setI('units_per_order', v)} step={0.1} small />}<Num label="SKUs" value={inputs.skus ?? 0} onChange={(v) => setI('skus', v)} small help="first 100 free" />
         {model === 'subscription' && <><Num label="Drops / month" value={inputs.drops_per_month ?? 1} onChange={(v) => setI('drops_per_month', v)} small /><Num label="Ship window (days)" value={inputs.batch_days ?? 3} onChange={(v) => setI('batch_days', v)} small /></>}
@@ -164,7 +207,7 @@ export function QuickForm({ model, setModel, orders, setOrders, inputs, setI, co
         {model === 'storage' && <Num label="Pallet moves / mo" value={inputs.pallet_moves ?? 0} onChange={(v) => setI('pallet_moves', v)} small />}
       </div>
       {parcel && <><div className="lbl">Packaging</div>
-        <div className="qrow"><label className="qf small"><span>Who supplies it</span><select value={inputs.packaging} onChange={(e) => setI('packaging', e.target.value)}><option value="client">They do — $0</option><option value="shipbay">ShipBay box pack-out — $2.50/box</option></select></label>{inputs.packaging !== 'client' && <Num label="Share that needs a box" value={inputs.box_share} onChange={(v) => setI('box_share', v)} step={0.05} min={0} small help="rest ships in their mailer" />}</div></>}
+        <div className="qrow"><label className="qf small"><span>Who supplies it</span><select value={inputs.packaging} onChange={(e) => { setI('packaging', e.target.value); setI('box_share', e.target.value === 'shipbay' ? 1 : 0.2); }}><option value="client">Supplied</option><option value="shipbay">Needs quotation</option></select></label></div></>}
       <div className="lbl">Space they need {oneTime ? '' : '(average positions held)'}</div>
       <div className="qrow">{model !== 'storage' && <Num label={'Std pallets ≤48"'} value={inputs.pallets} onChange={(v) => setI('pallets', v)} small />}<Num label={'Pallets ≤60"'} value={inputs.pallets_60 ?? 0} onChange={(v) => setI('pallets_60', v)} small /><Num label={'Tall ≤72"'} value={inputs.pallets_72 ?? 0} onChange={(v) => setI('pallets_72', v)} small /><Num label="Half pallets" value={inputs.half_pallets ?? 0} onChange={(v) => setI('half_pallets', v)} small /><Num label="Shelves" value={inputs.shelves} onChange={(v) => setI('shelves', v)} small /><Num label="Bins" value={inputs.bins} onChange={(v) => setI('bins', v)} small /></div>
       <div className="lbl">Inbound {oneTime ? '' : '/ month'}</div>
@@ -276,7 +319,7 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
           <h3>{q.company} <input className="inline" value={d.label} onChange={(e) => setD({ ...d, label: e.target.value })} /></h3>
           <div className="small"><input className="inline sm" placeholder="Contact" value={d.contact_name || ''} onChange={(e) => setD({ ...d, contact_name: e.target.value })} /> · <input className="inline sm" placeholder="email" value={d.contact_email || ''} onChange={(e) => setD({ ...d, contact_email: e.target.value })} /> · <input className="inline sm" placeholder="phone" value={d.contact_phone || ''} onChange={(e) => setD({ ...d, contact_phone: e.target.value })} />{q.org_id ? ' · client' : ' · prospect'}</div>
         </div>
-        <select className="statusselect" value={d.model} onChange={(e) => setD({ ...d, model: e.target.value })} title="Quote model">{MODELS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+        <select className="statusselect" value={d.model} onChange={(e) => setD({ ...d, model: e.target.value })} title="Quote model">{MODELS.filter((x) => x.key === 'dtc' || x.key === d.model).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
         <select className={`statusselect ${STATUS[d.status]?.[1]}`} value={d.status} onChange={(e) => setD({ ...d, status: e.target.value })}>{Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
         <label className="chk"><input type="checkbox" checked={!!d.internal_only} onChange={(e) => setD({ ...d, internal_only: e.target.checked })} /> internal</label>
         <button className="btn-sm" onClick={useStandard} title="Replace the price lines with the standard rate card at this volume">Use standard rates</button>
@@ -302,7 +345,7 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
       <div className="qtabs">
         {hasIntro && <div className="seg">{phs.map((p) => <button key={p.key} className={ph === p.key ? 'on' : ''} onClick={() => setPhase(p.key)}>{p.label}{p.key === 'waived' ? ' · waivers' : p.key === 'intro' ? ' · founding rates' : ' · standard'}</button>)}</div>}
         <div className="spacer" />
-        <div className="tabs">{[['quote', 'Quote'], ['pricing', 'Advanced quote'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+        <div className="tabs">{[['quote', 'Quote'], ['shipping', 'Shipping'], ['pricing', 'Advanced quote'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       </div>
 
       {tab === 'quote' && (
@@ -315,6 +358,7 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
           <div className="quickbill"><BillCard m={m} model={model} tier={d.rates.tier} title={hasIntro ? cur.label : undefined} /></div>
         </div>
       )}
+      {tab === 'shipping' && <div className="quickform" style={{ padding: '16px 18px 20px' }}><ShippingForm ship={d.inputs.shipping} setShip={(v) => setI('shipping', v)} /></div>}
       {tab === 'pricing' && <>
         <div className="qgrid">
           {/* prospect profile */}
