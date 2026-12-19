@@ -59,5 +59,5 @@ export const HELP = {
       'Careers: the roles on shipbay3pl.com/careers and every application sent from the site.',
     ],
   },
-  shiphero: { title: 'ShipHero', what: 'ShipHero, opened inside the dashboard.', steps: ['Sign in to ShipHero in the window. If the window stays blank, press Open in its own tab.'] },
+  shiphero: { title: 'ShipHero', what: 'A shortcut to ShipHero.', steps: ['Open ShipHero opens it in a new tab. ShipHero doesn’t allow being shown inside another site, so it can’t sit in the dashboard window.'] },
 };

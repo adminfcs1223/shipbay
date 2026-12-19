@@ -1,12 +1,15 @@
-// ShipHero, loaded inside the dashboard (2026-12-19). Replaces the ShipBay WMS window: the floor now runs on ShipHero.
-// If ShipHero refuses to be shown inside another site, or the browser won't keep the ShipHero sign-in inside the frame,
-// the window stays blank; "Open in its own tab" always works.
+// ShipHero (2026-12-19). Replaces the ShipBay WMS window: the floor now runs on ShipHero.
+// ShipHero can't be shown inside the dashboard: app.shiphero.com sends X-Frame-Options: SAMEORIGIN, so browsers refuse to
+// load it in a frame on any other site (checked 2026-12-19). This screen opens it in its own tab instead.
 export const SHIPHERO_URL = import.meta.env.VITE_SHIPHERO_URL || 'https://app.shiphero.com';
 export default function ShipHeroWindow() {
   return (
-    <div className="card" style={{ marginBottom: 16, padding: 0, overflow: 'hidden' }} data-testid="shiphero-window">
-      <div className="cardhead" style={{ padding: '12px 16px' }}><h3>ShipHero<span className="dot">.</span></h3><a className="sm" href={SHIPHERO_URL} target="_blank" rel="noopener">Open in its own tab</a></div>
-      <iframe title="ShipHero" src={SHIPHERO_URL} style={{ width: '100%', height: '82vh', border: 0, display: 'block' }} />
-    </div>
+    <>
+      <div className="pagehead"><div><h1>ShipHero<span className="dot">.</span></h1></div></div>
+      <div className="card" data-testid="shiphero-window" style={{ padding: 28, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
+        <div style={{ flex: 1, minWidth: 260 }}>ShipHero opens in its own tab. ShipHero doesn't allow its screens to be shown inside another site.</div>
+        <a className="btn primary" href={SHIPHERO_URL} target="_blank" rel="noopener">Open ShipHero</a>
+      </div>
+    </>
   );
 }
