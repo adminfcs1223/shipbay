@@ -8,7 +8,7 @@ export default function ShipHeroWindow() {
       <div className="pagehead"><div><h1>ShipHero<span className="dot">.</span></h1></div></div>
       <div className="card" data-testid="shiphero-window" style={{ padding: 28, display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 260 }}>ShipHero opens in its own tab. ShipHero doesn't allow its screens to be shown inside another site.</div>
-        <a className="btn primary" style={{ width: "auto", padding: "0 28px" }} href={SHIPHERO_URL} target="_blank" rel="noopener">Open ShipHero</a>
+        <a className="btn-sm primary" href={SHIPHERO_URL} target="_blank" rel="noopener">Open ShipHero</a>
       </div>
     </>
   );
