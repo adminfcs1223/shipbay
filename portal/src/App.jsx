@@ -229,7 +229,7 @@ const Ico = {
 // Opening a client shows that client's own portal pages with the ShipBay-only controls switched on (me.admin), plus Billing.
 const STAFF_NAV = [
   { key: 'ahome', label: 'Home', icon: Ico.home, page: AdminHome },
-  { key: 'clients', label: 'Clients', icon: Ico.admin, page: AdminClients },
+  { key: 'clients', label: 'My Clients', icon: Ico.admin, page: AdminClients },
   { key: 'onboarding', label: 'Onboarding', icon: Ico.onboarding, page: OnboardingHub, ownerOnly: true },
 ];
 // Under More at the foot of the menu (2026-12-19): ShipHero (replaced the ShipBay WMS) and the owner's Admin settings.
