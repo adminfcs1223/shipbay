@@ -24,12 +24,13 @@ export default function Quotes({ me, params, embedded = false }) {
       supabase.from('rate_cards').select('*').eq('scope', 'standard').eq('status', 'current').maybeSingle(),
     ]);
     setQuotes(q || []); setCard(c || null);
-    if (sel === 'card' && q?.length && !c) setSel(q[0].id);
+    if (q?.length && !c) setSel((cur) => (cur === 'card' ? q[0].id : cur));   // keep a quote opened from My Prospects
     supabase.from('sales_leads').select('id, company, contact_name, email, phone, domain, stage, org_id').not('stage', 'in', '("dnc","lost")').order('company').then(({ data }) => setAccounts(data || []));
   };
   useEffect(() => { load(); }, []);
   // opened from a contact card: jump to that quote, or start a new one for that account
   useEffect(() => { if (params?.quote) setSel(params.quote); }, [params?.quote]);
+  useEffect(() => { if (params?.add) setAdding(true); }, [params?.add]);   // My Clients → + Add prospect
   useEffect(() => { if (!params?.lead) return; supabase.from('sales_leads').select('id, company, contact_name, email, phone, org_id').eq('id', params.lead).maybeSingle().then(({ data }) => { if (data) { setPrefill({ lead_id: data.id, org_id: data.org_id, company: data.company || '', contact_name: data.contact_name || '', contact_email: data.email || '', contact_phone: data.phone || '' }); setAdding(true); } }); }, [params?.lead]);
 
   const flash = (kind, text) => setMsg({ kind, text });

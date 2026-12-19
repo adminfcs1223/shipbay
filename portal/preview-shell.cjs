@@ -23,10 +23,14 @@ const T = { orgs, profiles: [{ id: UID, email: 'derekh@shipbay3pl.com', full_nam
   await page.evaluate((UID) => { const s = { access_token: 'x.y.z', refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: UID, email: 'derekh@shipbay3pl.com', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' } }; localStorage.setItem('shipbay-auth', JSON.stringify(s)); }, UID);
   await page.goto('http://localhost:4174/'); await page.waitForTimeout(1200); await shot('01-home');
   await page.locator('.sidenav .navitem', { hasText: /^My Clients$/ }).click(); await page.waitForTimeout(800); await shot('02-clients', true);
+  await page.locator('button', { hasText: '+ Add prospect' }).click().catch(() => {}); await page.waitForTimeout(900); await shot('02b-add-prospect');
+  await page.locator('.overlay button', { hasText: 'Cancel' }).click().catch(() => {}); await page.locator('button', { hasText: '← My Clients' }).click().catch(() => {}); await page.waitForTimeout(600);
+  await page.locator('.ad-client', { hasText: 'Momiji' }).click().catch(() => {}); await page.waitForTimeout(900); await shot('02c-prospect');
+  await page.locator('button', { hasText: '← My Clients' }).click().catch(() => {}); await page.waitForTimeout(600);
   await page.locator('.ad-client').first().click().catch(() => {}); await page.waitForTimeout(1000); await shot('03-client');
   await page.locator('.ad-back').click().catch(() => {}); await page.locator('.ad-more').click().catch(() => {}); await page.waitForTimeout(400);
   await page.locator('.sidenav .navitem', { hasText: /^Onboarding$/ }).click().catch(() => {}); await page.waitForTimeout(1200); await shot('04-onboarding');
-  for (const [t, f] of [['Quotes', '04b-quotes'], ['Document review', '04c-docs']]) { await page.locator('.ownertabs button', { hasText: t }).click().catch(() => {}); await page.waitForTimeout(900); await shot(f); }
+  for (const [t, f] of [['Document review', '04c-docs']]) { await page.locator('.ownertabs button', { hasText: t }).click().catch(() => {}); await page.waitForTimeout(900); await shot(f); }
   await page.locator('.sidenav .navitem', { hasText: /^ShipHero$/ }).click().catch(() => {}); await page.waitForTimeout(800); await shot('04d-shiphero');
   await page.locator('.sidenav .navitem', { hasText: /^Admin$/ }).click().catch(() => {}); await page.waitForTimeout(1200); await shot('05-admin');
   await page.setViewportSize({ width: 390, height: 844 }); await page.locator('.sidenav .navitem', { hasText: /^Home$/ }).click().catch(() => {}); await page.waitForTimeout(800); await shot('06-mobile');

@@ -1,14 +1,23 @@
 // ShipBay admin My Clients: every client on one page. Opening one shows that client's portal with the ShipBay-only controls on.
-// Under them (owner only), My Prospects: companies with a quote that aren't clients yet; opening one goes to Onboarding → Quotes.
+// Under them (owner only), My Prospects: companies with a quote that aren't clients yet. Opening one, or + Add prospect, shows
+// Quotes in place (a prospect is a company with a quote), with a way back to My Clients.
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
 import { num } from '../clientKit';
 import { useAdminBoard } from '../adminKit';
+import Quotes from './Quotes';
 
 const STATUS = { active: ['Live', 'ok'], onboarding: ['Onboarding', 'muted'], paused: ['Paused', 'warn'] };
 
-export default function AdminClients({ me, go, openClient }) {
+export default function AdminClients({ me, openClient }) {
   const [b, , err] = useAdminBoard();
+  const [quotes, setQuotes] = useState(null);   // { quote } or { add: true }: Quotes shown in place of the lists
+  if (quotes) return (
+    <>
+      <button className="btn-xs" style={{ marginBottom: 16 }} onClick={() => setQuotes(null)}>← My Clients</button>
+      <Quotes me={me} params={quotes} />
+    </>
+  );
   if (!b) return <div className="card"><div className="empty">Loading…</div></div>;
   return (
     <>
@@ -34,7 +43,7 @@ export default function AdminClients({ me, go, openClient }) {
             </span>
           </button>); })}
         </div>)}
-      {me?.is_owner && <Prospects go={go} />}
+      {me?.is_owner && <Prospects open={setQuotes} />}
     </>
   );
 }
@@ -43,7 +52,7 @@ const QSTATUS = { draft: ['Draft', 'muted'], sent: ['Sent', 'navy'], accepted: [
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—');
 
 // One card per company that has a live quote (draft, sent or accepted) and no client account yet. The newest quote leads.
-function Prospects({ go }) {
+function Prospects({ open }) {
   const [rows, setRows] = useState(null); const [err, setErr] = useState(null);
   useEffect(() => {
     supabase.from('quotes').select('id, company, label, status, inputs, updated_at, created_at').is('org_id', null).eq('internal_only', false)
@@ -58,12 +67,15 @@ function Prospects({ go }) {
     <>
       <div className="cv-head" style={{ marginTop: 40 }}>
         <div><h2 style={{ margin: 0 }}>My Prospects<span className="dot">.</span></h2></div>
-        {rows && <div className="cv-ticker"><div><b>{num(rows.length)}</b><small>Prospects</small></div></div>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 28 }}>
+          {rows && <div className="cv-ticker"><div><b>{num(rows.length)}</b><small>Prospects</small></div></div>}
+          <button className="btn-sm primary" onClick={() => open({ add: Date.now() })}>+ Add prospect</button>
+        </div>
       </div>
       {err && <div className="msg err">{err}</div>}
-      {rows === null ? <div className="card"><div className="empty">Loading…</div></div> : rows.length === 0 ? <div className="card"><div className="empty">No prospects yet. A company with a quote shows here until it becomes a client.</div></div> : (
+      {rows === null ? <div className="card"><div className="empty">Loading…</div></div> : rows.length === 0 ? <div className="card"><div className="empty">No prospects yet. Add one, or start a quote, and it shows here until it becomes a client.</div></div> : (
         <div className="ad-clients">{rows.map(({ latest: q, count }) => { const st = QSTATUS[q.status] || [q.status, 'muted']; return (
-          <button key={q.id} className="ad-client" onClick={() => go?.('onboarding', { tab: 'quotes', quote: q.id })}>
+          <button key={q.id} className="ad-client" onClick={() => open({ quote: q.id })}>
             <span className="top"><b>{q.company}</b><span className={`statuspill ${st[1]}`}>{st[0]}</span></span>
             <span className="cv-strip">
               <span><b>{num(q.inputs?.orders)}</b><small>Orders / mo</small></span>
