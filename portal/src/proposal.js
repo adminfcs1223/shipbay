@@ -147,6 +147,9 @@ tr.zero td { color: #8A93A0; }
 .phase small { display: block; font-size: 7.5pt; letter-spacing: .12em; text-transform: uppercase; color: #5A6473; }
 .phase b { font-family: 'Archivo', sans-serif; font-size: 15pt; font-weight: 700; display: block; }
 .phase span { font-size: 8.5pt; color: #5A6473; }
+.shot { margin: 0; } .shot img { width: 100%; display: block; border: 0.75pt solid #E4E2DC; border-radius: 6pt; box-shadow: 0 6pt 18pt rgba(15,27,42,.08); }
+.shot figcaption { font-size: 8.5pt; color: #5B6573; margin-top: 7pt; line-height: 1.45; } .shot figcaption b { color: #0F1B2A; }
+.shot.big { margin-bottom: 18pt; } .shots2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16pt; }
 .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14pt; }
 .steps div { border-top: 2px solid #141C26; padding-top: 8pt; }
 .steps small { display: block; font-family: 'Archivo', sans-serif; font-size: 9pt; font-weight: 700; color: #FF6B15; letter-spacing: .08em; margin-bottom: 4pt; }
@@ -212,7 +215,7 @@ export function proposalHtml(q, opts = {}) {
     : `
     <div><small>Ships same day</small><b>2 pm ET</b><span>orders in by 2 pm leave that afternoon</span></div>
     <div><small>Carriers</small><b>3 carriers</b><span>USPS, UPS and FedEx, every label rate-shopped</span></div>
-    <div><small>Receiving</small><b>48 hours</b><span>counted, put away and live in your portal</span></div>
+    <div><small>Your dashboard</small><b>Live 24/7</b><span>every order, unit and pallet, in real time</span></div>
     <div><small>Terms</small><b>${n(q.rates?.minimum) && !oneTime ? rate(q.rates.minimum, 0) + ' min' : 'No minimum'}</b><span>${oneTime ? 'quoted as one project' : (q.rates?.term_12 ? '12-month term' : 'month-to-month')}</span></div>`;
   const page1 = `<section class="page">
     <div class="mast"><div class="logo">${LOGO}</div><div class="ref"><b>${esc(title)}</b><br>${longDate(today)}<br>Ref. ${ref}</div></div>
@@ -241,6 +244,15 @@ export function proposalHtml(q, opts = {}) {
     ${sec('How we run your fulfillment', `Built around ${esc(q.company)}, from the dock to your customer’s door.`)}
     <div class="steps">${pillars.map(([h, t], i) => `<div><small>0${i + 1}</small><b>${esc(h)}</b><span>${esc(t)}</span></div>`).join('')}</div>
     ${inc.length ? `<h3 style="font-family:'Archivo',sans-serif;font-size:13pt;font-weight:700;margin:26pt 0 8pt">Included with every account</h3><ul class="inc">${inc.map((x) => `<li><b>${esc(x.label)}</b><span>${esc(x.desc)}</span></li>`).join('')}</ul>` : ''}
+  </section>`;
+  const IMG = (f) => `${typeof location !== 'undefined' && /^https?:/.test(location.origin) ? location.origin : ''}/proposal/${f}`;
+  const pageDash = generic ? '' : `<section class="page">
+    ${sec('Your dashboard', 'Sign in any time and see exactly where every order, unit and pallet is. Shown here with a demo brand.')}
+    <figure class="shot big"><img src="${IMG('dash-overview.jpg')}" alt="Overview"><figcaption><b>Overview.</b> Stock on hand, open orders, deliveries on the way and anything that needs you, on one screen.</figcaption></figure>
+    <div class="shots2">
+      <figure class="shot"><img src="${IMG('dash-orders.jpg')}" alt="Orders"><figcaption><b>Orders.</b> Every order from received to shipped, with tracking.</figcaption></figure>
+      <figure class="shot"><img src="${IMG('dash-warehouse.jpg')}" alt="Warehouse"><figcaption><b>Warehouse.</b> Your pallets, what's on each and where it is.</figcaption></figure>
+    </div>
   </section>`;
 
   /* ---- page 2: rate schedule ---- */
@@ -350,7 +362,7 @@ export function proposalHtml(q, opts = {}) {
       : `<div class="accept" style="grid-template-columns:1fr"><div><b>Ready when you are</b><span style="font-size:9.5pt;color:#5A6473">Email ${esc(P.prepared_email)} or call and we’ll have a proposal built around your numbers within a business day.</span></div></div>`}
   </section>`;
 
-  const inner = [page1, pageWhat, page2, ...page2b, page3, ...page3b, generic ? page4 : '', pageMove, page5].filter(Boolean);
+  const inner = [page1, pageWhat, pageDash, page2, ...page2b, page3, ...page3b, generic ? page4 : '', pageMove, page5].filter(Boolean);
   const pages = inner.map((h, i) => (i === 0 ? h : h.replace(/<\/section>$/, `${foot(i + 1, inner.length)}</section>`)));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)} — ${esc(company)} — ShipBay</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
