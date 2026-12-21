@@ -413,6 +413,10 @@ function Txt({ label, value, onChange, rows, help, placeholder }) {
 
 const norm = (q) => ({ model: modelOf(q), inputs: { ...DEFAULT_INPUTS, ...(q.inputs || {}) }, rates: { intro: { months: 0 }, ...(q.rates || {}) }, costs: { ...DEFAULT_COSTS, ...(q.costs || {}) }, services: q.services || {}, proposal: { ...DEFAULT_PROPOSAL, standardCard, ...(q.proposal || {}) }, scenarios: q.scenarios?.length ? q.scenarios : [q.inputs?.orders || 500], notes: q.notes, label: q.label, status: q.status, internal_only: q.internal_only, contact_name: q.contact_name, contact_email: q.contact_email, contact_phone: q.contact_phone });
 
+// Saved-or-not check (fix 2026-12-21): Postgres jsonb stores object keys in its own order, so a plain JSON.stringify of the
+// saved quote never matched what was on screen and Accept deal kept saying "Save first". Compare with keys sorted instead.
+const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, key) => { o[key] = x[key]; return o; }, {}) : x));
+
 /* ---------- Quote detail ---------- */
 function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
   const full = mode === 'deals';
@@ -429,7 +433,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
   const setC = (k, v) => setD((x) => ({ ...x, costs: { ...x.costs, [k]: v } }));
   const setP = (k, v) => setD((x) => ({ ...x, proposal: { ...x.proposal, [k]: v } }));
   const setS = (key, patch) => setD((x) => ({ ...x, services: { ...x.services, [key]: { ...(x.services[key] || {}), ...patch } } }));
-  const dirty = JSON.stringify(norm(d)) !== JSON.stringify(norm(q));
+  const dirty = stable(norm(d)) !== stable(norm(q));
 
   const model = d.model; const M = MODEL[model]; const oneTime = isOneTime(model); const parcel = PARCEL.includes(model);
   const phs = useMemo(() => phases(d), [d]);
