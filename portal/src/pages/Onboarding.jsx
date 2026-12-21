@@ -4,12 +4,13 @@ import { CATEGORY, providerName } from '../providers';
 import { printPackingSlip } from '../ops';
 import { ListUploadModal, ListReviewModal, ListLine, useInventoryLists } from '../InventoryList';
 
-export const DOC_KIND = { intake_form: 'intake_form', w9: 'w9', formation_cert: 'formation_cert', rate_card: 'rate_card', agreement: 'agreement', sla: 'sla', packaging_spec: 'packaging_spec', returns_rules: 'returns_rules', packing_sops: 'packing_sops', sku_catalog: 'sku_catalog' };
+export const DOC_KIND = { intake_form: 'intake_form', w9: 'w9', formation_cert: 'formation_cert', rate_card: 'rate_card', agreement: 'agreement', sla: 'sla', packaging_spec: 'packaging_spec', returns_rules: 'returns_rules', packing_sops: 'packing_sops', packing_video: 'packing_sops', sku_catalog: 'sku_catalog' };
 // what a document task accepts: default PDF only; 'pdf,doc,image' for specs / SOPs
 export const ACCEPT = {
   pdf: { mimes: ['application/pdf'], ext: '.pdf', label: 'PDF' },
   'pdf,doc,image': { mimes: ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'image/png', 'image/jpeg', 'image/webp', 'image/heic'], ext: '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.heic', label: 'file' },
 };
+ACCEPT.video = { mimes: ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v'], ext: '.mp4,.mov,.webm,.m4v', label: 'video' };
 export const acceptFor = (t) => ACCEPT[t.accept] || ACCEPT.pdf;
 // shipbay uploads these first; the client downloads, signs and uploads the signed copy
 export const SIGN_KEYS = ['rate_card', 'agreement', 'sla'];
@@ -29,6 +30,9 @@ export const BILLING = [
   ['net_terms', 'Net terms (invoice)', 'Invoice sent monthly; client pays by the due date.'],
 ];
 
+// Onboarding no longer shows Paperwork (contracts are signed on the Contracts page) or Shipping Label Access (Derek, 2026-12-21).
+const HIDDEN_PHASES = ['paperwork'];
+const HIDDEN_TASKS = ['label_access'];
 export const PHASES = [
   { key: 'paperwork', label: 'Paperwork', icon: 'paperwork' },
   { key: 'systems', label: 'Systems', icon: 'systems' },
@@ -116,6 +120,8 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
   const [billingOpen, setBillingOpen] = useState(false);
   const [conns, setConns] = useState([]);
   const [portalOpen, setPortalOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [connectOpen, setConnectOpen] = useState(null); // task key: label_access | shopify_connected
   const [flash, setFlash] = useState(null);
   const [busyId, setBusyId] = useState(null);
@@ -132,7 +138,7 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
       supabase.from('integrations').select('*').eq('org_id', account.org_id).order('created_at'),
       supabase.from('skus').select('id', { count: 'exact', head: true }).eq('org_id', account.org_id).eq('active', true),
     ]);
-    setOrg(o); setTasks(t || []); setDocs(d || []); setConns(c || []); setSkuCount(n || 0);
+    setOrg(o); setTasks((t || []).filter((x) => !HIDDEN_PHASES.includes(x.phase) && !HIDDEN_TASKS.includes(x.key))); setDocs(d || []); setConns(c || []); setSkuCount(n || 0);
   };
   useEffect(() => { load(); }, [account.org_id]);
 
@@ -156,6 +162,19 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
     load(); onChange();
   };
 
+  // ShipHero has no invite API: the invite goes out from ShipHero, and this looks for the login it creates
+  const checkShipHero = async (quiet) => {
+    setChecking(true);
+    const r = await fn('client-setup', { action: 'shiphero_status', org_id: account.org_id });
+    setChecking(false);
+    if (!quiet) setFlash(r.error ? { kind: 'err', text: r.error } : r.found ? { kind: 'ok', text: 'ShipHero login found. ShipHero client login and SKU Catalog are ticked.' } : { kind: 'err', text: 'No ShipHero login for that email yet.' });
+    if (r.found || !quiet) { load(); onChange(); }
+  };
+  useEffect(() => {
+    if (!org || !tasks) return;
+    const t = tasks.find((x) => x.key === 'shiphero_login');
+    if (t && !t.done && org.shiphero_invite?.email) checkShipHero(true);
+  }, [org?.id, !!tasks]);   // eslint-disable-line react-hooks/exhaustive-deps
   const patchOrg = async (patch) => { await supabase.from('orgs').update(patch).eq('id', org.id); load(); onChange(); };
   const toggle = async (t) => {
     const done = !t.done;
@@ -165,7 +184,8 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
   const upload = async (t, file, forSignature = false) => {
     if (!file) return;
     const acc = acceptFor(t);
-    if (!acc.mimes.includes(file.type) && !acc.ext.split(',').some((e) => file.name.toLowerCase().endsWith(e))) return alert(`Please upload a ${acc.label === 'PDF' ? 'PDF' : 'PDF, Word, Excel or image file'}.`);
+    if (!acc.mimes.includes(file.type) && !acc.ext.split(',').some((e) => file.name.toLowerCase().endsWith(e))) return alert(`Please upload a ${acc.label === 'PDF' ? 'PDF' : acc.label === 'video' ? 'video (MP4 or MOV)' : 'PDF, Word, Excel or image file'}.`);
+    if (file.size > 25 * 1024 * 1024) return alert('That file is over 25 MB. Trim or compress it, or send us a link instead.');
     const path = `${org.id}/${t.key}/${crypto.randomUUID()}-${file.name.replace(/[^A-Za-z0-9._-]+/g, '_')}`;
     const { error: upErr } = await supabase.storage.from('client-docs').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: false });
     if (upErr) return alert(upErr.message);
@@ -239,7 +259,7 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
       </div>
 
       <div className="phases">
-        {PHASES.filter((p) => !phases || phases.includes(p.key)).map((p) => {
+        {PHASES.filter((p) => !HIDDEN_PHASES.includes(p.key) && (!phases || phases.includes(p.key))).map((p) => {
           const list = required.filter((t) => t.phase === p.key);
           const d = list.filter((t) => t.done).length;
           const ppct = list.length ? (100 * d) / list.length : 0;
@@ -267,6 +287,7 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
             const list = cat ? conns.filter((c) => c.category === cat.key && c.status !== 'disconnected') : [];
             const state = t.done ? 'done'
               : t.kind === 'document' && latest ? 'pending'
+              : t.kind === 'shiphero' && org.shiphero_invite?.email ? 'pending'
               : t.kind === 'billing' && org.billing_method ? 'done'
               : t.kind === 'portal' && org.portal_user_id ? 'done'
               : t.kind === 'integration' && list.some((c) => c.status === 'connected') ? 'done'
@@ -293,6 +314,8 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
                     {t.kind === 'catalog' && <button className={`btn-xs ${skuCount || invLists.pending ? '' : 'primary'}`} onClick={() => setListOpen('upload')}>Upload inventory list</button>}
                     {t.kind === 'catalog' && <button className="btn-xs" onClick={() => setCatalogOpen(true)}>{skuCount ? 'Upload CSV again' : 'Upload CSV'}</button>}
                     {t.kind === 'schedule' && <input type="date" className="inlinedate sm" value={t.scheduled_for || ''} min={new Date().toISOString().slice(0, 10)} onChange={(e) => schedule(t, e.target.value)} />}
+                    {t.kind === 'shiphero' && <button className={`btn-xs ${org.shiphero_invite?.email ? '' : 'primary'}`} onClick={() => setInviteOpen(true)}>{org.shiphero_invite?.email ? 'Invite details' : 'Fill in invite details'}</button>}
+                    {t.kind === 'shiphero' && org.shiphero_invite?.email && !t.done && <button className="btn-xs" disabled={checking} onClick={() => checkShipHero(false)}>{checking ? 'Checking…' : 'Check for their login'}</button>}
                     {t.kind === 'billing' && <button className="btn-xs" onClick={() => setBillingOpen(true)}>{org.billing_method ? 'Change billing method' : 'Add billing method'}</button>}
                     {t.kind === 'portal' && <button className={`btn-xs ${org.portal_user_id ? '' : 'primary'}`} onClick={() => setPortalOpen(true)}>{org.portal_user_id ? 'Reset & resend' : 'Create'}</button>}
                     {t.kind === 'integration' && <button className="btn-xs primary" onClick={() => setConnectOpen(t.key)}>Connect</button>}
@@ -313,6 +336,11 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
                   {t.kind === 'schedule' && <div className="note">{t.scheduled_for
                     ? <>First inbound expected <b>{new Date(t.scheduled_for + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</b> · receiving will count against this transfer</>
                     : <>Pick the date the client’s first inventory lands at 115 Stryker Ln.</>}</div>}
+                  {t.kind === 'shiphero' && <div className="note">{t.done
+                    ? <>Login found{org.shiphero_invite?.users?.length ? <> for <b>{org.shiphero_invite.users.join(', ')}</b></> : null}{org.shiphero_invite?.found_at ? ` · ${fmt(org.shiphero_invite.found_at)}` : ''}. SKU Catalog ticked; their items come from ShipHero.</>
+                    : org.shiphero_invite?.email ? <>Invite for <b>{org.shiphero_invite.email}</b>. Send it from ShipHero; this step ticks itself once they create their login{org.shiphero_invite.checked_at ? ` (last checked ${new Date(org.shiphero_invite.checked_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })})` : ''}.</>
+                    : 'Fill in what ShipHero asks for, then send the invite from ShipHero.'}</div>}
+                  {t.key === 'packing_video' && !latest && <div className="note">A short video of how their orders should be packed. MP4 or MOV, up to 25 MB.</div>}
                   {t.kind === 'portal' && <div className="note">{org.portal_user_id
                     ? <>Login created {fmt(org.portal_created_at)} for <b>{org.contact_email}</b>{org.portal_invited_at ? <> · welcome email sent {fmt(org.portal_invited_at)}</> : <> · <span className="warn">welcome email not sent yet</span></>}</>
                     : <>Creates the client’s shipbay.dashboard login from <b>{org.contact_email || 'their contact email'}</b> and emails them their details.</>}</div>}
@@ -346,6 +374,7 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
           })}
         </div>
       )}
+      {inviteOpen && <ShipHeroInviteModal org={org} onClose={() => setInviteOpen(false)} onSaved={() => { setInviteOpen(false); load(); onChange(); }} />}
       {billingOpen && <BillingModal org={org} onClose={() => setBillingOpen(false)} onSaved={() => { setBillingOpen(false); load(); onChange(); }} />}
       {portalOpen && <PortalModal org={org} onClose={() => { setPortalOpen(false); load(); onChange(); }} />}
       {catalogOpen && <CatalogModal org={org} me={me} onClose={() => setCatalogOpen(false)} onDone={(f) => { setCatalogOpen(false); setFlash(f); load(); onChange(); }} />}
@@ -497,6 +526,45 @@ function BillingModal({ org, onClose, onSaved }) {
         <div className="field" style={{ marginTop: 14 }}><label>Reference (optional — never full account or card numbers)</label><input type="text" value={summary} onChange={(e) => setSummary(e.target.value)} placeholder={hint} /></div>
         {err && <div className="msg err">{err}</div>}
         <div className="row"><button className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" onClick={save}>Save billing method</button></div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- ShipHero client invite (Derek, 2026-12-21) ----------
+   ShipHero has no API to add a 3PL client or send its invite, so ShipBay types these into ShipHero's new-client form and
+   sends the invite there. Saving keeps them on the brand; the login check (client-setup) matches the email. */
+const INVITE_FIELDS = [
+  ['company', 'Company name'], ['first_name', 'First name'], ['last_name', 'Last name'], ['email', 'Email (their ShipHero login)'],
+  ['phone', 'Phone'], ['address1', 'Street address'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP'],
+];
+function ShipHeroInviteModal({ org, onClose, onSaved }) {
+  const [first, ...rest] = String(org.contact_name || '').split(' ');
+  const [v, setV] = useState({ company: org.name || '', first_name: first || '', last_name: rest.join(' '), email: org.contact_email || '', phone: org.contact_phone || '', ...(org.shiphero_invite || {}) });
+  const [err, setErr] = useState(null); const [copied, setCopied] = useState(false);
+  const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
+  const copy = async () => { await navigator.clipboard.writeText(INVITE_FIELDS.map(([k, l]) => `${l.replace(/ \(.*\)/, '')}: ${v[k] || ''}`).join('\n')); setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  const save = async () => {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v.email || '').trim())) return setErr('Add the email they will sign in to ShipHero with.');
+    const keep = Object.fromEntries(INVITE_FIELDS.map(([k]) => [k, String(v[k] || '').trim()]));
+    const { error } = await supabase.from('orgs').update({ shiphero_invite: { ...(org.shiphero_invite || {}), ...keep, email: keep.email.toLowerCase(), saved_at: new Date().toISOString() } }).eq('id', org.id);
+    if (error) setErr(error.message); else onSaved();
+  };
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal">
+        <h3>ShipHero client invite<span className="dot">.</span></h3>
+        <p className="lead">Fill these in, add them to ShipHero&rsquo;s new client form and send the invite from ShipHero. This step ticks itself once {org.name} creates their login.</p>
+        <div className="invitegrid">
+          {INVITE_FIELDS.map(([k, l]) => <div className={`field${['email', 'address1', 'company'].includes(k) ? ' wide' : ''}`} key={k}><label>{l}</label><input type={k === 'email' ? 'email' : 'text'} value={v[k] || ''} onChange={set(k)} /></div>)}
+        </div>
+        {err && <div className="msg err">{err}</div>}
+        <div className="row">
+          <button className="btn-sm" onClick={copy}>{copied ? 'Copied' : 'Copy all'}</button>
+          <a className="btn-sm" href="https://app.shiphero.com/" target="_blank" rel="noopener noreferrer">Open ShipHero</a>
+          <span style={{ flex: 1 }} />
+          <button className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" onClick={save}>Save</button>
+        </div>
       </div>
     </div>
   );
@@ -701,4 +769,39 @@ export function OrgOnboarding({ me, phases = null, startOpen = null, title = 'On
     </>
   );
 }
-export const SetupIntegrations = (props) => <OrgOnboarding {...props} phases={['systems']} startOpen="systems" title="Setup & integrations" />;
+// Setup & integrations (Derek, 2026-12-21): just a checklist of what is connected so far, each with a green check.
+// Connecting happens on Onboarding; this page only reads.
+export function SetupIntegrations({ me }) {
+  const org = me.org_id;
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    Promise.all([
+      supabase.from('orgs').select('name, portal_user_id, portal_created_at, contact_email, shiphero_invite, billing_method').eq('id', org).single(),
+      supabase.from('shiphero_accounts').select('customer_account_id, created_at').eq('org_id', org).maybeSingle(),
+      supabase.from('integrations').select('category, provider, label, status, connected_at').eq('org_id', org),
+    ]).then(([o, sh, c]) => setD({ o: o.data || {}, sh: sh.data, conns: c.data || [] }));
+  }, [org]);
+  if (!d) return <><div className="pagehead"><div><h1>Setup &amp; integrations<span className="dot">.</span></h1></div></div><div className="card"><div className="empty">Loading…</div></div></>;
+  const commerce = d.conns.filter((c) => c.category === 'commerce' && c.status !== 'disconnected');
+  const items = [
+    { name: 'shipbay.dashboard login', ok: !!d.o.portal_user_id, sub: d.o.portal_user_id ? `Created ${fmt(d.o.portal_created_at) || ''} for ${d.o.contact_email || 'the client'}` : 'Not created yet' },
+    { name: 'ShipHero (WMS)', ok: !!d.sh, sub: d.sh ? `Client login ${d.o.shiphero_invite?.users?.length ? `for ${d.o.shiphero_invite.users.join(', ')}` : 'linked'}` : d.o.shiphero_invite?.email ? `Invite sent to ${d.o.shiphero_invite.email}, waiting on their login` : 'Not invited yet' },
+    ...(commerce.length ? commerce.map((c) => ({ name: providerName(c.provider), ok: c.status === 'connected', sub: c.status === 'connected' ? `Store connected${c.connected_at ? ` ${fmt(c.connected_at)}` : ''}${c.label ? ` · ${c.label}` : ''}` : c.status === 'error' ? 'Connection error' : 'Started, not verified yet' }))
+      : [{ name: 'Store or marketplace', ok: false, sub: 'Not connected yet' }]),
+    { name: 'Billing method', ok: !!d.o.billing_method, sub: d.o.billing_method ? (BILLING.find((b) => b[0] === d.o.billing_method)?.[1] || d.o.billing_method) : 'Not set yet' },
+  ];
+  const done = items.filter((i) => i.ok).length;
+  return (
+    <>
+      <div className="cv-head">
+        <div><h1>Setup &amp; integrations<span className="dot">.</span></h1></div>
+        <div className="cv-ticker"><div><b>{done}/{items.length}</b><small>Connected</small></div></div>
+      </div>
+      <div className="card"><ul className="setupcheck">
+        {items.map((i) => <li key={i.name} className={i.ok ? 'ok' : ''}>
+          <span className="mark" aria-label={i.ok ? 'Connected' : 'Not connected'}>{i.ok ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg> : null}</span>
+          <div><b>{i.name}</b><small>{i.sub}</small></div></li>)}
+      </ul></div>
+    </>
+  );
+}

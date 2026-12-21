@@ -2011,3 +2011,26 @@ body:has(.overlay) { overflow: hidden; }
 .contracts-tbl { width: calc(100% - 40px); margin: 10px 20px 16px; border-collapse: collapse; }
 .contracts-tbl td { padding: 12px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
 .contracts-tbl td:first-child { padding-left: 0; }
+/* ShipHero invite form */
+.invitegrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.invitegrid .field.wide { grid-column: 1 / -1; }
+/* Setup & integrations checklist */
+.setupcheck { list-style: none; margin: 0; padding: 0; }
+.setupcheck li { display: flex; align-items: center; gap: 16px; padding: 18px 4px; border-top: 1px solid var(--line, #E6E4DE); }
+.setupcheck li:first-child { border-top: 0; }
+.setupcheck .mark { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #CFCBC2; display: grid; place-items: center; flex: none; }
+.setupcheck li.ok .mark { background: #1E9E5A; border-color: #1E9E5A; color: #fff; }
+.setupcheck .mark svg { width: 18px; height: 18px; }
+.setupcheck b { display: block; font-size: 17px; }
+.setupcheck small { color: #6B7280; font-size: 14px; }
+/* Freight quote requests */
+.freightq { list-style: none; margin: 0; padding: 0; }
+.freightq li { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 16px 0; border-top: 1px solid var(--line, #E6E4DE); }
+.freightq li:first-child { border-top: 0; }
+.freightq .fq-main { display: flex; flex-direction: column; gap: 3px; }
+.freightq .fq-main b { font-size: 17px; }
+.freightq .fq-main small { color: #6B7280; font-size: 13.5px; }
+.freightq .fq-note { font-style: italic; }
+.freightq .fq-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.checkline { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 10px 0 4px; }
+.invlines input { width: 100%; border: 1px solid #DDD9D0; border-radius: 8px; padding: 9px 10px; font: inherit; background: #fff; }
