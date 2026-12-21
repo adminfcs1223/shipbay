@@ -293,7 +293,18 @@ function ViewAs({ me }) {
   const [as, setAs] = useState(null);   // { id, name }
   const pick = (o) => { setViewAsOrg(o?.id || null); setAs(o || null); };
   useEffect(() => () => setViewAsOrg(null), []);
-  if (!as) return <Shell me={me} viewAs={me?.role === 'shipbay_admin' ? pick : null} />;
+  const [asSales, setAsSales] = useState(false);
+  if (asSales) {
+    // View as sales (Derek, 2026-12-21): the menu and pages a sales rep gets. Anything done here is done as yourself.
+    const rep = { ...me, role: 'shipbay_sales', isStaff: false, isSetter: false, isSalesOnly: true, is_owner: false, is_sales: true };
+    return (
+      <>
+        <div className="viewasbar"><span>Viewing the dashboard as <b>sales</b>. Anything you do here is saved as you.</span><button onClick={() => setAsSales(false)}>Back to admin</button></div>
+        <Shell key="as-sales" me={rep} />
+      </>
+    );
+  }
+  if (!as) return <Shell me={me} viewAs={me?.role === 'shipbay_admin' ? pick : null} viewAsSales={me?.role === 'shipbay_admin' ? () => setAsSales(true) : null} />;
   const client = { ...me, role: 'client_admin', isStaff: false, isSetter: false, isSalesOnly: false, is_owner: false, is_sales: false, org_id: as.id, orgName: as.name, viewOnly: true, canAssemble: true };
   return (
     <>
@@ -302,7 +313,7 @@ function ViewAs({ me }) {
     </>
   );
 }
-function Shell({ me, viewAs }) {
+function Shell({ me, viewAs, viewAsSales }) {
   const allowed = (n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales) && (!n.viewOnly || newPages(me));
   // staff only: the client that is open, { id, name }. While one is open the menu is that client's pages.
   const [client, setClient] = useState(null);
@@ -347,6 +358,7 @@ function Shell({ me, viewAs }) {
           {me && <><b>{me.full_name || me.email}</b>{me.orgName || me.email}<br /><span className="role">{me.isStaff ? 'ShipBay staff' : me.isSetter ? 'Appointment setter' : me.isSalesOnly ? 'Sales' : 'Client'}</span></>}
           <br /><button onClick={signOut}>Sign out</button>
           {viewAs && inClient && <button style={{ marginLeft: 8 }} onClick={() => viewAs(client)}>View as client</button>}
+          {viewAsSales && !inClient && <button style={{ marginLeft: 8 }} onClick={viewAsSales}>View as sales</button>}
         </div>
       </aside>
       <main className="content">
