@@ -139,7 +139,7 @@ async function fedexToken(base: string): Promise<string> {
   return j.access_token;
 }
 const FEDEX_ORIGIN = { streetLines: ['115 Stryker Ln'], city: 'Hillsborough', stateOrProvinceCode: 'NJ', postalCode: '08844', countryCode: 'US' };
-async function fedexQuote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[]) {
+async function fedexQuote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[], opts: { pickup?: string; rateTypes?: string[] } = {}) {
   const base = await fedexBase(); const token = await fedexToken(base); const acct = await secret('FEDEX_ACCOUNT_NUMBER');
   const items = skus.filter((s) => Number(s.weight) > 0).slice(0, 10);
   const out = [];
@@ -149,7 +149,7 @@ async function fedexQuote(skus: { name?: string; weight: number; l?: number; w?:
       const body = { accountNumber: { value: acct }, rateRequestControlParameters: { returnTransitTimes: false }, requestedShipment: {
         shipper: { address: FEDEX_ORIGIN },
         recipient: { address: { streetLines: [d.address.address1], city: d.address.city, stateOrProvinceCode: d.address.state, postalCode: d.address.zip, countryCode: 'US', residential: true } },
-        pickupType: 'USE_SCHEDULED_PICKUP', rateRequestType: ['ACCOUNT', 'LIST'], packagingType: 'YOUR_PACKAGING',
+        pickupType: opts.pickup || 'DROPOFF_AT_FEDEX_LOCATION', rateRequestType: opts.rateTypes || ['ACCOUNT', 'LIST'], packagingType: 'YOUR_PACKAGING',
         requestedPackageLineItems: [{ weight: { units: 'LB', value: Number(s.weight) }, ...(dims ? { dimensions: { length: Math.ceil(Number(s.l)), width: Math.ceil(Number(s.w)), height: Math.ceil(Number(s.h)), units: 'IN' } } : {}) }],
       } };
       const rates: { name: string; value: string; cost: string; list: string; carrier: string }[] = []; const errors: string[] = [];
@@ -170,12 +170,12 @@ async function fedexQuote(skus: { name?: string; weight: number; l?: number; w?:
   return out;
 }
 // Every carrier with saved keys, merged per SKU and destination.
-async function directQuote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[], hasUps: boolean, hasFedex: boolean) {
+async function directQuote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[], hasUps: boolean, hasFedex: boolean, fedexOpts: { pickup?: string; rateTypes?: string[] } = {}) {
   if (!skus.some((s) => Number(s.weight) > 0)) throw new Error('Add a weight for at least one SKU.');
   const parts: { results: any[] }[] = [];
   const sources: string[] = [];
   if (hasUps) { sources.push('UPS'); parts.push(await upsQuote(skus).catch((e) => ({ results: DESTS.map((d) => ({ dest: d.key, dest_label: d.label, sku: 'all', rates: [], errors: [String(e.message ?? e)] })) }))); }
-  if (hasFedex) { sources.push('FedEx'); parts.push({ results: await fedexQuote(skus).catch((e) => DESTS.map((d) => ({ dest: d.key, dest_label: d.label, sku: 'all', rates: [], errors: [String(e.message ?? e)] }))) }); }
+  if (hasFedex) { sources.push('FedEx'); parts.push({ results: await fedexQuote(skus, fedexOpts).catch((e) => DESTS.map((d) => ({ dest: d.key, dest_label: d.label, sku: 'all', rates: [], errors: [String(e.message ?? e)] }))) }); }
   const merged = new Map<string, any>();
   for (const p of parts) for (const x of p.results) {
     const k = `${x.dest}|${x.sku}`; const m = merged.get(k) ?? { ...x, rates: [], errors: [] };
@@ -252,7 +252,7 @@ Deno.serve(async (req) => {
     }
     if (body.action === 'quote' && body.source !== 'shiphero') {
       const hasUps = !!(await secret('UPS_CLIENT_ID')); const hasFedex = !!(await secret('FEDEX_API_KEY'));
-      if (hasUps || hasFedex) return json(await directQuote(Array.isArray(body.skus) ? body.skus : [], hasUps, hasFedex));
+      if (hasUps || hasFedex) return json(await directQuote(Array.isArray(body.skus) ? body.skus : [], hasUps, hasFedex, { pickup: body.fedex_pickup, rateTypes: body.fedex_rate_types }));
     }
     if (body.action === 'quote') return json(await quote(Array.isArray(body.skus) ? body.skus : [], (body.carrier ? [String(body.carrier)] : TRY_CARRIERS), body.method ? String(body.method) : null));
     return json({ error: 'unknown action' }, 400);
