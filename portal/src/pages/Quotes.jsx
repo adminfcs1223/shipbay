@@ -230,6 +230,36 @@ export function VasInterest({ inputs, setI }) {
     </>
   );
 }
+// Transfer plan (Derek, 2026-12-21): where their inventory is now, how it gets to Hillsborough, what the freight costs and
+// when they go live. It prints in the proposal as the step-by-step move to ShipBay.
+export const TRANSFER_METHODS = ['LTL freight', 'Full truckload', 'Parcel (cartons)', 'They deliver', 'ShipBay pickup (local)'];
+export const TRANSFER_PAYS = ['They pay the carrier', 'Billed at cost on the first invoice', 'ShipBay covers it'];
+function TransferPlan({ t, set }) {
+  const txt = (k, label, ph) => <div className="field"><label>{label}</label><input value={t[k] || ''} onChange={(e) => set(k, e.target.value)} placeholder={ph} /></div>;
+  const date = (k, label) => <div className="field"><label>{label}</label><input type="date" value={t[k] || ''} onChange={(e) => set(k, e.target.value)} /></div>;
+  return (
+    <div className="qgrid">
+      <section>
+        <div className="lbl">Where their inventory is now</div>
+        <div className="grid2">{txt('from_name', 'Current 3PL / location', 'e.g. ShipMonk, their garage, a Shopify warehouse')}{txt('from_address', 'City, state (or full address)', 'e.g. Fort Lauderdale, FL')}</div>
+        <div className="grid2">{txt('from_contact', 'Contact there', 'name, email or phone')}{txt('notice', 'Notice they owe their current 3PL', 'e.g. 30 days')}</div>
+        <div className="qrow"><Num label="Pallets moving" value={t.pallets ?? ''} onChange={(v) => set('pallets', v)} small /><Num label="Cartons moving" value={t.cartons ?? ''} onChange={(v) => set('cartons', v)} small /><Num label="SKUs" value={t.skus ?? ''} onChange={(v) => set('skus', v)} small /></div>
+      </section>
+      <section>
+        <div className="lbl">How it gets here</div>
+        <div className="modelrow">{TRANSFER_METHODS.map((x) => <button type="button" key={x} className={t.method === x ? 'on' : ''} onClick={() => set('method', x)}>{x}</button>)}</div>
+        <div className="qrow"><Num label="Freight cost (est.)" value={t.freight_cost ?? ''} onChange={(v) => set('freight_cost', v)} prefix="$" small /><Num label="Transit days" value={t.transit_days ?? ''} onChange={(v) => set('transit_days', v)} small /></div>
+        <div className="lbl">Who pays the freight</div>
+        <div className="modelrow">{TRANSFER_PAYS.map((x) => <button type="button" key={x} className={t.who_pays === x ? 'on' : ''} onClick={() => set('who_pays', x)}>{x}</button>)}</div>
+        <div className="grid2">{date('ready_date', 'Ready to ship from there')}{date('golive_date', 'Target go-live with ShipBay')}</div>
+      </section>
+      <section>
+        <div className="lbl">Plan notes</div>
+        <div className="field"><label>Anything specific to their move (prints in the proposal)</label><textarea rows={5} style={{ width: '100%' }} value={t.notes || ''} onChange={(e) => set('notes', e.target.value)} placeholder="Split shipment, seasonal stock first, relabeling needed, cutover over a weekend, backlog their 3PL ships out…" /></div>
+      </section>
+    </div>
+  );
+}
 // Storage plan (Derek, 2026-12-21): positions by size, what comes in, the storage rates and what it bills, and our space cost.
 function StoragePlan({ d, m, setI, setR, oneTime }) {
   const i = d.inputs; const r = d.rates;
@@ -445,7 +475,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
       <div className="qtabs">
         {hasIntro && <div className="seg">{phs.map((p) => <button key={p.key} className={ph === p.key ? 'on' : ''} onClick={() => setPhase(p.key)}>{p.label}{p.key === 'waived' ? ' · waivers' : p.key === 'intro' ? ' · founding rates' : ' · standard'}</button>)}</div>}
         <div className="spacer" />
-        <div className="tabs">{(full ? [['quote', 'Quote'], ['shipping', 'Shipping'], ['pricing', 'Advanced quote'], ['storage', 'Storage plan'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']] : [['quote', 'Quote'], ['shipping', 'Shipping']]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+        <div className="tabs">{(full ? [['quote', 'Quote'], ['shipping', 'Shipping'], ['pricing', 'Advanced quote'], ['storage', 'Storage plan'], ['transfer', 'Transfer plan'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']] : [['quote', 'Quote'], ['shipping', 'Shipping']]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       </div>
 
       {tab === 'quote' && (
@@ -563,6 +593,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
       </>}
 
       {tab === 'storage' && <StoragePlan d={d} m={m} setI={setI} setR={setR} oneTime={oneTime} />}
+      {tab === 'transfer' && <TransferPlan t={d.inputs.transfer || {}} set={(k, v) => setI('transfer', { ...(d.inputs.transfer || {}), [k]: v })} />}
       {tab === 'services' && <div className="vaswrap">
         <div className="vashead">
           <div><div className="lbl">Value-added services</div>{(d.inputs.vas_interest || []).length > 0 && <p className="sm"><b>The client may want:</b> {d.inputs.vas_interest.map((k) => svc.find((x) => x.key === k)?.label || k).join(', ')}</p>}{d.inputs.vas_notes && <p className="sm"><b>Rep's note:</b> {d.inputs.vas_notes}</p>}<p className="sm">Tick what this brand needs. Each line bills at its rate only when it happens; the quantity follows the quote’s volume (× the share where only some orders qualify) or is one you type. Our labor minutes and material cost ride along so contribution stays honest.</p></div>

@@ -151,7 +151,7 @@ export const DEFAULT_PROPOSAL = {
   intro: 'Thanks for walking us through {company}. Below is exactly what it would cost to run your fulfillment from our Hillsborough, New Jersey warehouse at around {volume} — every rate, what’s included, and a worked example of a typical month so there are no surprises on the first invoice.\n\nWe built ShipBay for brands your size. You get the same integrations and carrier rates the big 3PLs offer, without the minimums, the surcharges or the ticket queue. If something below doesn’t fit the way you operate, tell us and we’ll change it.',
   highlights: [],
   valid_days: 30,
-  payment_terms: 'Fulfillment and storage are invoiced monthly in arrears, due net 15. Postage is invoiced weekly at our carrier cost with no markup.',
+  payment_terms: 'Fulfillment and storage are invoiced monthly in arrears, due net 15. Postage is invoiced weekly.',
   term: 'Month-to-month, or a 12-month term that waives the onboarding fee. Either side may end a month-to-month agreement with thirty days’ written notice; we return your inventory at the pallet rate with no exit fee. Rates adjust 3% each year on the agreement anniversary.',
   included: DEFAULT_INCLUDED,
   show_postage: true, show_example: true, show_phases: true, show_batch: true, signature: true,

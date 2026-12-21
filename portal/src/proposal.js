@@ -152,6 +152,15 @@ tr.zero td { color: #8A93A0; }
 .steps small { display: block; font-family: 'Archivo', sans-serif; font-size: 9pt; font-weight: 700; color: #FF6B15; letter-spacing: .08em; margin-bottom: 4pt; }
 .steps b { display: block; font-weight: 600; font-size: 10pt; margin-bottom: 3pt; }
 .steps span { font-size: 9pt; color: #5A6473; line-height: 1.45; }
+.mkpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12pt; margin-bottom: 16pt; }
+.mkpis div { border-top: 2px solid #141C26; padding-top: 7pt; }
+.mkpis small { display: block; font-size: 7.5pt; letter-spacing: .12em; text-transform: uppercase; color: #5A6473; margin-bottom: 2pt; }
+.mkpis b { font-family: 'Archivo', sans-serif; font-size: 11.5pt; font-weight: 700; line-height: 1.25; }
+ol.move { list-style: none; counter-reset: mv; margin: 0; padding: 0; }
+ol.move li { counter-increment: mv; display: grid; grid-template-columns: 26pt 1fr; column-gap: 8pt; padding: 7pt 0; border-bottom: 1px solid #E4E2DC; }
+ol.move li::before { content: counter(mv, upper-alpha); grid-row: span 2; font-family: 'Archivo', sans-serif; font-weight: 700; font-size: 13pt; color: #FF6B15; }
+ol.move b { font-weight: 600; font-size: 10pt; }
+ol.move span { font-size: 9pt; color: #5A6473; line-height: 1.45; }
 .terms h3 { font-size: 9.5pt; font-weight: 700; margin: 12pt 0 3pt; }
 .terms p { font-size: 9.5pt; margin-bottom: 4pt; }
 .accept { margin-top: 22pt; border-top: 1px solid #141C26; padding-top: 12pt; display: grid; grid-template-columns: 1fr 1fr; gap: 28pt; }
@@ -170,6 +179,7 @@ tr.zero td { color: #8A93A0; }
 export function proposalHtml(q, opts = {}) {
   const origin = opts.origin || (typeof window !== 'undefined' ? window.location.origin : '');
   const P = { ...DEFAULT_PROPOSAL, ...(q.proposal || {}) };
+  if (P.payment_terms) P.payment_terms = P.payment_terms.replace(' at our carrier cost with no markup', '');   // postage carries a markup now (Derek, 2026-12-21)
   const model = MODEL[modelOf(q)];
   const oneTime = isOneTime(model.key);
   const generic = !!q.generic;
@@ -270,12 +280,40 @@ export function proposalHtml(q, opts = {}) {
   const steps = oneTime
     ? [['Confirm', 'You confirm quantities and the ship window; we reserve the dates and the dock.'], ['Receive', 'Inventory arrives, is counted against your packing list and staged by SKU.'], ['Test', 'We build and photograph one package to your spec for sign-off before the run.'], ['Ship', 'The run starts on day one and you get tracking for every package as it leaves.']]
     : [['Week 1 · Connect', 'We link your store or Veeqo, import SKUs and load your packing-slip template.'], ['Week 1–2 · Receive', 'Your first inbound is counted, inspected and put away; you watch it land in the portal.'], ['Week 2 · Test', 'A test order runs end to end so you see the pack, the label and the tracking before go-live.'], ['Go-live', 'Orders flow in automatically. Your account lead checks in daily for the first two weeks.']];
+  // Your move to ShipBay (Derek, 2026-12-21): an A-to-Z guide from yes to live, built from the deal's transfer plan.
+  const T = q.inputs?.transfer || {};
+  const moveOn = !generic && !oneTime;
+  const shortD = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : '');
+  const from = T.from_name ? `${T.from_name}${T.from_address ? ` in ${T.from_address}` : ''}` : (T.from_address || 'where it is today');
+  const load = [T.pallets ? `${num(T.pallets)} pallet${T.pallets == 1 ? '' : 's'}` : '', T.cartons ? `${num(T.cartons)} carton${T.cartons == 1 ? '' : 's'}` : '', T.skus ? `${num(T.skus)} SKUs` : ''].filter(Boolean).join(', ');
+  const method = T.method || 'freight we book for you';
+  const freight = Number(T.freight_cost) > 0 ? `${money(T.freight_cost)} estimated${T.who_pays ? `, ${T.who_pays.toLowerCase()}` : ''}` : (T.who_pays || 'quoted before we book');
+  const transit = Number(T.transit_days) > 0 ? `${T.transit_days} day${T.transit_days == 1 ? '' : 's'} in transit` : 'transit time confirmed when we book';
+  const moveSteps = [
+    ['Say yes', 'Sign this proposal. We open your ShipBay account the same day and assign your account lead.'],
+    ['Connect your store', 'We link Shopify, Veeqo or your order source, import your SKUs and load your packing slip. Nothing ships yet.'],
+    ['Send your product data', 'One spreadsheet: SKU, barcode, weight and box size. We flag anything that needs labels or special packing.'],
+    [`Give notice${T.from_name ? ` to ${T.from_name}` : ''}`, T.notice ? `Your agreement needs ${T.notice} notice. We plan the move inside it so you never pay two warehouses for long.` : 'Tell your current provider the date stock leaves. We plan the move so you never pay two warehouses for long.'],
+    ['We book the move', `${method === 'They deliver' ? 'You deliver' : `We book ${method}`} from ${from}${load ? ` for ${load}` : ''}. Freight: ${freight}. ${T.ready_date ? `Pickup ${shortD(T.ready_date)}.` : ''}`.trim()],
+    ['Prep at the old warehouse', 'They palletize by SKU and label every carton; we send the bill of lading, our dock address and an inbound notice so nothing arrives unannounced.'],
+    ['In transit', `${transit[0].toUpperCase()}${transit.slice(1)}. You track it in your ShipBay portal.`],
+    ['Receive and put away', 'Counted against the inbound notice within 48 hours of arrival, put away, and live in your portal with any discrepancies photographed.'],
+    ['Test order', 'One real order runs end to end so you see the pick, the pack, the label and the tracking before switching over.'],
+    ['Cutover', `Order routing switches to ShipBay${T.golive_date ? ` on ${shortD(T.golive_date)}` : ''}. Your old provider ships whatever is already in their queue.`],
+    ['First two weeks', 'Your account lead checks in daily, and every exception is answered the same business day.'],
+  ];
+  const pageMove = moveOn ? `<section class="page">
+    ${sec('Your move to ShipBay', T.golive_date ? `From a yes to live on ${shortD(T.golive_date)}, step by step.` : 'From a yes to live in about two weeks, step by step.')}
+    <div class="mkpis"><div><small>Coming from</small><b>${esc(from)}</b></div><div><small>Moving</small><b>${esc(load || 'To confirm')}</b></div><div><small>How</small><b>${esc(method)}</b></div><div><small>Freight</small><b>${esc(freight)}</b></div></div>
+    <ol class="move">${moveSteps.map(([h, t]) => `<li><b>${esc(h)}</b><span>${esc(t)}</span></li>`).join('')}</ol>
+    ${T.notes ? `<p class="note" style="margin-top:10pt"><b>For your move:</b> ${esc(T.notes)}</p>` : ''}
+  </section>` : '';
   const page5 = `<section class="page">
-    ${sec(oneTime ? 'How the project runs' : 'Getting started', generic ? 'From signed proposal to first shipment in about two weeks.' : 'From a yes to your first shipment in about two weeks.')}
-    <div class="steps">${steps.map(([h, t], i) => `<div><small>0${i + 1}</small><b>${esc(h)}</b><span>${esc(t)}</span></div>`).join('')}</div>
-    <div class="terms" style="margin-top:22pt">${sec('Terms', '')}
+    ${moveOn ? '' : `${sec(oneTime ? 'How the project runs' : 'Getting started', generic ? 'From signed proposal to first shipment in about two weeks.' : 'From a yes to your first shipment in about two weeks.')}
+    <div class="steps">${steps.map(([h, t], i) => `<div><small>0${i + 1}</small><b>${esc(h)}</b><span>${esc(t)}</span></div>`).join('')}</div>`}
+    <div class="terms" style="margin-top:${moveOn ? 0 : 22}pt">${sec('Terms', '')}
       <div class="cols">
-        <div><h3>Billing</h3><p>${esc(fill(P.payment_terms, q))}</p><h3>Agreement</h3><p>${esc(fill(P.term, q))}</p>${oneTime ? `<h3>Estimate</h3><p>The total is an estimate built from the quantities you gave us. We bill the actual quantities at these rates and tell you before anything runs more than ten percent over.</p>` : `<h3>Postage & carriers</h3><p>Labels are bought on our carrier accounts and passed through at cost, or on yours if you prefer. Carrier surcharges and address corrections are passed through as charged.</p>`}</div>
+        <div><h3>Billing</h3><p>${esc(fill(P.payment_terms, q))}</p><h3>Agreement</h3><p>${esc(fill(P.term, q))}</p>${oneTime ? `<h3>Estimate</h3><p>The total is an estimate built from the quantities you gave us. We bill the actual quantities at these rates and tell you before anything runs more than ten percent over.</p>` : `<h3>Postage & carriers</h3><p>Labels are bought on our carrier accounts and rate-shopped for the best price on each parcel. Carrier surcharges and address corrections are passed through as charged.</p>`}</div>
         <div><h3>Storage & inventory</h3><p>Storage is billed on the month-end count of occupied positions. We carry warehouse legal liability on inventory in our care; declared-value cargo insurance is available at cost.</p><h3>Accuracy</h3><p>Every order is scan-verified at pack. If we ship the wrong item, we reship at our cost and cover the return postage.</p><h3>Validity</h3><p>These rates are good through ${longDate(validUntil)} and, once accepted, are reviewed no more than once a year with thirty days’ written notice.</p></div>
       </div>
     </div>
@@ -283,7 +321,7 @@ export function proposalHtml(q, opts = {}) {
       : `<div class="accept" style="grid-template-columns:1fr"><div><b>Ready when you are</b><span style="font-size:9.5pt;color:#5A6473">Email ${esc(P.prepared_email)} or call and we’ll have a proposal built around your numbers within a business day.</span></div></div>`}
   </section>`;
 
-  const inner = [page1, page2, page3, ...page3b, page4, page5].filter(Boolean);
+  const inner = [page1, page2, page3, ...page3b, page4, pageMove, page5].filter(Boolean);
   const pages = inner.map((h, i) => (i === 0 ? h : h.replace(/<\/section>$/, `${foot(i + 1, inner.length)}</section>`)));
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)} — ${esc(company)} — ShipBay</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
