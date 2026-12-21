@@ -12,7 +12,7 @@ const MOVE = { adjust: 'Count updated', receive: 'Received', pick: 'Picked for a
 
 export default function ClientDash({ me, go }) {
   const org = me?.org_id;
-  const [d, setD] = useState(null); const [err, setErr] = useState(null); const [adding, setAdding] = useState(null); const [msg, setMsg] = useState(null);
+  const [d, setD] = useState(null); const [err, setErr] = useState(null); const [adding, setAdding] = useState(null); const [msg, setMsg] = useState(null); const [moveOpen, setMoveOpen] = useState(null);
   const load = async () => {
     if (!org) return;
     const [o, q, lv, sk, inb, mv, pr] = await Promise.all([
@@ -127,13 +127,14 @@ export default function ClientDash({ me, go }) {
               <div className="tablewrap"><table className="ordertable cv-table">
                 <thead><tr><th>When</th><th>Type</th><th>Reference</th><th>Carrier</th><th>Size</th><th>Status</th></tr></thead>
                 <tbody>{moves.slice(0, 8).map((m) => (
-                  <tr key={m.id}>
+                  <tr key={m.id} className="clickrow" onClick={() => setMoveOpen(m)} title="See the full details">
                     <td><b>{dayLong(m.at) || '—'}</b></td><td>{m.kind}</td><td>{m.ref || '—'}</td><td>{m.via || '—'}</td><td>{m.size || '—'}</td>
                     <td><span className={`statuspill ${m.pill[1]}`}>{m.pill[0]}</span></td>
                   </tr>))}</tbody>
               </table></div>)}
           </div>
 
+          {moveOpen && <MoveDetail m={moveOpen} onClose={() => setMoveOpen(null)} />}
           <div className="card">
             <div className="cardhead"><h3>Stock activity</h3></div>
             {d.moves.length === 0 ? <div className="empty">No stock changes yet.</div> : (
@@ -226,4 +227,35 @@ function AddInbound({ me, kind: startKind, stock, onClose, onDone }) {
       </form>
     </Modal>
   );
+}
+
+// A recent delivery or transfer, in full (Derek, 2026-12-21): every field the client or ShipBay entered, notes included.
+function MoveDetail({ m, onClose }) {
+  const [r, setR] = useState(null); const inbound = m.kind === 'Delivery in';
+  useEffect(() => {
+    const q = inbound ? supabase.from('inbound_shipments').select('*, inbound_lines(qty_expected, qty_received, skus(sku, name))').eq('id', m.id).maybeSingle()
+      : supabase.from('orders').select('id, order_number, status, ship_to, shipping_method, notes, placed_at, shipped_at, total_units').eq('id', m.id).maybeSingle();
+    q.then(({ data }) => setR(data || {}));
+  }, [m.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const row = (l, v) => (v || v === 0 ? <div className="mv-row" key={l}><span>{l}</span><b>{v}</b></div> : null);
+  return (
+    <Modal onClose={onClose} wide>
+      <h3>{m.kind}{m.ref ? `: ${m.ref}` : ''}<span className="dot">.</span></h3>
+      {r === null ? <div className="empty">Loading…</div> : <>
+        <div className="mv-grid">
+          {row('Status', m.pill?.[0])}{row('When', dayLong(m.at))}{row('Carrier / tracking', m.via)}{row('Size', m.size)}
+          {inbound && row('Expected', r.expected_at && dayLong(r.expected_at))}{inbound && row('Received', r.received_at && dayLong(r.received_at))}
+          {inbound && row('Pallets', r.pallets)}{inbound && row('Cartons', r.cartons)}
+          {!inbound && row('Ship to', [r.ship_to?.name || r.ship_to?.company, r.ship_to?.city, r.ship_to?.province_code || r.ship_to?.state].filter(Boolean).join(', '))}{!inbound && row('Units', r.total_units)}
+        </div>
+        {inbound && (r.inbound_lines || []).length > 0 && (
+          <div className="tablewrap" style={{ marginTop: 14 }}><table className="ordertable cv-table">
+            <thead><tr><th>Product</th><th>SKU</th><th className="n">Expected</th><th className="n">Received</th></tr></thead>
+            <tbody>{r.inbound_lines.map((l, i) => <tr key={i}><td>{l.skus?.name || '—'}</td><td>{l.skus?.sku || '—'}</td><td className="n">{num(l.qty_expected)}</td><td className="n">{l.qty_received == null ? '—' : num(l.qty_received)}</td></tr>)}</tbody>
+          </table></div>)}
+        <div className="lbl" style={{ marginTop: 16 }}>Notes</div>
+        <div className="mv-notes">{r.notes || 'No notes.'}</div>
+      </>}
+      <div className="row"><button className="btn-sm" onClick={onClose}>Close</button></div>
+    </Modal>);
 }

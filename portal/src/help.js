@@ -3,10 +3,10 @@
 export const HELP = {
   onboarding: {
     title: 'Onboarding',
-    what: 'Getting a new brand from signed quote to live, in four phases: Paperwork, Systems, Inventory, Go-live.',
+    what: 'Getting a signed brand live. The tabs: Onboarding (four phases: Paperwork, Systems, Inventory, Go-live) and Document review. Quotes are under My Clients → My Prospects.',
     steps: [
       'Start onboarding from a website lead or by name. Each step has a circle: empty = not started, dash = received and waiting on review, check = done.',
-      'Paperwork: upload the documents the brand sends; approve them under Compliance. Signature documents go out from here and come back signed.',
+      'Paperwork: upload the documents the brand sends; approve them under Document review. Signature documents go out from here and come back signed.',
       'Systems: create their portal login, connect where their labels and orders live (Veeqo, Shopify…).',
       'Inventory: import their SKU catalog, collect packaging and SOP docs, choose the packing slip (theirs or ours), schedule the first inbound.',
       'Go-live: test orders end to end, set the date, mark live.',
@@ -21,6 +21,7 @@ export const HELP = {
       'Value-added services: tick what they need — kitting, inserts, gift notes, FBA prep, lot tracking, routing-guide compliance, Saturday shifts and more. Set the rate and share; our labor and material cost ride along so the margin stays real. Tick what prints under “What’s included”.',
       'Proposal: write the opening in their words ({company}, {first}, {volume} fill themselves), three points that matter to them, terms and validity. Preview, then Save PDF (print dialog → Save as PDF, margins None). The standard rate card prints the same way as a generic rate card for cold outreach.',
       'Save, mark it Sent. When they sign, “Make it their rate card” turns the quote into their billing rates.',
+      'Close quote moves a quote out of the main list into Closed quotes at the bottom (it also drops off My Prospects). Reopen quote brings it back. Making it their rate card closes it too.',
     ],
   },
   compliance: { title: 'Compliance', what: 'Documents brands have sent that need a yes or a no.', steps: ['Open a document, read it, Approve or Reject with a note.', 'Approving completes the matching onboarding step; rejecting tells the brand what to fix.'] },
@@ -29,7 +30,7 @@ export const HELP = {
   admin: { title: 'Admin settings', what: 'Who can sign in to shipbay.dashboard, and as what.', steps: ['Add user: staff get the warehouse and client screens; client admins/users get their brand’s portal only. A temporary password is shown once and can be emailed.', 'Reset password when someone is locked out. Deactivate instead of deleting — history stays intact and they can be switched back on.', 'Only shipbay admins see this page.'] },
   // client side
   ahome: { title: 'Home', what: 'What needs ShipBay today, across every client.', steps: ['The headline counts deliveries and purchase orders that clients have sent and that nobody has confirmed yet. Confirm puts one on the warehouse schedule. Decline cancels it.', 'Sent in by clients lists the latest deliveries, purchase orders, documents and inventory lists that came from a client login. Open goes to that client. Review opens an inventory list that is waiting.', 'Needs you counts what is open: shipments to confirm, documents and inventory lists to review, orders on hold, products low on stock and problems found while picking.', 'Click a client to open their portal with the ShipBay controls on.'] },
-  clients: { title: 'Clients', what: 'Every client, with what is waiting on each.', steps: ['Each card shows shipments to confirm, open orders, units on hand and products low on stock.', 'Click a card to open that client.', 'Open orders counts orders that are new, picked or packed. Units on hand leaves out packaging.'] },
+  clients: { title: 'My Clients', what: 'Every client, with what is waiting on each, and your prospects underneath.', steps: ['Each card shows shipments to confirm, open orders, units on hand and products low on stock.', 'Click a card to open that client.', 'Open orders counts orders that are new, picked or packed. Units on hand leaves out packaging.', 'My Prospects lists every company with a draft, sent or accepted quote that is not a client yet. Click one to open its quotes. + Add prospect starts a new quote for a company.'] },
   a_home: { title: 'Client overview', what: 'This client’s Overview as they see it, with the ShipBay controls on.', steps: ['Shipments waiting to be confirmed show at the top with Confirm and Decline.', 'A shipment or PO you add here is confirmed straight away and goes on the warehouse schedule.', 'All clients, at the top of the menu, takes you back. View as client, under your name, shows the page exactly as the client has it, read-only.'] },
   a_corders: { title: 'Client orders', what: 'Every order received for this client and how far along it is.', steps: ['Each order moves through four steps: Received, Picked, Packed, Shipped.', 'A transfer to another warehouse has its own tab and is not counted in units shipped.', 'Click an order to see its products and tracking.'] },
   a_products: { title: 'Client products', what: 'This client’s products, with the settings only ShipBay can change.', steps: ['Add product creates a product for this client. Add pictures opens the picture uploader.', 'Click a product for its details. Under ShipBay only you can set the count on hand, units per case, whether it is a product or packaging, and what it ships in. Tick Assembled there too.', 'A new count is saved as a stock adjustment with your reason, so the history stays.', 'Remove this product takes it off the client’s list and keeps its history. Removed products are listed at the bottom with Put back.', 'Name, item number, barcode, weight and size are edited on Settings.'] },
@@ -51,36 +52,13 @@ export const HELP = {
   csettings: { title: 'Settings', what: 'Your product details, with the number at which each product counts as low on stock.', steps: ['Press Edit beside a product to correct its name, item number, variant, barcode, weight, size or declared value.', 'Low stock alert at is in the same form. A product shows as Low stock once its count is at or under that number. 0 turns the alert off.', 'The list shows products in stock. Search or switch to All to find the rest.', 'Counts, units per case, the Assembled mark and pictures are set by ShipBay.'] },
   documents: { title: 'Documents', what: 'Everything you’ve sent us and its review status.', steps: ['Pending = we have it and are reviewing. Approved = done. Rejected = see the note and re-upload from Overview.'] },
   owner: {
-    title: 'the Owner area',
-    what: 'Your money, your leads and the plays behind them — behind a second passphrase.',
+    title: 'Admin',
+    what: 'Every setting, behind a second passphrase.',
     steps: [
-      'Financials: pick a month. Money in, money out, bottom line. The pie shows where it went; the list underneath is every transaction, yours and QuickBooks’. Add an expense or income with the buttons.',
-      'Sales → Overview is the command center: the funnel, who’s waiting on you, and how each channel and list is doing. All leads, Email, Calls and Third party are the detail behind it.',
-      'Email shows each reply in full — tag it Positive or Negative. Calls is the dialer. Third party is where Fulfill.com and partner leads go.',
-      'Strategies: one card per play with its live numbers and a log. Add a note when something changes.',
-      'Admin settings → Careers: the roles on shipbay3pl.com/careers. Edit a role’s pay, description or status (only Open roles show on the site), add a new one, and read every application sent from the site.',
+      'Staff & access: every login, the ShipHero connection and the cameras.',
+      'Client settings, Integrations and Connections & keys hold the brand details and the keys the connections run on.',
+      'Careers: the roles on shipbay3pl.com/careers and every application sent from the site.',
     ],
   },
-  apptsetting: {
-    title: 'Appt. Setting',
-    what: 'Dial the queue, book the call on the closer’s calendar while the prospect is still on the line, send your email after.',
-    steps: [
-      'Calls: the next lead is on the card. Script opens your call script beside it, filled in with their name and company. Edit saves your own version; Derek sets the shared one.',
-      'Start call, talk, and press Book a call the moment they say yes. The closer’s Calendly opens with the prospect already filled in: pick the time with them and confirm. Calendly sends the invite and the meeting link, and you are added as a guest, so the call is on your calendar and the closer’s. You are both on it.',
-      'End call opens the debrief. Every answer, the lead’s next step and the booking are saved together on the server. If your connection drops, the call waits in this browser and goes up when you are back; it is never logged twice.',
-      'Logged the wrong lead? Your last calls → Void. It drops out of every count and the lead gets the try back. Nothing is deleted.',
-      'Dashboard: your day. Calls to make, follow-ups due, emails sent, calls booked, and your bonus bar once Derek has set your target. Under it, every follow-up: Email sends the next one, Call dials, Done means you followed up another way, Stop ends follow-ups for that lead.',
-      'Follow-ups: every email you send flags the lead. First follow-up 2 business days later, then 4, then 7. A reply, a booked call or a call where you reach a person clears it. The same list is under Conversations → Follow-ups.',
-      'Your leads: Derek gives each setter leads in random blocks of 100. They are yours alone, nobody else dials them. When you book the call, the lead moves to your closer and you keep the credit. The card shows Setter → Closer for the lead on screen.',
-      'Calendar: every call you booked, and the calls you take. Open one for the join link, Reschedule or Cancel. Book a call (top right) books without dialing, for someone who called back or replied by email; not on your list? Add them as a client right there. The Calendar button on Calls brings you here.',
-      'Scoreboard: every setter ranked by calls booked, with dials, reach rate, show rate and leads left to dial. Today, 7 days or 30 days.',
-      'Emails: every email carries the Calendly link. If your own template has no {booking} in it, the link is added as the last line.',
-      'A setter books for the closer Derek assigned them. Each closer pastes their own Calendly event link under Settings → My Calendly link; until they do, bookings go on the team Calendly and whoever hosts that page takes the call.',
-    ],
-  },
-  salesdesk: {
-    title: 'CRM',
-    what: 'Your pipeline, the calls on your calendar, and what your setters are doing.',
-    steps: ['Calendar: every call on your Calendly (booked by a setter, by you, or by the prospect from a link) and Google Calendar. After a call, open it and pick how it went; that is what the show rate counts.', 'Setters: the chain is lead → setter → closer. Leads shows each setter, the closer they set for, and where their leads are: not dialed yet, being worked, with the closer, won. Derek gives leads out here, at random, 100 at a time, and can take back the ones not dialed yet. Below it: each setter’s dials, calls booked, what is coming up and how many showed; click a name for their next appointments and last calls.', 'Your leads: change the stage, log a call outcome, keep notes and a follow-up date.', 'Settings → My Calendly link: the Calendly event setters book you on. Your hours live in Calendly.'],
-  },
+  shiphero: { title: 'ShipHero', what: 'A shortcut to ShipHero.', steps: ['Open ShipHero opens it in a new tab. ShipHero doesn’t allow being shown inside another site, so it can’t sit in the dashboard window.'] },
 };

@@ -1,20 +1,15 @@
 // Client Freight & Transfers: the brand's stock sent on to another warehouse by freight (each one a transfer, with its
-// carrier, tracking and delivery), and where a brand will quote, book and track pallet freight through ShipBay's
-// Unishippers account. Booking is not connected yet: nothing here quotes, books or charges, and the page says so.
+// carrier, tracking and delivery), and the brand's freight quote requests (FreightRequests).
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
 import { Glyph, num, dayLong, orderUnits, transferPill, useDeliveries } from '../clientKit';
-
-const STEPS = [['Quote', 'Enter where the pallets are going, how many and how heavy, and see carrier prices side by side.'],
-  ['Book', 'Pick a carrier, get the bill of lading and schedule the pickup from our dock.'],
-  ['Track', 'Follow each freight shipment here until it is delivered.']];
+import FreightRequests from './FreightRequests';
 
 export default function ClientFreight({ me }) {
   const org = me?.org_id;
-  const [team, setTeam] = useState(null); const [rows, setRows] = useState(null); const [lines, setLines] = useState({}); const [err, setErr] = useState(null);
+  const [rows, setRows] = useState(null); const [lines, setLines] = useState({}); const [err, setErr] = useState(null);
   useEffect(() => {
     if (!org) return;
-    supabase.from('orgs').select('id, sales_rep, ops_manager').eq('id', org).maybeSingle().then(({ data }) => setTeam(data || {}));
     supabase.from('v_orders_queue').select('id, order_number, status, source, notes, placed_at, shipped_at, line_count, units, tracking, carrier').eq('org_id', org).eq('source', 'transfer').order('placed_at', { ascending: false }).limit(200)
       .then(({ data, error }) => { setErr(error ? error.message : null); setRows(data || []); });
   }, [org]);
@@ -28,7 +23,6 @@ export default function ClientFreight({ me }) {
 
   if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
   const transfers = rows || [];
-  const who = [...new Set([team?.ops_manager, team?.sales_rep].filter(Boolean))].join(' or ') || 'Your account manager';
   return (
     <>
       <div className="cv-head">
@@ -39,6 +33,7 @@ export default function ClientFreight({ me }) {
         </div>
       </div>
       {err && <div className="msg err">{err}</div>}
+      <FreightRequests me={me} />
 
       {rows === null ? <div className="card"><div className="empty">Loading…</div></div> : transfers.length === 0 ? (
         <div className="card"><div className="cardhead"><h3>Transfers</h3></div><div className="empty">No transfers yet.</div></div>
@@ -63,16 +58,6 @@ export default function ClientFreight({ me }) {
           {o.notes && <p className="cv-note">{o.notes}</p>}
         </div>); })}
 
-      <div className="card cv-freight">
-        <div className="top"><div className="cv-badge quiet">{Glyph.truck}</div><div><div className="cv-kicker quiet">Not connected yet</div><h2>Freight booking is being set up</h2></div></div>
-        <ol className="cv-fsteps">{STEPS.map(([h, p], i) => <li key={h}><i>{i + 1}</i><b>{h}</b><span>{p}</span></li>)}</ol>
-      </div>
-      <div className="card" style={{ marginTop: 16 }}>
-        <div className="cardhead"><h3>Need freight moved now</h3></div>
-        <div className="cv-people">
-          <div><b>Ask your ShipBay team for a freight quote</b><small>{who} will quote and book it for you.</small></div>
-        </div>
-      </div>
     </>
   );
 }

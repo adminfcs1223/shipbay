@@ -3,20 +3,61 @@
 // volumes, and the proposal document that prints to PDF. Plus the standard rate card against industry benchmarks.
 // Math lives in ../quote.js, the printed document in ../proposal.js; a quote row is just the saved inputs.
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../lib';
-import { compute, scenarios, phases, ratesFromCard, serviceList, money, pct, fmtVol, MODELS, MODEL, modelOf, isOneTime, VAS_GROUPS, INCLUDED, DEFAULT_INCLUDED, DEFAULT_PROPOSAL, BENCHMARKS, BENCHMARK_SOURCES, DEFAULT_INPUTS, DEFAULT_COSTS, RATE_CARD_V2 } from '../quote';
+import { supabase, fn } from '../lib';
+import { compute, scenarios, phases, ratesFromCard, serviceList, money, pct, fmtVol, MODELS, MODEL, modelOf, isOneTime, VAS_GROUPS, VAS, INCLUDED, DEFAULT_INCLUDED, DEFAULT_PROPOSAL, standardCard, BENCHMARKS, BENCHMARK_SOURCES, DEFAULT_INPUTS, DEFAULT_COSTS, RATE_CARD_V2, POSTAGE_MARKUP_DEFAULT } from '../quote';
 import { openProposal } from '../proposal';
 
 const STATUS = { draft: ['Draft', 'muted'], sent: ['Sent', 'navy'], accepted: ['Accepted', 'ok'], declined: ['Declined', 'bad'], superseded: ['Superseded', 'muted'] };
 const PACKAGING = [['client', 'Client-supplied'], ['shipbay', 'ShipBay supplies']];
 const PARCEL = ['dtc', 'hybrid', 'subscription', 'launch'];
 
-export default function Quotes({ me, params, embedded = false }) {
+// Two ways in (Derek, 2026-12-21): from My Prospects (mode 'quotes') anyone on the team enters the quote and the shipping,
+// ticks the value-added services the client may want, and presses Submit Deal. The owner's Deals tab (mode 'deals') holds the
+// submitted deals with the advanced quote, value-added services, storage plan and the proposal.
+const submitted = (q) => !!q.inputs?.deal_submitted_at;
+// Return deal (Derek, 2026-12-21): the manager sends a finished deal back to sales; the rep then sees it, profit included.
+export const dealReturned = (q) => !!q?.inputs?.deal_returned_at && q.inputs.deal_returned_at >= (q.inputs.deal_submitted_at || '');
+export async function writeQuoteRateCard(d, orgId) {
+  const r = d.rates; const intro = Number(r.intro?.months) > 0;
+  const today = new Date(); const addM = (mo) => { const t = new Date(today); t.setMonth(t.getMonth() + mo); return t.toISOString().slice(0, 10); };
+  await supabase.from('rate_cards').update({ status: 'retired', effective_to: today.toISOString().slice(0, 10) }).eq('org_id', orgId).eq('scope', 'org').eq('status', 'current');
+  const base = { org_id: orgId, scope: 'org', status: 'current', storage_pallet: r.storage_pallet, storage_shelf: r.storage_shelf, storage_bin: r.storage_bin, receiving_pallet: r.receiving_pallet, receiving_carton: r.receiving_carton, returns_fee: r.returns, packaging_mailer: r.mailer, packaging_box_single: r.box_single, packaging_box_double: r.box_double, intl_surcharge: r.intl, monthly_minimum: r.minimum, postage_markup_pct: r.postage_markup_pct, postage_guarantee_avg: r.postage_guarantee_avg || null, extras: { returns_addl: r.returns_addl, b2b_order: r.b2b_order, b2b_unit: r.b2b_unit, pallet_build: r.pallet_build, assembly: r.assembly, fba_prep: r.fba_prep, fba_carton: r.fba_carton, pallet_move: r.pallet_move, kitting_hr: r.project_hr, kit_rate: r.kit_rate, services: d.services, model: d.model } };
+  const rows = [];
+  if (intro) rows.push({ ...base, label: `${d.label} — founding (${r.intro.months} mo)`, effective_from: today.toISOString().slice(0, 10), effective_to: addM(r.intro.months), pick_pack_first: r.intro.pick_first ?? r.pick_first, pick_pack_addl: r.intro.pick_addl ?? r.pick_addl, storage_waived_until: Number(r.storage_waived_months) ? addM(Number(r.storage_waived_months)) : null, minimum_waived_until: Number(r.minimum_waived_months) ? addM(Number(r.minimum_waived_months)) : null, storage_waived_months: r.storage_waived_months || 0, minimum_waived_months: r.minimum_waived_months || 0, notes: `From quote "${d.label}"` });
+  rows.push({ ...base, label: intro ? `${d.label} — standard` : d.label, status: intro ? 'draft' : 'current', effective_from: intro ? addM(r.intro.months) : today.toISOString().slice(0, 10), pick_pack_first: r.pick_first, pick_pack_addl: r.pick_addl, storage_waived_months: 0, minimum_waived_months: 0, notes: `From quote "${d.label}"` });
+  const { error } = await supabase.from('rate_cards').insert(rows);
+  return error ? error.message : null;
+}
+
+// A submitted deal opened from My Clients (Derek, 2026-12-21) is set up like a client right away: the brand gets its account
+// (status onboarding) with the quoted rates as its rate card. Creating an account marks the sales lead signed, so the lead's
+// stage is put back; it becomes signed when the deal is accepted.
+export async function ensureDealOrg(q) {
+  if (q.org_id) return { id: q.org_id };
+  const name = (q.company || '').trim() || 'New client';
+  let prior = null;
+  if (q.lead_id) prior = (await supabase.from('sales_leads').select('id, stage, won_at').eq('id', q.lead_id).maybeSingle()).data;
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Math.random().toString(36).slice(2, 6);
+  const { data: org, error } = await supabase.from('orgs').insert({ name, slug, contact_name: q.contact_name || null, contact_email: q.contact_email || null, contact_phone: q.contact_phone || null }).select('id').single();
+  if (error) return { error: error.message };
+  await supabase.from('quotes').update({ org_id: org.id }).eq('id', q.id);
+  const { data: linked } = await supabase.from('sales_leads').select('id, stage').eq('org_id', org.id);
+  for (const l of linked || []) {
+    const back = prior && prior.id === l.id ? { stage: prior.stage, won_at: prior.won_at } : { stage: 'quoted', won_at: null };
+    await supabase.from('sales_leads').update(back).eq('id', l.id);
+  }
+  if (q.rates) await writeQuoteRateCard(q, org.id);
+  return { id: org.id };
+}
+
+export default function Quotes({ me, params, embedded = false, mode = 'quotes' }) {
+  const deals = mode === 'deals';
   const [quotes, setQuotes] = useState(null); const [accounts, setAccounts] = useState([]); const [prefill, setPrefill] = useState(null);
   const [card, setCard] = useState(null);
-  const [sel, setSel] = useState('card');
+  const [sel, setSel] = useState(deals ? 'card' : null);
   const [msg, setMsg] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
 
   const load = async () => {
     const [{ data: q }, { data: c }] = await Promise.all([
@@ -24,18 +65,19 @@ export default function Quotes({ me, params, embedded = false }) {
       supabase.from('rate_cards').select('*').eq('scope', 'standard').eq('status', 'current').maybeSingle(),
     ]);
     setQuotes(q || []); setCard(c || null);
-    if (sel === 'card' && q?.length && !c) setSel(q[0].id);
+    if (q?.length && (!deals || !c)) setSel((cur) => (cur === 'card' || !cur ? (deals ? (q.find(submitted)?.id || 'card') : q[0].id) : cur));   // keep a quote opened from My Prospects
     supabase.from('sales_leads').select('id, company, contact_name, email, phone, domain, stage, org_id').not('stage', 'in', '("dnc","lost")').order('company').then(({ data }) => setAccounts(data || []));
   };
   useEffect(() => { load(); }, []);
   // opened from a contact card: jump to that quote, or start a new one for that account
   useEffect(() => { if (params?.quote) setSel(params.quote); }, [params?.quote]);
+  useEffect(() => { if (params?.add) setAdding(true); }, [params?.add]);   // My Clients → + Add prospect
   useEffect(() => { if (!params?.lead) return; supabase.from('sales_leads').select('id, company, contact_name, email, phone, org_id').eq('id', params.lead).maybeSingle().then(({ data }) => { if (data) { setPrefill({ lead_id: data.id, org_id: data.org_id, company: data.company || '', contact_name: data.contact_name || '', contact_email: data.email || '', contact_phone: data.phone || '' }); setAdding(true); } }); }, [params?.lead]);
 
   const flash = (kind, text) => setMsg({ kind, text });
   const createQuote = async (f) => {
     const orders = Number(f.orders) || DEFAULT_INPUTS.orders;
-    const c = card || RATE_CARD_V2;
+    const c = standardCard(card);
     const rates = ratesFromCard(c, orders, f.model, Number(f.inputs?.drops_per_month) || 1);
     const inputs = { ...DEFAULT_INPUTS, ...(f.model === 'subscription' ? { batch_share: 1, batch_days: 3, drops_per_month: 1, units_per_order: 1 } : {}), ...(f.model === 'launch' ? { batch_days: 5, storage_months: 2, pallets: 6, inbound_pallets: 6 } : {}), ...(f.model === 'b2b' ? { pallets_out: 2 } : {}), ...(f.inputs || {}), orders };
     const { data, error } = await supabase.from('quotes').insert({ company: f.company.trim(), contact_name: f.contact_name || null, contact_email: f.contact_email || null, contact_phone: f.contact_phone || null, lead_id: f.lead_id || null, org_id: f.org_id || null, label: f.label || 'Quote', model: f.model, inputs, rates, costs: DEFAULT_COSTS, services: {}, proposal: { included: DEFAULT_INCLUDED }, scenarios: [Math.round(orders * 0.75), orders, Math.round(orders * 1.5)], created_by: me?.id || null }).select('id').single();
@@ -44,13 +86,22 @@ export default function Quotes({ me, params, embedded = false }) {
   };
 
 
-  const groups = useMemo(() => { const g = {}; for (const q of quotes || []) (g[q.company] ||= []).push(q); return g; }, [quotes]);
+  // A closed quote (decided_at set: closed by hand, or made into a client's rate card) leaves the main list for Closed quotes below.
+  const mine = useMemo(() => (quotes || []).filter((q) => !deals || submitted(q)), [quotes, deals]);
+  const groups = useMemo(() => { const g = {}; for (const q of mine) if (!q.decided_at) (g[q.company] ||= []).push(q); return g; }, [mine]);
+  const closed = useMemo(() => mine.filter((q) => q.decided_at).sort((a, b) => (b.decided_at > a.decided_at ? 1 : -1)), [quotes]);
+  const item = (q) => (
+    <li key={q.id}><button className={`qitem ${sel === q.id ? 'active' : ''}`} onClick={() => setSel(q.id)}>
+      <div className="top"><b>{q.company}</b>{dealReturned(q) ? <span className="statuspill ok">Returned to sales</span> : submitted(q) && q.status === 'draft' ? <span className="statuspill warn">{deals ? 'To finish' : 'Deal submitted'}</span> : <span className={`statuspill ${STATUS[q.status]?.[1]}`}>{STATUS[q.status]?.[0]}</span>}</div>
+      <div className="meta"><span className="pill tiny">{MODEL[modelOf(q)].short}</span> {q.label}{q.internal_only ? ' · internal' : ''} · {fmtVol(q, q.inputs?.orders)}{q.contact_name ? ` · ${q.contact_name}` : ''}{q.decided_at ? ` · closed ${new Date(q.decided_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}</div>
+    </button></li>
+  );
   const current = sel !== 'card' ? (quotes || []).find((q) => q.id === sel) : null;
 
   return (
     <>
       {!embedded && <div className="pagehead">
-        <div><h1>Quotes<span className="dot">.</span></h1><p className="sub">What each prospect pays, what it costs us to serve them, and what’s left. Pick the model that fits how they sell, switch on the extras they need, and print a proposal they can sign.</p></div>
+        <div><h1>{deals ? 'Deals' : 'Quotes'}<span className="dot">.</span></h1></div>
         <div className="glance">
           <div><small>Quotes</small><b>{(quotes || []).filter((q) => !q.internal_only).length}</b></div>
           <div><small>Sent</small><b>{(quotes || []).filter((q) => q.status === 'sent').length}</b></div>
@@ -61,23 +112,20 @@ export default function Quotes({ me, params, embedded = false }) {
 
       <div className="ops quotes">
         <div className="card queue">
-          <div className="cardhead"><h3>Prospects</h3><div className="spacer" /><button className="btn-xs primary" onClick={() => setAdding(true)}>+ New quote</button></div>
+          <div className="cardhead"><h3>{deals ? 'Deals' : 'Prospects'}</h3><div className="spacer" />{!deals && <button className="btn-xs primary" onClick={() => setAdding(true)}>+ New quote</button>}</div>
           <ul className="queuelist">
-            <li><button className={`qitem ${sel === 'card' ? 'active' : ''}`} onClick={() => setSel('card')}><div className="top"><b>Standard rate card</b><span className={`pill ${card ? 'connected' : 'pending'}`}>{card ? 'current' : 'missing'}</span></div><div className="meta">Published tiers · industry comparison · printable</div></button></li>
-            {quotes === null ? <li className="empty">Loading…</li> : Object.entries(groups).map(([company, list]) => list.map((q) => (
-              <li key={q.id}><button className={`qitem ${sel === q.id ? 'active' : ''}`} onClick={() => setSel(q.id)}>
-                <div className="top"><b>{company}</b><span className={`statuspill ${STATUS[q.status]?.[1]}`}>{STATUS[q.status]?.[0]}</span></div>
-                <div className="meta"><span className="pill tiny">{MODEL[modelOf(q)].short}</span> {q.label}{q.internal_only ? ' · internal' : ''} · {fmtVol(q, q.inputs?.orders)}{q.contact_name ? ` · ${q.contact_name}` : ''}</div>
-              </button></li>
-            )))}
+            {deals && <li><button className={`qitem ${sel === 'card' ? 'active' : ''}`} onClick={() => setSel('card')}><div className="top"><b>Standard rate card</b><span className={`pill ${card ? 'connected' : 'pending'}`}>{card ? 'current' : 'missing'}</span></div><div className="meta">Published tiers · industry comparison · printable</div></button></li>}
+            {quotes === null ? <li className="empty">Loading…</li> : !Object.keys(groups).length ? <li className="empty">{deals ? 'No deals submitted yet.' : 'No quotes yet.'}</li> : Object.values(groups).map((list) => list.map(item))}
+            {closed.length > 0 && <li><button className="qitem closedtoggle" aria-expanded={showClosed} onClick={() => setShowClosed(!showClosed)}><div className="top"><b>Closed quotes ({closed.length})</b><span aria-hidden="true">{showClosed ? '−' : '+'}</span></div></button></li>}
+            {showClosed && closed.map(item)}
           </ul>
         </div>
 
-        {sel === 'card' ? <RateCard card={card} onSaved={() => { load(); flash('ok', 'Standard rate card saved.'); }} onErr={(t) => flash('err', t)} me={me} />
-          : current ? <QuoteDetail key={current.id} q={current} card={card} onSaved={(t) => { load(); flash('ok', t || 'Quote saved.'); }} onErr={(t) => flash('err', t)} />
-          : <div className="card detail"><div className="empty">Pick a quote on the left.</div></div>}
+        {deals && sel === 'card' ? <RateCard card={card} onSaved={() => { load(); flash('ok', 'Standard rate card saved.'); }} onErr={(t) => flash('err', t)} me={me} />
+          : current ? <QuoteDetail key={`${current.id}${current.decided_at || ''}${current.inputs?.deal_submitted_at || ''}`} q={current} card={card} mode={mode} me={me} onSaved={(t) => { load(); flash('ok', t || 'Quote saved.'); }} onErr={(t) => flash('err', t)} />
+          : <div className="card detail"><div className="empty">{deals ? 'Pick a deal on the left.' : 'Pick a quote on the left, or start a new one.'}</div></div>}
       </div>
-      {adding && <NewQuote onClose={() => { setAdding(false); setPrefill(null); }} onCreate={createQuote} prefill={prefill} accounts={accounts} card={card} />}
+      {adding && <NewQuote onClose={() => { setAdding(false); setPrefill(null); if (params?.back) params.back(); }} onCreate={createQuote} prefill={prefill} accounts={accounts} card={card} />}
     </>
   );
 }
@@ -86,18 +134,24 @@ export default function Quotes({ me, params, embedded = false }) {
 function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
   const [f, setF] = useState({ company: '', contact_name: '', contact_email: '', contact_phone: '', lead_id: null, org_id: null, label: 'Quote', model: 'dtc', orders: 500, inputs: { ...QUICK_DEFAULTS }, ...(prefill || {}) });
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(1);
   const setI = (k, v) => setF((x) => ({ ...x, inputs: { ...x.inputs, [k]: v } }));
   const pickCompany = (v) => { const a = accounts.find((x) => (x.company || '').toLowerCase() === v.trim().toLowerCase()); setF(a ? { ...f, company: a.company, lead_id: a.id, org_id: a.org_id || null, contact_name: f.contact_name || a.contact_name || '', contact_email: f.contact_email || a.email || '', contact_phone: f.contact_phone || a.phone || '' } : { ...f, company: v, lead_id: null, org_id: null }); };
   const linked = f.lead_id ? accounts.find((x) => x.id === f.lead_id) : null;
   // live bill from the standard card
-  const c = card || RATE_CARD_V2; const orders = Number(f.orders) || 0;
+  const c = standardCard(card); const orders = Number(f.orders) || 0;
   const draft = { model: f.model, inputs: { ...DEFAULT_INPUTS, ...(f.model === 'subscription' ? { batch_share: 1, batch_days: 3, units_per_order: 1 } : {}), ...f.inputs, orders }, rates: ratesFromCard(c, orders, f.model, Number(f.inputs.drops_per_month) || 1), costs: DEFAULT_COSTS, services: {} };
   const m = useMemo(() => compute(draft), [JSON.stringify(draft)]);
   const submit = async (e) => { e.preventDefault(); if (!f.company.trim()) return; setBusy(true); await onCreate(f); setBusy(false); };
   return (
-    <div className="overlay" onClick={onClose}>
-      <form className="modal xwide quick" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-        <div className="cardhead"><h3>New quote<span className="dot">.</span></h3><span className="sm">Their basics in, a quote out — from the {c.label || 'standard rate card'}. Fine-tune anything afterwards under Advanced quote.</span><div className="spacer" /><button type="button" className="btn-xs" onClick={onClose}>×</button></div>
+    // Clicking outside doesn't close it (Derek, 2026-12-21): only Cancel does.
+    <div className="overlay">
+      <form className="modal xwide quick" onSubmit={submit}>
+        <div className="cardhead"><h3>New quote<span className="dot">.</span></h3><span className="sm">Their basics in, a quote out — from the {c.label || 'standard rate card'}.</span><div className="spacer" /><button type="button" className="btn-xs" onClick={onClose}>×</button></div>
+        {step === 2 ? <div className="quickform">
+          <ShippingForm ship={f.inputs.shipping} setShip={(v) => setI('shipping', v)} />
+          <div className="actions" style={{ marginTop: 16 }}><button type="button" className="btn-sm" onClick={() => setStep(1)}>← Back</button><button className="btn-sm primary" disabled={busy || !f.company.trim()}>{busy ? 'Creating…' : 'Create quote'}</button></div>
+        </div> :
         <div className="quickgrid">
           <div className="quickform">
             <div className="lbl">Who</div>
@@ -107,28 +161,198 @@ function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
               <div className="field"><label>Email</label><input type="email" value={f.contact_email} onChange={(e) => setF({ ...f, contact_email: e.target.value })} /></div>
               <div className="field"><label>Phone</label><input value={f.contact_phone} onChange={(e) => setF({ ...f, contact_phone: e.target.value })} /></div>
             </div>
+            <AboutThem inputs={f.inputs} setI={setI} />
             <QuickForm model={f.model} setModel={(k) => setF({ ...f, model: k })} orders={f.orders} setOrders={(v) => setF({ ...f, orders: v })} inputs={f.inputs} setI={setI} />
           </div>
           <div className="quickbill">
             <BillCard m={m} model={f.model} tier={draft.rates.tier} />
-            <div className="actions"><button type="button" className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy || !f.company.trim()}>{busy ? 'Creating…' : 'Create quote'}</button></div>
+            <div className="actions"><button type="button" className="btn-sm" onClick={onClose}>Cancel</button><button type="button" className="btn-sm primary" disabled={!f.company.trim()} onClick={() => setStep(2)}>Shipping →</button></div>
           </div>
-        </div>
+        </div>}
       </form>
     </div>
   );
 }
 
 /** the inputs on the rate-card sheet, nothing else */
-const QUICK_DEFAULTS = { units_per_order: 1.2, packaging: 'client', box_share: 0.2, pallets: 2, pallets_60: 0, pallets_72: 0, half_pallets: 0, shelves: 4, bins: 0, inbound_pallets: 1, inbound_addl_skus: 0, inbound_mixed_pallets: 0, inbound_cartons: 5, returns: 5, intl_share: 0.02, label_units: 0, b2b_orders: 0, drops_per_month: 1, batch_days: 3, skus: 25 };
+const QUICK_DEFAULTS = { units_per_order: 1, packaging: 'client', box_share: 0.2, pallets: 2, pallets_60: 0, pallets_72: 0, half_pallets: 0, shelves: 4, bins: 0, inbound_pallets: 1, inbound_addl_skus: 0, inbound_mixed_pallets: 0, inbound_cartons: 5, returns: 5, intl_share: 0.02, label_units: 0, b2b_orders: 0, drops_per_month: 1, batch_days: 3, skus: 25 };
+// The first questions after contact info (Derek, 2026-12-19): what they sell, where they sell it, and what they expect from us.
+// Kept on the quote's inputs (inputs.product, inputs.channels, inputs.expectations); no pricing reads them.
+// Shipping page (Derek, 2026-12-19): per-SKU weight is the only required field; the rest helps quote postage.
+const SHIP_SERVICES = ['Ground (3–5 days)', '2-day', 'Overnight', 'Cheapest available'];
+const blankSku = () => ({ name: '', weight: '', l: '', w: '', h: '', own_box: false });
+export function ShippingForm({ ship, setShip, markupPct, onUseAvg, est }) {
+  const s = { skus: [blankSku()], services: [], ...(ship || {}) };
+  const set = (k, v) => setShip({ ...s, [k]: v });
+  const setSku = (i, k, v) => set('skus', s.skus.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const flip = (c) => set('services', s.services.includes(c) ? s.services.filter((x) => x !== c) : [...s.services, c]);
+  const cell = { width: '100%' };
+  return (
+    <>
+      <div className="lbl">Products</div>
+      <table className="tbl shiptbl"><thead><tr><th>SKU / product</th><th>Weight (lb) *</th><th>L (in)</th><th>W (in)</th><th>H (in)</th><th>Ships in own box</th><th></th></tr></thead><tbody>
+        {s.skus.map((x, i) => <tr key={i}>
+          <td><input style={cell} value={x.name} onChange={(e) => setSku(i, 'name', e.target.value)} placeholder="e.g. 8 oz candle" /></td>
+          <td><input style={cell} type="number" step="0.01" min="0.01" required value={x.weight} onChange={(e) => setSku(i, 'weight', e.target.value)} /></td>
+          {['l', 'w', 'h'].map((k) => <td key={k}><input style={cell} type="number" step="0.1" min="0" value={x[k]} onChange={(e) => setSku(i, k, e.target.value)} /></td>)}
+          <td><input type="checkbox" checked={!!x.own_box} onChange={(e) => setSku(i, 'own_box', e.target.checked)} /></td>
+          <td>{s.skus.length > 1 && <button type="button" className="btn-xs" onClick={() => set('skus', s.skus.filter((_, j) => j !== i))}>×</button>}</td>
+        </tr>)}
+      </tbody></table>
+      <button type="button" className="btn-xs" onClick={() => set('skus', [...s.skus, blankSku()])}>+ Add SKU</button>
+      <div className="lbl">Shipping speed their customers expect</div>
+      <div className="modelrow">{SHIP_SERVICES.map((c) => <button type="button" key={c} className={s.services.includes(c) ? 'on' : ''} onClick={() => flip(c)}>{c}</button>)}</div>
+      <div className="qrow">
+        <Num label="Average postage today" value={s.current_avg ?? ''} onChange={(v) => set('current_avg', v)} step={0.01} prefix="$" small help="per order, if they know it" />
+        <Num label="Ships outside the US" value={s.intl_pct ?? ''} onChange={(v) => set('intl_pct', v)} suffix="%" small />
+        <Num label="Go to businesses" value={s.commercial_pct ?? ''} onChange={(v) => set('commercial_pct', v)} suffix="%" small help="rest residential" />
+      </div>
+      <div className="grid2">
+        <div className="field"><label>Where most orders go</label><input value={s.regions || ''} onChange={(e) => set('regions', e.target.value)} placeholder="e.g. West Coast, Texas, nationwide" /></div>
+        <div className="field"><label>Carrier they use now</label><input value={s.carrier || ''} onChange={(e) => set('carrier', e.target.value)} placeholder="USPS, UPS, FedEx, a 3PL's rates…" /></div>
+        <div className="field"><label>Free-shipping threshold</label><input value={s.free_ship || ''} onChange={(e) => set('free_ship', e.target.value)} placeholder="e.g. free over $50" /></div>
+        <div className="field"><label>Signature, insurance or high-value items</label><input value={s.signature || ''} onChange={(e) => set('signature', e.target.value)} /></div>
+      </div>
+      <label className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><input type="checkbox" checked={!!s.hazmat} onChange={(e) => set('hazmat', e.target.checked)} /> Hazmat: batteries, aerosols, perfume, alcohol or liquids</label>
+      <div className="field" style={{ marginTop: 8 }}><label>Anything else about shipping</label><textarea rows={2} style={{ width: '100%' }} value={s.notes || ''} onChange={(e) => set('notes', e.target.value)} /></div>
+      {est?.source === 'estimate' && <div style={{ marginTop: 14 }}><div className="lbl">Estimated postage (until carrier rates connect)</div>
+        <table className="tbl shiptbl"><thead><tr><th>SKU</th><th>Billable weight</th><th>USPS Ground Advantage, avg across zones</th></tr></thead><tbody>
+          {est.per.map((x, i) => <tr key={i}><td>{x.name || `SKU ${i + 1}`}</td><td>{x.billable} lb</td><td>{money(x.rate)}</td></tr>)}
+        </tbody></table>
+        <div className="sm" style={{ marginTop: 4 }}>Average {money(est.rate)} per parcel, plus {markupPct}% markup = {money(est.rate * (1 + (Number(markupPct) || 0) / 100))}. Weighted by "Where most orders go"; box size counts when it's over 1 cubic foot.</div></div>}
+      {onUseAvg && <RealRates s={s} set={set} markupPct={markupPct} onUseAvg={onUseAvg} />}
+    </>
+  );
+}
+/** Real postage from ShipHero (shipping-quote function): cheapest rate per SKU to a near, mid and far address, plus the quote's markup. */
+function RealRates({ s, set, markupPct, onUseAvg }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const r = s.rates; const mk = Number(markupPct) || 0;
+  const run = async () => {
+    setBusy(true); setErr('');
+    const res = await fn('shipping-quote', { action: 'quote', skus: s.skus.map((x) => ({ name: x.name, weight: Number(x.weight), l: Number(x.l), w: Number(x.w), h: Number(x.h) })) });
+    setBusy(false);
+    if (res.error) setErr(res.error); else set('rates', res);
+  };
+  const cost = (row) => Number(row?.cheapest?.cost);
+  const got = (r?.results || []).filter((x) => cost(x) > 0);
+  const avg = got.length ? got.reduce((a, x) => a + cost(x), 0) / got.length : 0;
+  const withMk = (v) => v * (1 + mk / 100);
+  const skuNames = [...new Set((r?.results || []).map((x) => x.sku))];
+  return (
+    <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+      <div className="row" style={{ gap: 10, alignItems: 'center' }}><div className="lbl" style={{ margin: 0 }}>Real rates{r?.source === 'shiphero' ? ' from ShipHero' : r?.source ? ` from ${r.source === 'ups' ? 'UPS' : r.source} (your account rates)` : ''}</div><div className="spacer" /><button type="button" className="btn-sm primary" disabled={busy || !s.skus.some((x) => Number(x.weight) > 0)} onClick={run}>{busy ? 'Getting rates…' : r ? 'Get rates again' : 'Get real rates'}</button></div>
+      {err && <div className="sm" style={{ color: '#B42318', marginTop: 6 }}>{err}</div>}
+      {r && <>
+        <table className="tbl shiptbl" style={{ marginTop: 8 }}><thead><tr><th>SKU</th>{(r.destinations || []).map((d) => <th key={d.key}>{d.label}</th>)}</tr></thead><tbody>
+          {skuNames.map((n) => <tr key={n}><td>{n}</td>{(r.destinations || []).map((d) => { const x = r.results.find((y) => y.sku === n && y.dest === d.key); const c = cost(x); return <td key={d.key}>{c > 0 ? <><b>{money(withMk(c))}</b><div className="sm">{x.cheapest.name} · cost {money(c)}</div>{(x.rates || []).length > 1 && <div className="sm" style={{ opacity: 0.75 }}>{x.rates.slice(1).map((o) => `${o.name.replace(/^UPS /, '')} ${money(withMk(Number(o.cost)))}`).join(' · ')}</div>}</> : <span className="sm">{(x?.errors || [])[0] || 'no rate'}</span>}</td>; })}</tr>)}
+        </tbody></table>
+        <div className="row" style={{ gap: 10, alignItems: 'center', marginTop: 8 }}><span className="sm">Average {money(withMk(avg))} per parcel{mk ? ` with your ${mk}% markup (cost ${money(avg)})` : ''} · quoted {new Date(r.quoted_at).toLocaleString()}</span><div className="spacer" />{avg > 0 && <span className="sm">Used in this quote</span>}</div>
+      </>}
+    </div>
+  );
+}
+// What the client might want (Derek, 2026-12-21): the rep ticks interest only; a manager prices them on the deal.
+export function VasInterest({ inputs, setI }) {
+  const on = inputs.vas_interest || [];
+  const flip = (k) => setI('vas_interest', on.includes(k) ? on.filter((x) => x !== k) : [...on, k]);
+  return (
+    <>
+      <div className="lbl">Value-added services they might want</div>
+      {VAS_GROUPS.map(([gk, gl]) => { const list = VAS.filter((v) => v.group === gk && gk !== 'b2b'); return list.length ? (
+        <div key={gk} style={{ marginBottom: 8 }}><div className="sm" style={{ marginBottom: 4 }}>{gl}</div>
+          <div className="modelrow">{list.map((v) => <button type="button" key={v.key} className={on.includes(v.key) ? 'on' : ''} onClick={() => flip(v.key)} title={v.desc}>{v.label}</button>)}</div></div>) : null; })}
+      <div className="field" style={{ marginTop: 8 }}><label>Other services they asked about</label><textarea rows={3} style={{ width: '100%' }} value={inputs.vas_notes || ''} onChange={(e) => setI('vas_notes', e.target.value)} placeholder="Anything not on the list: custom inserts, gift notes, special packing, bundles…" /></div>
+    </>
+  );
+}
+// Transfer plan (Derek, 2026-12-21): where their inventory is now, how it gets to Hillsborough, what the freight costs and
+// when they go live. It prints in the proposal as the step-by-step move to ShipBay.
+export const TRANSFER_METHODS = ['LTL freight', 'Full truckload', 'Parcel (cartons)', 'They deliver', 'ShipBay pickup (local)'];
+export const TRANSFER_PAYS = ['They pay the carrier', 'Billed at cost on the first invoice', 'ShipBay covers it'];
+function TransferPlan({ t, set }) {
+  const txt = (k, label, ph) => <div className="field"><label>{label}</label><input value={t[k] || ''} onChange={(e) => set(k, e.target.value)} placeholder={ph} /></div>;
+  const date = (k, label) => <div className="field"><label>{label}</label><input type="date" value={t[k] || ''} onChange={(e) => set(k, e.target.value)} /></div>;
+  return (
+    <div className="qgrid">
+      <section>
+        <div className="lbl">Where their inventory is now</div>
+        <div className="grid2">{txt('from_name', 'Current 3PL / location', 'e.g. ShipMonk, their garage, a Shopify warehouse')}{txt('from_address', 'City, state (or full address)', 'e.g. Fort Lauderdale, FL')}</div>
+        <div className="grid2">{txt('from_contact', 'Contact there', 'name, email or phone')}{txt('notice', 'Notice they owe their current 3PL', 'e.g. 30 days')}</div>
+        <div className="qrow"><Num label="Pallets moving" value={t.pallets ?? ''} onChange={(v) => set('pallets', v)} small /><Num label="Cartons moving" value={t.cartons ?? ''} onChange={(v) => set('cartons', v)} small /><Num label="SKUs" value={t.skus ?? ''} onChange={(v) => set('skus', v)} small /></div>
+      </section>
+      <section>
+        <div className="lbl">How it gets here</div>
+        <div className="modelrow">{TRANSFER_METHODS.map((x) => <button type="button" key={x} className={t.method === x ? 'on' : ''} onClick={() => set('method', x)}>{x}</button>)}</div>
+        <div className="qrow"><Num label="Freight cost (est.)" value={t.freight_cost ?? ''} onChange={(v) => set('freight_cost', v)} prefix="$" small /><Num label="Transit days" value={t.transit_days ?? ''} onChange={(v) => set('transit_days', v)} small /></div>
+        <div className="lbl">Who pays the freight</div>
+        <div className="modelrow">{TRANSFER_PAYS.map((x) => <button type="button" key={x} className={t.who_pays === x ? 'on' : ''} onClick={() => set('who_pays', x)}>{x}</button>)}</div>
+        <div className="grid2">{date('ready_date', 'Ready to ship from there')}{date('golive_date', 'Target go-live with ShipBay')}</div>
+      </section>
+      <section>
+        <div className="lbl">Plan notes</div>
+        <div className="field"><label>Anything specific to their move (prints in the proposal)</label><textarea rows={5} style={{ width: '100%' }} value={t.notes || ''} onChange={(e) => set('notes', e.target.value)} placeholder="Split shipment, seasonal stock first, relabeling needed, cutover over a weekend, backlog their 3PL ships out…" /></div>
+      </section>
+    </div>
+  );
+}
+// Storage plan (Derek, 2026-12-21): positions by size, what comes in, the storage rates and what it bills, and our space cost.
+function StoragePlan({ d, m, setI, setR, oneTime }) {
+  const i = d.inputs; const r = d.rates;
+  const rows = m.lines.filter((l) => /^(storage|recv|label)/.test(l.key));
+  const total = rows.reduce((a, l) => a + l.amount, 0);
+  return (
+    <div className="qgrid">
+      <section>
+        <div className="lbl">Positions they hold{oneTime ? '' : ' (monthly average)'}</div>
+        <div className="qrow"><Num label={'Std pallets ≤48"'} value={i.pallets} onChange={(v) => setI('pallets', v)} small /><Num label={'Pallets ≤60"'} value={i.pallets_60 ?? 0} onChange={(v) => setI('pallets_60', v)} small /><Num label={'Tall ≤72"'} value={i.pallets_72 ?? 0} onChange={(v) => setI('pallets_72', v)} small /></div>
+        <div className="qrow"><Num label="Half pallets" value={i.half_pallets ?? 0} onChange={(v) => setI('half_pallets', v)} small /><Num label="Shelves" value={i.shelves} onChange={(v) => setI('shelves', v)} small /><Num label="Bins" value={i.bins} onChange={(v) => setI('bins', v)} small />{oneTime && <Num label="Months stored" value={i.storage_months ?? 1} onChange={(v) => setI('storage_months', v)} small />}</div>
+        <div className="lbl">Inbound{oneTime ? '' : ' / month'}</div>
+        <div className="qrow"><Num label="Single-SKU pallets" value={i.inbound_pallets} onChange={(v) => setI('inbound_pallets', v)} small /><Num label="Extra SKUs on pallets" value={i.inbound_addl_skus ?? 0} onChange={(v) => setI('inbound_addl_skus', v)} small /><Num label="Mixed pallets" value={i.inbound_mixed_pallets ?? 0} onChange={(v) => setI('inbound_mixed_pallets', v)} small /></div>
+        <div className="qrow"><Num label="Parcel cartons" value={i.inbound_cartons} onChange={(v) => setI('inbound_cartons', v)} small /><Num label="Units to label" value={i.label_units ?? 0} onChange={(v) => setI('label_units', v)} small /><Num label="SKUs" value={i.skus ?? 0} onChange={(v) => setI('skus', v)} small /></div>
+        <div className="field" style={{ marginTop: 8 }}><label>Plan notes</label><textarea rows={4} style={{ width: '100%' }} value={i.storage_plan || ''} onChange={(e) => setI('storage_plan', e.target.value)} placeholder="Where it goes (racked lane, floor, shelving), seasonal peaks, slow movers, how it grows" /></div>
+      </section>
+      <section>
+        <div className="lbl">Storage rates</div>
+        <div className="qrow"><Num label={'Pallet ≤48"'} value={r.storage_pallet} onChange={(v) => setR('storage_pallet', v)} prefix="$" small /><Num label={'≤60"'} value={r.storage_pallet_60 ?? ''} onChange={(v) => setR('storage_pallet_60', v)} prefix="$" small /><Num label={'≤72"'} value={r.storage_pallet_72 ?? ''} onChange={(v) => setR('storage_pallet_72', v)} prefix="$" small /></div>
+        <div className="qrow"><Num label="Half pallet" value={r.storage_half ?? ''} onChange={(v) => setR('storage_half', v)} prefix="$" small /><Num label="Shelf" value={r.storage_shelf} onChange={(v) => setR('storage_shelf', v)} prefix="$" small /><Num label="Bin" value={r.storage_bin} onChange={(v) => setR('storage_bin', v)} step={0.25} prefix="$" small /><Num label="Storage minimum" value={r.storage_min ?? ''} onChange={(v) => setR('storage_min', v)} prefix="$" small /></div>
+      </section>
+      <section>
+        <div className="lbl">What it bills{oneTime ? '' : ' / month'}</div>
+        <table className="ordertable bill"><tbody>
+          {rows.length ? rows.map((l) => <tr key={l.key}><td>{l.label}</td><td className="n sm">{l.qty ? `${Number(l.qty).toLocaleString()} × ${money(l.rate)}` : ''}</td><td className="n">{money(l.amount)}</td></tr>) : <tr><td colSpan={3} className="sm">No storage or receiving yet.</td></tr>}
+          <tr className="tot"><td colSpan={2}>Storage & receiving</td><td className="n">{money(total)}</td></tr>
+          <tr><td colSpan={2} className="sm">Our space cost</td><td className="n sm">{money(m.cost.space)}</td></tr>
+        </tbody></table>
+      </section>
+    </div>
+  );
+}
+// Shipping is a number only once it's calculated from carrier rates (or a guaranteed average); until then it reads TBD (Derek, 2026-12-21).
+const shipKnown = (m) => ['carrier', 'guarantee'].includes(m.postageSource);
+const POSTAGE_SRC = { carrier: 'real carrier rates', estimate: 'estimated from their weights', guarantee: 'guaranteed average', average: 'what they pay today' };
+const CHANNELS = ['Shopify', 'Amazon', 'TikTok Shop', 'Etsy', 'eBay', 'Walmart', 'Wholesale / B2B', 'Own website', 'Other'];
+export function AboutThem({ inputs, setI }) {
+  const ch = inputs.channels || [];
+  const flip = (c) => setI('channels', ch.includes(c) ? ch.filter((x) => x !== c) : [...ch, c]);
+  return (
+    <>
+      <div className="lbl">Product description</div>
+      <div className="field"><textarea rows={2} style={{ width: "100%" }} value={inputs.product || ''} onChange={(e) => setI('product', e.target.value)} placeholder="What they sell, sizes, anything fragile, heavy or regulated" /></div>
+      <div className="lbl">Sales channels</div>
+      <div className="modelrow">{CHANNELS.map((c) => <button type="button" key={c} className={ch.includes(c) ? 'on' : ''} onClick={() => flip(c)}>{c}</button>)}</div>
+      <div className="lbl">Expectations</div>
+      <div className="field"><textarea rows={2} style={{ width: "100%" }} value={inputs.expectations || ''} onChange={(e) => setI('expectations', e.target.value)} placeholder="Ship times, cut-off, start date, growth, what went wrong with their last 3PL" /></div>
+    </>
+  );
+}
+
 export function QuickForm({ model, setModel, orders, setOrders, inputs, setI, compact = false }) {
   const M = MODEL[model]; const parcel = PARCEL.includes(model); const oneTime = isOneTime(model);
   return (
     <>
-      <div className="lbl">How they sell</div>
-      <div className="modelrow">{MODELS.map((x) => <button type="button" key={x.key} className={model === x.key ? 'on' : ''} title={x.desc} onClick={() => setModel(x.key)}>{x.short}</button>)}</div>
       <div className="lbl">Volume</div>
-      <div className="qrow"><Num label={M.volume} value={orders} onChange={setOrders} small />{parcel && <Num label={model === 'subscription' ? 'Items per box' : 'Units per order'} value={inputs.units_per_order} onChange={(v) => setI('units_per_order', v)} step={0.1} small />}<Num label="SKUs" value={inputs.skus ?? 0} onChange={(v) => setI('skus', v)} small help="first 100 free" />
+      <div className="qrow"><Num label={M.volume} value={orders} onChange={setOrders} small /><Num label="SKUs" value={inputs.skus ?? 0} onChange={(v) => setI('skus', v)} small help="first 100 free" />
         {model === 'subscription' && <><Num label="Drops / month" value={inputs.drops_per_month ?? 1} onChange={(v) => setI('drops_per_month', v)} small /><Num label="Ship window (days)" value={inputs.batch_days ?? 3} onChange={(v) => setI('batch_days', v)} small /></>}
         {model === 'hybrid' && <Num label="Wholesale orders / mo" value={inputs.b2b_orders ?? 0} onChange={(v) => setI('b2b_orders', v)} small />}
         {(model === 'b2b' || model === 'hybrid' || model === 'fba') && <Num label="Pallets built / mo" value={inputs.pallets_out ?? 0} onChange={(v) => setI('pallets_out', v)} small />}
@@ -138,7 +362,7 @@ export function QuickForm({ model, setModel, orders, setOrders, inputs, setI, co
         {model === 'storage' && <Num label="Pallet moves / mo" value={inputs.pallet_moves ?? 0} onChange={(v) => setI('pallet_moves', v)} small />}
       </div>
       {parcel && <><div className="lbl">Packaging</div>
-        <div className="qrow"><label className="qf small"><span>Who supplies it</span><select value={inputs.packaging} onChange={(e) => setI('packaging', e.target.value)}><option value="client">They do — $0</option><option value="shipbay">ShipBay box pack-out — $2.50/box</option></select></label>{inputs.packaging !== 'client' && <Num label="Share that needs a box" value={inputs.box_share} onChange={(v) => setI('box_share', v)} step={0.05} min={0} small help="rest ships in their mailer" />}</div></>}
+        <div className="qrow"><label className="qf small"><span>Who supplies it</span><select value={inputs.packaging} onChange={(e) => { setI('packaging', e.target.value); setI('box_share', e.target.value === 'shipbay' ? 1 : 0.2); }}><option value="client">Supplied</option><option value="shipbay">Needs quotation</option></select></label></div></>}
       <div className="lbl">Space they need {oneTime ? '' : '(average positions held)'}</div>
       <div className="qrow">{model !== 'storage' && <Num label={'Std pallets ≤48"'} value={inputs.pallets} onChange={(v) => setI('pallets', v)} small />}<Num label={'Pallets ≤60"'} value={inputs.pallets_60 ?? 0} onChange={(v) => setI('pallets_60', v)} small /><Num label={'Tall ≤72"'} value={inputs.pallets_72 ?? 0} onChange={(v) => setI('pallets_72', v)} small /><Num label="Half pallets" value={inputs.half_pallets ?? 0} onChange={(v) => setI('half_pallets', v)} small /><Num label="Shelves" value={inputs.shelves} onChange={(v) => setI('shelves', v)} small /><Num label="Bins" value={inputs.bins} onChange={(v) => setI('bins', v)} small /></div>
       <div className="lbl">Inbound {oneTime ? '' : '/ month'}</div>
@@ -150,7 +374,7 @@ export function QuickForm({ model, setModel, orders, setOrders, inputs, setI, co
 }
 
 /** the client's bill, line by line */
-export function BillCard({ m, model, tier, title }) {
+export function BillCard({ m, model, tier, title, profit = false }) {
   const M = MODEL[model] || MODEL.dtc; const unitWord = M.unit.replace(/s$/, '');
   return (
     <div className="billcard">
@@ -161,10 +385,12 @@ export function BillCard({ m, model, tier, title }) {
       </tbody><tfoot>
         <tr className="tot"><td>Services{m.oneTime ? '' : ' / month'}</td><td></td><td className="n">{money(m.services, 0)}</td></tr>
         <tr><td className="sm">Per {unitWord}</td><td></td><td className="n sm">{money(m.servicesPerOrder)}</td></tr>
+        {m.postage ? <tr><td>Shipping</td><td></td><td className="n">{shipKnown(m) ? money(m.postage, 0) : 'TBD'}</td></tr> : null}
+        {m.postage && shipKnown(m) ? <tr className="tot"><td>Total{m.oneTime ? '' : ' / month'}</td><td></td><td className="n">{money(m.services + m.postage, 0)}</td></tr> : null}
         {m.setupTotal ? <tr><td className="sm">One-time</td><td></td><td className="n sm">{money(m.setupTotal, 0)}</td></tr> : null}
       </tfoot></table>
-      <div className="sm billnote">Postage goes on their own carrier account — never on our invoice. No setup fee, no monthly minimum.</div>
-      <div className="billmargin"><span>ShipBay keeps</span><b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b><span>{pct(m.margin)} · {m.laborHours} labor hrs</span></div>
+      <div className="sm billnote">$300 monthly minimum; the $125 account fee is on top.</div>
+      {profit && <div className="billmargin"><span>ShipBay keeps</span><b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b><span>{pct(m.margin)} · {m.laborHours} labor hrs</span></div>}
     </div>
   );
 }
@@ -185,11 +411,14 @@ function Txt({ label, value, onChange, rows, help, placeholder }) {
   );
 }
 
-const norm = (q) => ({ model: modelOf(q), inputs: { ...DEFAULT_INPUTS, ...(q.inputs || {}) }, rates: { intro: { months: 0 }, ...(q.rates || {}) }, costs: { ...DEFAULT_COSTS, ...(q.costs || {}) }, services: q.services || {}, proposal: { ...DEFAULT_PROPOSAL, ...(q.proposal || {}) }, scenarios: q.scenarios?.length ? q.scenarios : [q.inputs?.orders || 500], notes: q.notes, label: q.label, status: q.status, internal_only: q.internal_only, contact_name: q.contact_name, contact_email: q.contact_email, contact_phone: q.contact_phone });
+const norm = (q) => ({ model: modelOf(q), inputs: { ...DEFAULT_INPUTS, ...(q.inputs || {}) }, rates: { intro: { months: 0 }, ...(q.rates || {}) }, costs: { ...DEFAULT_COSTS, ...(q.costs || {}) }, services: q.services || {}, proposal: { ...DEFAULT_PROPOSAL, standardCard, ...(q.proposal || {}) }, scenarios: q.scenarios?.length ? q.scenarios : [q.inputs?.orders || 500], notes: q.notes, label: q.label, status: q.status, internal_only: q.internal_only, contact_name: q.contact_name, contact_email: q.contact_email, contact_phone: q.contact_phone });
 
 /* ---------- Quote detail ---------- */
-function QuoteDetail({ q, card, onSaved, onErr }) {
+function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
+  const full = mode === 'deals';
+  // Reps see profit only once the manager sends the deal back (status Sent or Accepted). Derek, 2026-12-21.
   const [d, setD] = useState(() => ({ ...q, ...norm(q) }));
+  const showProfit = full || dealReturned(d) || ['sent', 'accepted'].includes(d.status);
   const [phase, setPhase] = useState(null);
   const [tab, setTab] = useState('quote');
   const [busy, setBusy] = useState(false);
@@ -214,32 +443,43 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
   const vasTotal = m.vasLines.reduce((s, l) => s + l.amount, 0);
 
   const payload = () => ({ model: d.model, inputs: d.inputs, rates: d.rates, costs: d.costs, services: d.services, proposal: d.proposal, scenarios: d.scenarios.map(Number).filter(Boolean), notes: d.notes, label: d.label, status: d.status, internal_only: d.internal_only, contact_name: d.contact_name, contact_email: d.contact_email, contact_phone: d.contact_phone });
-  const save = async (extra = {}) => {
+  const save = async (extra = {}, okText) => {
     setBusy(true);
     const { error } = await supabase.from('quotes').update({ ...payload(), ...extra }).eq('id', q.id);
     setBusy(false);
     if (error) return onErr(error.message);
-    onSaved();
+    onSaved(okText);
   };
-  const useStandard = () => { const r = ratesFromCard(card || RATE_CARD_V2, vol, d.model, Number(d.inputs.drops_per_month) || 1); setD((x) => ({ ...x, rates: { ...r, intro: x.rates.intro || { months: 0 } } })); };
+  const useStandard = () => { const r = ratesFromCard(standardCard(card), vol, d.model, Number(d.inputs.drops_per_month) || 1); setD((x) => ({ ...x, rates: { ...r, intro: x.rates.intro || { months: 0 } } })); };
   const duplicate = async () => {
     const { error } = await supabase.from('quotes').insert({ org_id: q.org_id, company: q.company, ...payload(), label: `${d.label} (copy)`, status: 'draft' });
     if (error) return onErr(error.message); onSaved('Copied — it’s in the list as a draft.');
   };
+  // Writes the quote's rates as the brand's rate card. Returns an error message, or null.
+  const writeRateCard = (orgId) => writeQuoteRateCard(d, orgId);
   const toRateCard = async () => {
-    if (!q.org_id) return onErr('This prospect isn’t a client yet — convert them under Onboarding first, then push the rates.');
+    if (!q.org_id) return onErr('This prospect isn’t a client yet. Press Accept deal to make them one.');
     if (!window.confirm(`Write these rates as ${q.company}’s rate card? Their current card is retired and billing uses the new one from today.`)) return;
-    const r = d.rates; const intro = Number(r.intro?.months) > 0;
-    const today = new Date(); const addM = (mo) => { const t = new Date(today); t.setMonth(t.getMonth() + mo); return t.toISOString().slice(0, 10); };
-    await supabase.from('rate_cards').update({ status: 'retired', effective_to: today.toISOString().slice(0, 10) }).eq('org_id', q.org_id).eq('scope', 'org').eq('status', 'current');
-    const base = { org_id: q.org_id, scope: 'org', status: 'current', storage_pallet: r.storage_pallet, storage_shelf: r.storage_shelf, storage_bin: r.storage_bin, receiving_pallet: r.receiving_pallet, receiving_carton: r.receiving_carton, returns_fee: r.returns, packaging_mailer: r.mailer, packaging_box_single: r.box_single, packaging_box_double: r.box_double, intl_surcharge: r.intl, monthly_minimum: r.minimum, postage_markup_pct: r.postage_markup_pct, postage_guarantee_avg: r.postage_guarantee_avg || null, extras: { returns_addl: r.returns_addl, b2b_order: r.b2b_order, b2b_unit: r.b2b_unit, pallet_build: r.pallet_build, assembly: r.assembly, fba_prep: r.fba_prep, fba_carton: r.fba_carton, pallet_move: r.pallet_move, kitting_hr: r.project_hr, kit_rate: r.kit_rate, services: d.services, model: d.model } };
-    const rows = [];
-    if (intro) rows.push({ ...base, label: `${d.label} — founding (${r.intro.months} mo)`, effective_from: today.toISOString().slice(0, 10), effective_to: addM(r.intro.months), pick_pack_first: r.intro.pick_first ?? r.pick_first, pick_pack_addl: r.intro.pick_addl ?? r.pick_addl, storage_waived_until: Number(r.storage_waived_months) ? addM(Number(r.storage_waived_months)) : null, minimum_waived_until: Number(r.minimum_waived_months) ? addM(Number(r.minimum_waived_months)) : null, storage_waived_months: r.storage_waived_months || 0, minimum_waived_months: r.minimum_waived_months || 0, notes: `From quote "${d.label}"` });
-    rows.push({ ...base, label: intro ? `${d.label} — standard` : d.label, status: intro ? 'draft' : 'current', effective_from: intro ? addM(r.intro.months) : today.toISOString().slice(0, 10), pick_pack_first: r.pick_first, pick_pack_addl: r.pick_addl, storage_waived_months: 0, minimum_waived_months: 0, notes: `From quote "${d.label}"` });
-    const { error } = await supabase.from('rate_cards').insert(rows);
-    if (error) return onErr(error.message);
+    const e = await writeRateCard(q.org_id); if (e) return onErr(e);
     await save({ status: 'accepted', decided_at: new Date().toISOString() });
   };
+  // Accept deal (Derek, 2026-12-21): the brand's account (made when the deal was first opened from My Clients, or now) gets
+  // these rates as its rate card and the deal goes back to sales as Accepted. It stays in the Deals box until the signed
+  // contracts are uploaded on the brand's Contracts page; the lead becomes signed then.
+  const acceptDeal = async () => {
+    if (dirty) return onErr('Save first.');
+    if (!window.confirm(`Accept the deal and make ${q.company} a client? Their account gets these rates as its rate card, the deal goes back to sales as Accepted, and the contracts are generated on their Contracts page.`)) return;
+    setBusy(true);
+    const org = await ensureDealOrg({ ...q, ...d, rates: null });
+    if (org.error) { setBusy(false); return onErr(org.error); }
+    const e = await writeRateCard(org.id);
+    setBusy(false); if (e) return onErr(`${q.company}’s account was made, but the rate card failed: ${e}`);
+    await save({ org_id: org.id, status: 'accepted', decided_at: new Date().toISOString() }, `Deal accepted and sent back to sales. Open ${q.company} from the Deals box on My Clients to generate the contracts.`);
+  };
+  const skus = d.inputs.shipping?.skus || [];
+  const shipReady = skus.length > 0 && skus.every((x) => Number(x.weight) > 0);
+  const submitDeal = () => save({ inputs: { ...d.inputs, deal_submitted_at: new Date().toISOString(), deal_submitted_by: me?.full_name || me?.email || null, deal_returned_at: null, deal_returned_by: null } });
+  const returnDeal = () => save({ inputs: { ...d.inputs, deal_returned_at: new Date().toISOString(), deal_returned_by: me?.full_name || me?.email || null } });
   const preview = (print) => { if (!openProposal({ ...q, ...d }, { print })) onErr('Your browser blocked the new tab — allow pop-ups for dashboard.shipbay3pl.com and try again.'); };
 
   const unitWord = M.unit.replace(/s$/, '');
@@ -250,49 +490,64 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
           <h3>{q.company} <input className="inline" value={d.label} onChange={(e) => setD({ ...d, label: e.target.value })} /></h3>
           <div className="small"><input className="inline sm" placeholder="Contact" value={d.contact_name || ''} onChange={(e) => setD({ ...d, contact_name: e.target.value })} /> · <input className="inline sm" placeholder="email" value={d.contact_email || ''} onChange={(e) => setD({ ...d, contact_email: e.target.value })} /> · <input className="inline sm" placeholder="phone" value={d.contact_phone || ''} onChange={(e) => setD({ ...d, contact_phone: e.target.value })} />{q.org_id ? ' · client' : ' · prospect'}</div>
         </div>
-        <select className="statusselect" value={d.model} onChange={(e) => setD({ ...d, model: e.target.value })} title="Quote model">{MODELS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+        <select className="statusselect" value={d.model} onChange={(e) => setD({ ...d, model: e.target.value })} title="Quote model">{MODELS.filter((x) => x.key === 'dtc' || x.key === d.model).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
+        {full && <>
         <select className={`statusselect ${STATUS[d.status]?.[1]}`} value={d.status} onChange={(e) => setD({ ...d, status: e.target.value })}>{Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
         <label className="chk"><input type="checkbox" checked={!!d.internal_only} onChange={(e) => setD({ ...d, internal_only: e.target.checked })} /> internal</label>
         <button className="btn-sm" onClick={useStandard} title="Replace the price lines with the standard rate card at this volume">Use standard rates</button>
         <button className="btn-sm" onClick={duplicate}>Duplicate</button>
+        </>}
+        {q.decided_at ? <button className="btn-sm" onClick={() => save({ decided_at: null })} disabled={busy}>Reopen quote</button>
+          : <button className="btn-sm" onClick={() => save({ decided_at: new Date().toISOString() })} disabled={busy}>Close quote</button>}
+        {full && <>
         {q.org_id && !d.internal_only && <button className="btn-sm" onClick={toRateCard} disabled={busy}>Make it their rate card</button>}
         <button className="btn-sm" onClick={() => preview(false)}>Preview proposal</button>
         <button className="btn-sm" onClick={() => preview(true)} title="Opens the proposal and the print dialog — choose Save as PDF">Save PDF</button>
+        {!q.decided_at && <button className="btn-sm primary" onClick={acceptDeal} disabled={busy}>Accept deal</button>}
+        {q.inputs?.deal_submitted_at && (q.decided_at ? <span className="statuspill navy">Accepted · sent to sales</span> : dealReturned(q)
+          ? <span className="statuspill ok" title={`Returned ${new Date(q.inputs.deal_returned_at).toLocaleString()}`}>Returned to sales</span>
+          : <button className="btn-sm" onClick={returnDeal} disabled={busy || dirty} title={dirty ? 'Save first' : 'Send this deal back to the sales rep, profit and proposal included'}>Return deal</button>)}
+        </>}
+        {!full && (q.decided_at && q.status === 'accepted' ? <span className="statuspill ok">Deal accepted</span> : dealReturned(q)
+          ? <span className="statuspill ok" title={`Returned ${new Date(q.inputs.deal_returned_at).toLocaleString()}${q.inputs.deal_returned_by ? ` by ${q.inputs.deal_returned_by}` : ''}`}>Deal returned</span>
+          : q.inputs?.deal_submitted_at
+          ? <span className="statuspill warn" title={`Submitted ${new Date(q.inputs.deal_submitted_at).toLocaleString()}${q.inputs.deal_submitted_by ? ` by ${q.inputs.deal_submitted_by}` : ''}`}>Deal submitted</span>
+          : <button className="btn-sm primary" onClick={submitDeal} disabled={busy || !shipReady} title={shipReady ? 'Send this quote to a manager to finish' : 'Fill in the Shipping tab first (a weight for each SKU)'}>Submit Deal</button>)}
         <button className="btn-sm primary" onClick={() => save()} disabled={busy || !dirty}>{busy ? 'Saving…' : dirty ? 'Save' : 'Saved'}</button>
       </div>
       {dirty && <div className="sm" style={{ padding: '0 18px 6px', color: 'var(--muted)' }}>Unsaved changes — the proposal prints from what’s on screen, but save before you send it.</div>}
 
-      {/* headline */}
+      {/* headline (Derek, 2026-12-21): services (+ shipping subtotal), shipping, fees tacked on, then the client's total cost (profit in Deals only) */}
       <div className="kpis">
-        <div><small>Client pays{oneTime ? ' · project' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.allIn + m.setupTotal, 0)}</b><span>{money(m.services, 0)} services{m.postage ? ` + ${money(m.postage, 0)} postage` : ''}{m.setupTotal ? ` + ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
-        <div><small>Per {unitWord}, all-in</small><b>{money(m.perOrder)}</b><span>{money(m.servicesPerOrder)} ex-postage{vasTotal ? ` · ${money(vasTotal / (vol || 1))} of it services` : ''}</span></div>
-        <div><small>ShipBay contribution{oneTime ? '' : ' / month'}</small><b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b><span>{pct(m.margin)} of services{m.postageMargin ? ` · postage ${money(m.postageMargin, 0)}` : ''}</span></div>
-        <div><small>Labor</small><b>{m.laborHours} hrs{oneTime ? '' : '/mo'}</b><span>{money(m.laborPerOrder)}/{unitWord} · {money(m.cost.labor, 0)} at {money(d.costs.labor_rate)}/hr</span></div>
-        {m.batch && <div className="batch"><small>{model === 'launch' ? 'Launch' : 'Drop'} · {m.batch.orders.toLocaleString()} {M.unit} in {m.batch.days} day{m.batch.days === 1 ? '' : 's'}{m.batch.drops > 1 ? ` × ${m.batch.drops} drops` : ''}</small><b>{m.batch.headcount} packers</b><span>{m.batch.ordersPerDay.toLocaleString()}/day · {m.batch.perDay} labor hrs/day · {m.batch.hours} hrs per drop{m.batch.trickle ? ` · ${m.batch.trickle.toLocaleString()} off-cycle` : ''}</span></div>}
-        {d.inputs.current_cost ? <div><small>vs. their cost today</small><b className={m.vsCurrent >= 0 ? 'pos' : 'neg'}>{m.vsCurrent >= 0 ? 'saves ' : 'costs +'}{money(Math.abs(m.vsCurrent), 0)}</b><span>today {money(d.inputs.current_cost, 0)}{oneTime ? '' : '/mo'}</span></div> : null}
+        <div><small>Services{oneTime ? '' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.servicesOnly, 0)}</b><span>{money(m.servicesOnly / (vol || 1))} per {unitWord}{full && vasTotal ? ` · ${money(vasTotal, 0)} added services` : ''}</span></div>
+        <div><small>Shipping{oneTime ? '' : ' / month'}</small><b>{!parcel ? money(0, 0) : shipKnown(m) ? money(m.postage, 0) : 'TBD'}</b><span>{!parcel ? 'none on this model' : shipKnown(m) ? `${vol.toLocaleString()} parcels × ${money(m.postageRate)} + ${m.markupPct}% · ${POSTAGE_SRC[m.postageSource] || ''}` : 'Get real rates on the Shipping tab to calculate it'}</span></div>
+        <div><small>Fees{oneTime ? '' : ' / month'}</small><b>{money(m.fees, 0)}</b><span>{[...m.lines.filter((l) => ['account_fee', 'minimum', 'intl', 'storage_min'].includes(l.key) && l.amount).map((l) => `${l.label.replace(/ top-up$/, '')} ${money(l.amount, 0)}`), ...(m.setupTotal ? [`+ ${money(m.setupTotal, 0)} one-time`] : [])].join(' · ') || 'none'}</span></div>
+        <div><small>Total cost{oneTime ? '' : ' / month'}</small><b>{money(parcel && !shipKnown(m) ? m.allIn - m.postage : m.allIn, 0)}</b><span>{parcel && !shipKnown(m) ? 'before shipping (TBD) · ' : ''}{showProfit && <>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}</>}{m.setupTotal ? `${showProfit ? ' · ' : ''}+ ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
       </div>
       <div className="qtabs">
         {hasIntro && <div className="seg">{phs.map((p) => <button key={p.key} className={ph === p.key ? 'on' : ''} onClick={() => setPhase(p.key)}>{p.label}{p.key === 'waived' ? ' · waivers' : p.key === 'intro' ? ' · founding rates' : ' · standard'}</button>)}</div>}
         <div className="spacer" />
-        <div className="tabs">{[['quote', 'Quote'], ['pricing', 'Advanced quote'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+        <div className="tabs">{(full ? [['quote', 'Quote'], ['shipping', 'Shipping'], ['pricing', 'Advanced quote'], ['storage', 'Storage plan'], ['transfer', 'Transfer plan'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']] : [['quote', 'Quote'], ['shipping', 'Shipping']]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       </div>
 
       {tab === 'quote' && (
         <div className="quickgrid detailquick">
           <div className="quickform">
+            <AboutThem inputs={d.inputs} setI={setI} />
             <QuickForm model={d.model} setModel={(k) => setD({ ...d, model: k })} orders={d.inputs.orders} setOrders={(v) => setI('orders', v)} inputs={d.inputs} setI={setI} />
-            <div className="row" style={{ marginTop: 12 }}><button className="btn-sm" onClick={useStandard}>Re-price from the standard card</button><span className="sm">Rates stay as saved when you change volumes; this re-pulls the tier and every line from the card.</span></div>
+            <VasInterest inputs={d.inputs} setI={setI} />
+            {full && <div className="row" style={{ marginTop: 12 }}><button className="btn-sm" onClick={useStandard}>Re-price from the standard card</button><span className="sm">Rates stay as saved when you change volumes; this re-pulls the tier and every line from the card.</span></div>}
           </div>
-          <div className="quickbill"><BillCard m={m} model={model} tier={d.rates.tier} title={hasIntro ? cur.label : undefined} /></div>
+          <div className="quickbill"><BillCard m={m} model={model} tier={d.rates.tier} title={hasIntro ? cur.label : undefined} profit={showProfit} /></div>
         </div>
       )}
+      {tab === 'shipping' && <div className="quickform" style={{ padding: '16px 18px 20px' }}><ShippingForm ship={d.inputs.shipping} setShip={(v) => setI('shipping', v)} markupPct={m.markupPct} onUseAvg={(v) => setI('avg_postage', v)} est={m.postageEst} /></div>}
       {tab === 'pricing' && <>
         <div className="qgrid">
           {/* prospect profile */}
           <section>
             <div className="lbl">Prospect profile <span className="pill tiny">{M.short}</span></div>
             <Num label={M.volume} value={d.inputs.orders} onChange={(v) => setI('orders', v)} help={M.desc} />
-            {parcel && <Num label={model === 'subscription' ? 'Items per box' : 'Units per order'} value={d.inputs.units_per_order} onChange={(v) => setI('units_per_order', v)} step={0.01} />}
             {model === 'subscription' && <div className="qrow"><Num label="Drops / month" value={d.inputs.drops_per_month ?? 1} onChange={(v) => setI('drops_per_month', v)} small /><Num label="Ship window (days)" value={d.inputs.batch_days ?? 0} onChange={(v) => setI('batch_days', v)} small /><Num label="Share in drops" value={d.inputs.batch_share ?? 1} onChange={(v) => setI('batch_share', v)} step={0.05} min={0} small help="rest ships off-cycle" /></div>}
             {model === 'launch' && <div className="qrow"><Num label="Ship window (days)" value={d.inputs.batch_days ?? 5} onChange={(v) => setI('batch_days', v)} small /><Num label="Months stored" value={d.inputs.storage_months ?? 1} onChange={(v) => setI('storage_months', v)} small help="from receipt to last ship" /></div>}
             {model === 'dtc' && <div className="qrow"><Num label="Optional drop share" value={d.inputs.batch_share ?? 0} onChange={(v) => setI('batch_share', v)} step={0.05} min={0} small help="share of the month that ships in one window" /><Num label="Window (days)" value={d.inputs.batch_days ?? 0} onChange={(v) => setI('batch_days', v)} small /></div>}
@@ -305,7 +560,7 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
             {parcel && <Num label="International share" value={d.inputs.intl_share} onChange={(v) => setI('intl_share', v)} step={0.01} min={0} suffix={`× ${M.unit}`} />}
             {parcel && <label className="qf"><span>Packaging</span><select value={d.inputs.packaging} onChange={(e) => setI('packaging', e.target.value)}>{PACKAGING.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
             {parcel && d.inputs.packaging !== 'client' && <Num label="Share that needs a box (rest = mailer)" value={d.inputs.box_share} onChange={(v) => setI('box_share', v)} step={0.05} min={0} />}
-            {parcel && <Num label="Avg postage they pay today" value={d.inputs.avg_postage} onChange={(v) => setI('avg_postage', v)} step={0.01} prefix="$" help="Postage is billed at cost; the quote shows it so the all-in number is honest." />}
+            {parcel && <Num label="Avg postage they pay today" value={d.inputs.avg_postage} onChange={(v) => setI('avg_postage', v)} step={0.01} prefix="$" help="What they pay per parcel today, if they know it." />}
             <Num label={oneTime ? 'Their quote elsewhere' : 'Their all-in cost today / mo'} value={d.inputs.current_cost ?? ''} onChange={(v) => setI('current_cost', v === '' ? null : v)} prefix="$" help="Optional — in-house or current 3PL, incl. postage." />
           </section>
 
@@ -327,15 +582,17 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
             {model === 'storage' && <Num label="Pallet in / out move" value={d.rates.pallet_move ?? 12} onChange={(v) => setR('pallet_move', v)} prefix="$" small />}
             <div className="qrow"><Num label="Receiving / pallet" value={d.rates.receiving_pallet} onChange={(v) => setR('receiving_pallet', v)} prefix="$" small /><Num label="/ carton" value={d.rates.receiving_carton} onChange={(v) => setR('receiving_carton', v)} prefix="$" small />{!oneTime && <Num label="Waived mo" value={d.rates.receiving_waived_months ?? 0} onChange={(v) => setR('receiving_waived_months', v)} small />}</div>
             {parcel && <div className="qrow"><Num label="Return" value={d.rates.returns} onChange={(v) => setR('returns', v)} step={0.25} prefix="$" small /><Num label="+ addl item" value={d.rates.returns_addl ?? 0.5} onChange={(v) => setR('returns_addl', v)} step={0.25} prefix="$" small /><Num label="Intl surcharge" value={d.rates.intl} onChange={(v) => setR('intl', v)} step={0.25} prefix="$" small /></div>}
-            {!oneTime && <div className="qrow"><Num label="Monthly minimum" value={d.rates.minimum} onChange={(v) => setR('minimum', v)} prefix="$" small help="0 = none" /><Num label="Waived mo" value={d.rates.minimum_waived_months ?? 0} onChange={(v) => setR('minimum_waived_months', v)} small /><Num label="Setup fee" value={d.rates.setup ?? 0} onChange={(v) => setR('setup', v)} prefix="$" small help="one-time · 0 = none" /></div>}
-            {parcel && <div className="qrow"><Num label="Postage markup" value={d.rates.postage_markup_pct ?? 0} onChange={(v) => setR('postage_markup_pct', v)} suffix="%" small help="0 = at cost" /><Num label="Postage guarantee avg" value={d.rates.postage_guarantee_avg ?? ''} onChange={(v) => setR('postage_guarantee_avg', v === '' ? null : v)} step={0.01} prefix="$" small help="blank = none" /></div>}
+            {!oneTime && <div className="qrow"><Num label="Monthly minimum" value={d.rates.minimum} onChange={(v) => setR('minimum', v)} prefix="$" small help="0 = none" /><Num label="Waived mo" value={d.rates.minimum_waived_months ?? 0} onChange={(v) => setR('minimum_waived_months', v)} small /><Num label="Account fee / mo" value={d.rates.account_fee ?? 0} onChange={(v) => setR('account_fee', v)} prefix="$" small help="on top of the minimum" /><Num label="Onboarding fee" value={d.rates.setup ?? 0} onChange={(v) => setR('setup', v)} prefix="$" small help="one-time · 0 = none" /></div>}
+            {!oneTime && <label className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '4px 0 10px' }}><input type="checkbox" checked={!!d.rates.term_12} onChange={(e) => setD((x) => ({ ...x, rates: { ...x.rates, term_12: e.target.checked, setup: e.target.checked ? 0 : (x.rates.setup_full || 500) } }))} /> 12-month term (waives the onboarding fee)</label>}
+            {['b2b', 'hybrid', 'fba'].includes(model) && <div className="sm" style={{ color: '#D14E00', marginBottom: 10 }}>Wholesale, FBA and kitting rates are on hold for review. We're not serving B2B clients yet.</div>}
+            {parcel && <div className="qrow"><Num label="Postage markup" value={d.rates.postage_markup_pct || POSTAGE_MARKUP_DEFAULT} onChange={(v) => setR('postage_markup_pct', v)} suffix="%" small help="5% for now" /><Num label="Postage guarantee avg" value={d.rates.postage_guarantee_avg ?? ''} onChange={(v) => setR('postage_guarantee_avg', v === '' ? null : v)} step={0.01} prefix="$" small help="blank = none" /></div>}
           </section>
 
           {/* our cost */}
           <section>
             <div className="lbl" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>ShipBay cost model <button className="btn-xs" onClick={() => setShowCosts(!showCosts)}>{showCosts ? 'hide' : 'show'}</button></div>
             {showCosts && <>
-              <Num label="Burdened labor rate" value={d.costs.labor_rate} onChange={(v) => setC('labor_rate', v)} step={0.1} prefix="$" suffix="/hr" help="$20 wage + ~12% payroll burden." />
+              <Num label="Labor rate" value={d.costs.labor_rate} onChange={(v) => setC('labor_rate', v)} step={0.1} prefix="$" suffix="/hr" />
               {parcel && <div className="qrow"><Num label={model === 'subscription' ? 'Min / box' : 'Min / order'} value={d.costs.min_per_order} onChange={(v) => setC('min_per_order', v)} step={0.1} small help="pick, pack, label" /><Num label="Min / addl unit" value={d.costs.min_per_addl_unit} onChange={(v) => setC('min_per_addl_unit', v)} step={0.1} small />{model === 'subscription' && <Num label="Min assembly / box" value={d.costs.min_assembly_per_box} onChange={(v) => setC('min_assembly_per_box', v)} step={0.1} small />}</div>}
               {(model === 'b2b' || model === 'hybrid') && <div className="qrow"><Num label="Min / wholesale order" value={d.costs.min_per_b2b_order} onChange={(v) => setC('min_per_b2b_order', v)} small /><Num label="Min / unit" value={d.costs.min_per_b2b_unit} onChange={(v) => setC('min_per_b2b_unit', v)} step={0.05} small /><Num label="Min / pallet build" value={d.costs.min_per_pallet_build} onChange={(v) => setC('min_per_pallet_build', v)} small /></div>}
               {model === 'fba' && <div className="qrow"><Num label="Min / unit prep" value={d.costs.min_per_fba_unit} onChange={(v) => setC('min_per_fba_unit', v)} step={0.1} small /><Num label="Min / carton" value={d.costs.min_per_carton_out} onChange={(v) => setC('min_per_carton_out', v)} small /><Num label="Prep material / unit" value={d.costs.fba_material} onChange={(v) => setC('fba_material', v)} step={0.01} prefix="$" small /></div>}
@@ -364,7 +621,7 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
                 {m.vasLines.map((l) => <tr key={l.key} className={`vas ${l.amount === 0 ? 'zero' : ''}`}><td>{l.label}<div className="sm">value-added · {l.unit}</div></td><td className="n">{l.qty ? Number(l.qty).toLocaleString() : '—'}</td><td className="n">{l.qty ? money(l.rate) : '—'}</td><td className="n">{money(l.amount)}</td></tr>)}
                 {m.lines.filter((l) => l.key === 'minimum').map((l) => <tr key={l.key} className={l.amount === 0 ? 'zero' : ''}><td>{l.label}</td><td className="n">—</td><td className="n">—</td><td className="n">{money(l.amount)}</td></tr>)}
                 <tr className="sub"><td colSpan={3}>Services</td><td className="n">{money(m.services)}</td></tr>
-                {parcel && <tr><td colSpan={3}>Postage at cost — {vol.toLocaleString()} × {money(d.rates.postage_guarantee_avg || d.inputs.avg_postage)}{Number(d.rates.postage_markup_pct) ? ` + ${d.rates.postage_markup_pct}%` : ''}</td><td className="n">{money(m.postage)}</td></tr>}
+                {parcel && <tr><td colSpan={3}>Postage — {vol.toLocaleString()} × {money(m.postageRate)} + {m.markupPct}%</td><td className="n">{money(m.postage)}</td></tr>}
                 {m.setup.map((l) => <tr key={l.key}><td colSpan={3}>{l.label} <span className="sm">one-time{l.qty > 1 ? ` · ${l.qty} × ${money(l.rate)}` : ''}</span></td><td className="n">{l.amount ? money(l.amount) : 'included'}</td></tr>)}
                 <tr className="tot"><td colSpan={3}>All-in · {money(m.perOrder)} / {unitWord}</td><td className="n">{money(m.allIn + m.setupTotal)}</td></tr>
               </tbody>
@@ -387,9 +644,11 @@ function QuoteDetail({ q, card, onSaved, onErr }) {
         </div>
       </>}
 
+      {tab === 'storage' && <StoragePlan d={d} m={m} setI={setI} setR={setR} oneTime={oneTime} />}
+      {tab === 'transfer' && <TransferPlan t={d.inputs.transfer || {}} set={(k, v) => setI('transfer', { ...(d.inputs.transfer || {}), [k]: v })} />}
       {tab === 'services' && <div className="vaswrap">
         <div className="vashead">
-          <div><div className="lbl">Value-added services</div><p className="sm">Tick what this brand needs. Each line bills at its rate only when it happens; the quantity follows the quote’s volume (× the share where only some orders qualify) or is one you type. Our labor minutes and material cost ride along so contribution stays honest.</p></div>
+          <div><div className="lbl">Value-added services</div>{(d.inputs.vas_interest || []).length > 0 && <p className="sm"><b>The client may want:</b> {d.inputs.vas_interest.map((k) => svc.find((x) => x.key === k)?.label || k).join(', ')}</p>}{d.inputs.vas_notes && <p className="sm"><b>Rep's note:</b> {d.inputs.vas_notes}</p>}<p className="sm">Tick what this brand needs. Each line bills at its rate only when it happens; the quantity follows the quote’s volume (× the share where only some orders qualify) or is one you type. Our labor minutes and material cost ride along so contribution stays honest.</p></div>
           <div className="vastot"><small>Added services / {oneTime ? 'project' : 'month'}</small><b>{money(vasTotal, 0)}</b><span>{m.setupTotal ? `+ ${money(m.setupTotal, 0)} one-time · ` : ''}{svc.filter((s) => s.on).length} on</span></div>
         </div>
         {VAS_GROUPS.map(([gk, gl]) => (
@@ -469,7 +728,7 @@ function RateCard({ card, onSaved, onErr, me }) {
     setBusy(false); if (error) return onErr(error.message); onSaved();
   };
   const printCard = (print) => {
-    const q = { generic: true, id: 'card', company: 'Growing brands', model: 'dtc', inputs: { ...DEFAULT_INPUTS, orders: 500 }, rates: ratesFromCard(d, 500), costs: DEFAULT_COSTS, services: {}, proposal: { ...DEFAULT_PROPOSAL, included: DEFAULT_INCLUDED } };
+    const q = { generic: true, id: 'card', company: 'Growing brands', model: 'dtc', inputs: { ...DEFAULT_INPUTS, orders: 500 }, rates: ratesFromCard(d, 500), costs: DEFAULT_COSTS, services: {}, proposal: { ...DEFAULT_PROPOSAL, standardCard, included: DEFAULT_INCLUDED } };
     if (!openProposal(q, { print })) onErr('Your browser blocked the new tab — allow pop-ups and try again.');
   };
   const ex = d.extras || {};
@@ -510,7 +769,7 @@ function RateCard({ card, onSaved, onErr, me }) {
           <div className="qrow"><Num label="B2B order" value={ex.b2b_order ?? 5.5} onChange={(v) => setEx('b2b_order', v)} step={0.25} prefix="$" small /><Num label="B2B unit" value={ex.b2b_unit ?? 0.4} onChange={(v) => setEx('b2b_unit', v)} step={0.05} prefix="$" small /><Num label="Pallet build" value={ex.pallet_build ?? 18} onChange={(v) => setEx('pallet_build', v)} prefix="$" small /></div>
           <div className="qrow"><Num label="Box assembly" value={ex.assembly ?? 1.25} onChange={(v) => setEx('assembly', v)} step={0.05} prefix="$" suffix="/box" small help="subscription drops" /><Num label="FBA prep" value={ex.fba_prep ?? 0.6} onChange={(v) => setEx('fba_prep', v)} step={0.05} prefix="$" suffix="/unit" small /><Num label="FBA carton" value={ex.fba_carton ?? 2.5} onChange={(v) => setEx('fba_carton', v)} step={0.25} prefix="$" small /></div>
           <div className="qrow"><Num label="Kitting / projects" value={ex.kitting_hr ?? 40} onChange={(v) => setEx('kitting_hr', v)} prefix="$" suffix="/hr" small /><Num label="Per kit" value={ex.kit_rate ?? 1.5} onChange={(v) => setEx('kit_rate', v)} step={0.05} prefix="$" small /></div>
-          <div className="qrow"><Num label="Monthly minimum" value={d.monthly_minimum} onChange={(v) => set('monthly_minimum', v)} prefix="$" small /><Num label="Waived months" value={d.minimum_waived_months ?? 2} onChange={(v) => set('minimum_waived_months', v)} small /><Num label="Setup" value={ex.setup ?? 0} onChange={(v) => setEx('setup', v)} prefix="$" small /><Num label="Postage markup" value={d.postage_markup_pct ?? 0} onChange={(v) => set('postage_markup_pct', v)} suffix="%" small help="0 = at cost" /></div>
+          <div className="qrow"><Num label="Monthly minimum" value={d.monthly_minimum} onChange={(v) => set('monthly_minimum', v)} prefix="$" small /><Num label="Waived months" value={d.minimum_waived_months ?? 2} onChange={(v) => set('minimum_waived_months', v)} small /><Num label="Setup" value={ex.setup ?? 0} onChange={(v) => setEx('setup', v)} prefix="$" small /><Num label="Postage markup" value={d.postage_markup_pct ?? 0} onChange={(v) => set('postage_markup_pct', v)} suffix="%" small help="0 = no markup" /></div>
           <div className="lbl">Notes</div>
           <textarea className="notes" rows={5} value={d.notes || ''} onChange={(e) => set('notes', e.target.value)} />
         </section>

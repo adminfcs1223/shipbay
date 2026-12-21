@@ -1998,3 +1998,65 @@ table.cv-acctable tr.total td { background: var(--bg); border-top: 1.5px solid v
 }
 .ad-panelhead { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .ad-panelhead small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.shiptbl td { padding: 4px 6px; } .shiptbl input[type=number] { min-width: 64px; }
+/* Tall modals (the new quote form) scroll inside themselves; the page behind stays put (Derek, 2026-12-21). */
+.overlay { overflow-y: auto; overscroll-behavior: contain; }
+.modal { max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; }
+body:has(.overlay) { overflow: hidden; }
+.kpis > div > span { display: block; }
+/* Deal brands before contracts are signed (2026-12-21): pages other than Contracts are grayed out */
+.sidenav .navitem.locked, .sidenav .navitem:disabled { opacity: .38; cursor: not-allowed; pointer-events: none; }
+.btn-sm.danger { color: #B3261E; border-color: rgba(179, 38, 30, .35); }
+.btn-sm.danger:hover:not(:disabled) { background: #B3261E; color: #fff; border-color: #B3261E; }
+.contracts-tbl { width: calc(100% - 40px); margin: 10px 20px 16px; border-collapse: collapse; }
+.contracts-tbl td { padding: 12px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+.contracts-tbl td:first-child { padding-left: 0; }
+/* ShipHero invite form */
+.invitegrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.invitegrid .field.wide { grid-column: 1 / -1; }
+/* Setup & integrations checklist */
+.setupcheck { list-style: none; margin: 0; padding: 0; }
+.setupcheck li { display: flex; align-items: center; gap: 16px; padding: 18px 4px; border-top: 1px solid var(--line, #E6E4DE); }
+.setupcheck li:first-child { border-top: 0; }
+.setupcheck .mark { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #CFCBC2; display: grid; place-items: center; flex: none; }
+.setupcheck li.ok .mark { background: #1E9E5A; border-color: #1E9E5A; color: #fff; }
+.setupcheck .mark svg { width: 18px; height: 18px; }
+.setupcheck b { display: block; font-size: 17px; }
+.setupcheck small { color: #6B7280; font-size: 14px; }
+/* Freight quote requests */
+.freightq { list-style: none; margin: 0; padding: 0; }
+.freightq li { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 16px 0; border-top: 1px solid var(--line, #E6E4DE); }
+.freightq li:first-child { border-top: 0; }
+.freightq .fq-main { display: flex; flex-direction: column; gap: 3px; }
+.freightq .fq-main b { font-size: 17px; }
+.freightq .fq-main small { color: #6B7280; font-size: 13.5px; }
+.freightq .fq-note { font-style: italic; }
+.freightq .fq-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.checkline { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 10px 0 4px; }
+.invlines input { width: 100%; border: 1px solid #DDD9D0; border-radius: 8px; padding: 9px 10px; font: inherit; background: #fff; }
+/* Derek 2026-12-21: no summary numbers in page headers, anywhere. */
+.cv-head .cv-ticker, .pagehead > .glance { display: none !important; }
+/* Freight quote form (LTL fields, 2026-12-21) */
+.fr-unit { border: 1px solid var(--line, #e5e3de); border-radius: 10px; padding: 14px 16px; margin: 10px 0; }
+.fr-unithead, .fr-comhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.fr-unithead span, .fr-comhead span { display: flex; gap: 8px; align-items: center; }
+.fr-comhead { margin-top: 10px; font-weight: 600; font-size: 13px; }
+.fr-row { display: grid; gap: 10px; }
+.fr-row.u { grid-template-columns: 1.4fr .8fr .8fr 1.4fr 1fr 1fr 1fr; }
+.fr-row.c { grid-template-columns: 1.4fr .9fr 1fr 1fr 1fr .8fr 1.6fr; }
+.fr-row .field input, .fr-row .field select { width: 100%; }
+.fr-parties { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 8px 0; }
+.fr-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin: 6px 0 12px; }
+@media (max-width: 900px) { .fr-row.u, .fr-row.c, .fr-parties { grid-template-columns: 1fr 1fr; } }
+/* Delivery detail (2026-12-21) */
+tr.clickrow { cursor: pointer; }
+tr.clickrow:hover td { background: rgba(15, 27, 42, .03); }
+.mv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 20px; margin-top: 10px; }
+.mv-row { display: flex; flex-direction: column; gap: 2px; }
+.mv-row span { font-size: 12px; color: var(--muted); }
+.mv-notes { white-space: pre-wrap; line-height: 1.5; background: #F7F6F3; border-radius: 8px; padding: 12px 14px; max-height: 320px; overflow: auto; }
+.drop-picks { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; border: 1px solid #e5e3de; border-radius: 8px; }
+.drop-picks li button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #efede8; padding: 9px 12px; cursor: pointer; }
+.drop-picks li button span { font-size: 12px; color: var(--muted); grid-column: 1; }
+.drop-picks li button i { font-style: normal; color: var(--orange, #FF6B15); grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; }
+.drop-picks li button:hover { background: #F7F6F3; }

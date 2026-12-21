@@ -21,15 +21,16 @@ export const isOneTime = (model) => model === 'launch' || model === 'project';
 const PARCEL = ['dtc', 'hybrid', 'subscription', 'launch'];
 
 export const DEFAULT_INPUTS = {
-  orders: 500, units_per_order: 1.2, pallets: 4, shelves: 10, bins: 0, inbound_pallets: 2, inbound_cartons: 10, returns: 10, intl_share: 0.02,
+  orders: 500, units_per_order: 1, pallets: 4, shelves: 10, bins: 0, inbound_pallets: 2, inbound_cartons: 10, returns: 10, intl_share: 0.02,
   packaging: 'shipbay', box_share: 0.2, avg_postage: 7.5, current_cost: null,
   b2b_orders: 0, b2b_units_per_order: 24, pallets_out: 0, cartons_out: 0, pallet_moves: 0,
   batch_share: 0, batch_days: 0, drops_per_month: 1, storage_months: 1, kits: 0, materials: 0,
   // rate card v2 (2026-10-30): storage by pallet size, receiving per SKU, labeling
   pallets_60: 0, pallets_72: 0, half_pallets: 0, inbound_addl_skus: 0, inbound_mixed_pallets: 0, label_units: 0, skus: 0,
 };
+// Labor (Derek, 2026-12-21): $17/hr wage, $19/hr labor rate with payroll costs. Was $22.40.
 export const DEFAULT_COSTS = {
-  labor_rate: 22.40, min_per_order: 3.5, min_per_addl_unit: 0.5, min_per_pallet_in: 30, min_per_carton_in: 3, min_per_return: 6,
+  labor_rate: 19, min_per_order: 3.5, min_per_addl_unit: 0.5, min_per_pallet_in: 30, min_per_carton_in: 3, min_per_return: 6,
   min_per_b2b_order: 12, min_per_b2b_unit: 0.15, min_assembly_per_box: 1.5, min_per_pallet_build: 20, min_per_fba_unit: 0.6, min_per_carton_out: 4, min_per_pallet_move: 10, min_per_kit: 3,
   pack_cost_mailer: 0.12, pack_cost_box_single: 0.62, pack_cost_box_double: 0.90, dunnage_per_order: 0.06, pallet_wrap_cost: 2.5, fba_material: 0.06,
   space_cost_pallet: 26, space_cost_shelf: 5, space_cost_bin: 1.25, overhead_per_month: 60, postage_cost_avg: 7.5,
@@ -37,6 +38,8 @@ export const DEFAULT_COSTS = {
 };
 
 /** Rate card v2 — "only pay for what you use" (2026-10-30). Mirrors the row in rate_cards; used when no card is loaded. */
+/** The standard card to quote from: the rate_cards row once it is v3, otherwise the v3 card in code. */
+export const standardCard = (card) => (card && /v3/i.test(card.label || '') ? card : RATE_CARD_V3);
 export const RATE_CARD_V2 = {
   label: 'ShipBay rate card v2', scope: 'standard', status: 'current',
   tiers: [{ label: 'Launch', max_orders: 1000, pick_first: 1.95, pick_addl: 0.45 }, { label: 'Growth', max_orders: 5000, pick_first: 1.80, pick_addl: 0.45 }, { label: 'Scale', max_orders: null, pick_first: 1.65, pick_addl: 0.45 }],
@@ -45,6 +48,17 @@ export const RATE_CARD_V2 = {
   extras: { mailer_included: true, box_packout: 2.5, returns_addl: 0.5, b2b_order: 5.5, b2b_unit: 0.4, pallet_build: 18, fba_prep: 0.6, fba_carton: 2.5, kitting_hr: 40, kit_rate: 1.5, insert: 0.1, gift_wrap: 2.5, fragile: 1,
     storage_pallet_60: 20, storage_pallet_72: 24, storage_half: 12, storage_min: 10, storage_aged_cuft: 0.1, receiving_addl_sku: 5, receiving_mixed: 60, receiving_carton_min: 10, blind_receipt: 15, sku_label: 0.25,
     batch_drop: 0.95, batch_drop_small: 1.10, batch_drop_large: 0.85, batch_addl: 0.15, container_20: 350, container_40: 500, floor_loaded: 150, counts_hr: 40, setup: 0 },
+};
+/** Rate card v3 (live on the site 2026-11-22; Derek's line-by-line review 2026-12-19). Used until a v3 row is in rate_cards.
+ *  B2B / FBA / kitting / extras (b2b_order … counts_hr) are kept as listed but flagged: not serving B2B clients yet, needs more investigation. */
+export const RATE_CARD_V3 = {
+  ...RATE_CARD_V2, label: 'ShipBay rate card v3',
+  storage_shelf: 9, storage_bin: 3, monthly_minimum: 300, minimum_waived_months: 0, storage_waived_months: 0,
+  packaging_box_single: 0, packaging_box_double: 0,
+  extras: { ...RATE_CARD_V2.extras, box_packout: null, packaging_quoted: true, kitting_hr: 60, hourly_increment_min: 10, kit_rate: 0,
+    storage_aged_pct: 10, oversize_cuft: 0.4, oversize_min: 30, container_cartons_20: 500, container_cartons_40: 1000, container_carton_over: 0.35,
+    setup: 500, setup_waived_on_term: 12, account_fee: 125, escalator_pct: 3, escalator_baseline: 750000,
+    cancel_fee: 4, manual_entry: 4, priority: 5, edi_setup: 3000, counts_hr: 40, b2b_review: true },
 };
 /** batch-drop rate for a drop size (boxes in one drop) */
 export const batchRate = (ex, boxesPerDrop) => (boxesPerDrop >= 5000 ? n(ex.batch_drop_large, 0.85) : boxesPerDrop < 3000 ? n(ex.batch_drop_small, 1.10) : n(ex.batch_drop, 0.95));
@@ -57,13 +71,13 @@ export function ratesFromCard(card, orders, model = 'dtc', drops = 1) {
   const sub = model === 'subscription' && ex.batch_drop != null;
   return {
     tier: sub ? 'Batch drop' : t.label, pick_first: sub ? batchRate(ex, Math.round(orders / Math.max(1, drops))) : Number(t.pick_first), pick_addl: sub ? n(ex.batch_addl, 0.15) : Number(t.pick_addl),
-    mailer: ex.mailer_included ? 0 : Number(card.packaging_mailer ?? 0.20), box_single: Number(card.packaging_box_single), box_double: Number(card.packaging_box_double), box_packout: ex.box_packout != null ? Number(ex.box_packout) : undefined,
+    mailer: ex.mailer_included ? 0 : Number(card.packaging_mailer ?? 0.20), box_single: Number(card.packaging_box_single), box_double: Number(card.packaging_box_double), box_packout: ex.box_packout != null ? Number(ex.box_packout) : undefined, packaging_quoted: !!ex.packaging_quoted, account_fee: n(ex.account_fee, 0), escalator_pct: n(ex.escalator_pct, 0), escalator_baseline: n(ex.escalator_baseline, 0), storage_aged_pct: n(ex.storage_aged_pct, 0), setup_full: n(ex.setup, 0), setup_waived_on_term: n(ex.setup_waived_on_term, 0), b2b_review: !!ex.b2b_review,
     storage_pallet_60: ex.storage_pallet_60 != null ? Number(ex.storage_pallet_60) : undefined, storage_pallet_72: ex.storage_pallet_72 != null ? Number(ex.storage_pallet_72) : undefined, storage_half: ex.storage_half != null ? Number(ex.storage_half) : undefined, storage_min: n(ex.storage_min, 0),
     receiving_addl_sku: n(ex.receiving_addl_sku, 0), receiving_mixed: n(ex.receiving_mixed, 0), sku_label: n(ex.sku_label, 0),
     storage_pallet: Number(card.storage_pallet), storage_shelf: Number(card.storage_shelf), storage_bin: Number(card.storage_bin), storage_waived_months: Number(card.storage_waived_months ?? 0),
     receiving_pallet: Number(card.receiving_pallet), receiving_carton: Number(card.receiving_carton), receiving_waived_months: 0,
     returns: Number(card.returns_fee), returns_addl: Number(ex.returns_addl ?? 0.5), intl: Number(card.intl_surcharge),
-    minimum: Number(card.monthly_minimum), minimum_waived_months: Number(card.minimum_waived_months ?? 2), postage_markup_pct: Number(card.postage_markup_pct ?? 0), postage_guarantee_avg: card.postage_guarantee_avg ? Number(card.postage_guarantee_avg) : null,
+    minimum: Number(card.monthly_minimum), minimum_waived_months: Number(card.minimum_waived_months ?? 0), postage_markup_pct: Number(card.postage_markup_pct ?? 0), postage_guarantee_avg: card.postage_guarantee_avg ? Number(card.postage_guarantee_avg) : null,
     b2b_order: Number(ex.b2b_order ?? 5.5), b2b_unit: Number(ex.b2b_unit ?? 0.4), pallet_build: Number(ex.pallet_build ?? 18),
     assembly: Number(ex.assembly ?? 1.25), fba_prep: Number(ex.fba_prep ?? 0.6), fba_carton: Number(ex.fba_carton ?? 2.5), pallet_move: Number(ex.pallet_move ?? 12),
     project_hr: Number(ex.kitting_hr ?? 40), kit_rate: Number(ex.kit_rate ?? 1.5), setup: Number(ex.setup ?? 0),
@@ -98,12 +112,13 @@ export const VAS = [
   { key: 'routing', group: 'b2b', label: 'Retailer routing-guide compliance', desc: 'UCC-128 / GS1 carton labels, packing lists and ASN data to the retailer’s routing guide — chargeback protection.', basis: 'b2b_order', unit: 'per wholesale order', price: 4.50, min: 6, mat: 0.20 },
   { key: 'edi', group: 'b2b', label: 'EDI document handling', desc: '850 / 856 / 810 documents handled through your EDI provider, per order.', basis: 'b2b_order', unit: 'per wholesale order', price: 2.00, min: 2, mat: 0 },
   { key: 'freight_booking', group: 'b2b', label: 'LTL / freight booking & BOL', desc: 'We quote, book and tender LTL or FTL freight on your behalf and prepare the bill of lading.', basis: 'each', unit: 'per shipment', price: 15, min: 15, mat: 0 },
-  { key: 'same_day', group: 'speed', label: 'Extended same-day cutoff (3 pm ET)', desc: 'Orders in by 3 pm ship the same day, instead of our standard 1 pm cutoff.', basis: 'order', unit: 'per order', price: 0.20, min: 0.1, mat: 0 },
-  { key: 'rush', group: 'speed', label: 'Priority handling on flagged orders', desc: 'Orders you tag as priority jump the queue and ship within two hours of release.', basis: 'order', unit: 'per flagged order', price: 2.50, min: 1.5, mat: 0, share: 0.05 },
+  { key: 'same_day', group: 'speed', label: 'Extended same-day cutoff (3 pm ET)', desc: 'Orders in by 3 pm ship the same day, instead of our standard 2 pm cutoff.', basis: 'order', unit: 'per order', price: 0.20, min: 0.1, mat: 0 },
+  { key: 'rush', group: 'speed', label: 'Priority handling on flagged orders', desc: 'Orders you tag as priority jump the queue and ship within two hours of release.', basis: 'order', unit: 'per flagged order', price: 5, min: 1.5, mat: 0, share: 0.05 },
+  { key: 'cancel', group: 'speed', label: 'Order cancellation after picking starts', desc: 'An order pulled back after it has been released to the floor.', basis: 'each', unit: 'per order', price: 4, min: 3, mat: 0 },
+  { key: 'manual_entry', group: 'speed', label: 'Manual order entry', desc: 'Orders sent by email or spreadsheet that we key in by hand.', basis: 'each', unit: 'per order', price: 4, min: 3, mat: 0 },
   { key: 'saturday', group: 'speed', label: 'Saturday processing', desc: 'A Saturday shift so Friday-evening orders ship before Monday.', basis: 'each', unit: 'per Saturday', price: 95, min: 180, mat: 0 },
   { key: 'peak', group: 'speed', label: 'Peak-season capacity guarantee', desc: 'Reserved labor and dock space for November–December at your forecast volume, no surge pricing.', basis: 'month', unit: 'per month (Nov–Dec)', price: 150, min: 0, mat: 0 },
   { key: 'intl_docs', group: 'speed', label: 'International customs documentation', desc: 'Commercial invoice, HS codes and electronic customs data for every international parcel.', basis: 'order', unit: 'per international order', price: 1.50, min: 2, mat: 0, share: 0.02 },
-  { key: 'climate', group: 'account', label: 'Climate-controlled storage', desc: 'Temperature-controlled positions for chocolate, cosmetics, candles or vinyl.', basis: 'pallet', unit: 'per pallet / month', price: 8, min: 0, mat: 4 },
   { key: 'account_mgr', group: 'account', label: 'Weekly account review call', desc: 'A standing 20-minute call with your account lead: volumes, exceptions, what’s coming.', basis: 'month', unit: 'per month', price: 0, min: 90, mat: 0 },
   { key: 'reporting', group: 'account', label: 'Custom reporting & data exports', desc: 'Scheduled exports or a custom report built around your finance or ops needs.', basis: 'month', unit: 'per month', price: 50, min: 60, mat: 0 },
   { key: 'photography', group: 'account', label: 'Product photography at receiving', desc: 'Clean white-background photos of each new SKU as it arrives, for your listings and our pick accuracy.', basis: 'each', unit: 'per SKU', price: 12, min: 10, mat: 0 },
@@ -117,28 +132,27 @@ export const VAS_BY_KEY = Object.fromEntries(VAS.map((v) => [v.key, v]));
 export const INCLUDED = [
   { key: 'portal', label: 'Real-time client portal', desc: 'Inventory, orders, tracking and documents in one place, updated as we work.' },
   { key: 'integrations', label: 'Store & marketplace integrations', desc: 'Shopify, Veeqo, Amazon, TikTok Shop and more. Orders flow in and tracking flows back automatically.' },
-  { key: 'rate_shopping', label: 'Carrier rate shopping, billed at cost', desc: 'Every label shopped across USPS, UPS and FedEx at our negotiated rates. You pay what we pay.' },
-  { key: 'same_day', label: 'Same-day shipping on orders by 1 pm ET', desc: 'Released orders in by 1 pm go out that afternoon, Monday to Friday.' },
-  { key: 'mailer', label: 'Standard poly mailer & dunnage', desc: 'Our standard mailer, tape and void fill are built into the pick & pack rate.' },
+  { key: 'rate_shopping', label: 'Carrier rate shopping', desc: 'Every label shopped across USPS, UPS and FedEx for the best rate on each parcel.' },
+  { key: 'same_day', label: 'Same-day shipping on orders by 2 pm ET', desc: 'Released orders in by 2 pm go out that afternoon, Monday to Friday.' },
   { key: 'slip', label: 'Branded packing slip', desc: 'Printed from your own template, or ours with your logo, in every order.' },
   { key: 'validation', label: 'Address validation', desc: 'Bad addresses caught before a label is bought, not after a return.' },
   { key: 'cycle_counts', label: 'Cycle counts & monthly reconciliation', desc: 'Ongoing counts with a monthly inventory statement you can hand to your accountant.' },
   { key: 'returns_log', label: 'Returns received & logged within one business day', desc: 'You see the return, the reason and the condition before the customer asks.' },
   { key: 'contact', label: 'A named point of contact', desc: 'One person who knows your account and answers the phone.' },
   { key: 'no_contract', label: 'Month-to-month', desc: 'No long-term contract. Thirty days’ written notice ends the agreement.' },
-  { key: 'no_setup', label: 'No setup fee', desc: 'Onboarding, integration and your first 100 SKUs are included.' },
+  { key: 'no_setup', label: 'Setup fee waived on a 12-month term', desc: 'Onboarding, integration and your first 100 SKUs, at no charge when you sign for twelve months.' },
   { key: 'insurance', label: 'Insured, climate-stable warehouse', desc: 'Sprinklered, alarmed and monitored, 15 minutes from the NJ Turnpike and I-287.' },
   { key: 'reporting', label: 'Monthly statement', desc: 'One itemized invoice: every order, every unit, every fee, exportable to CSV.' },
 ];
-export const DEFAULT_INCLUDED = ['portal', 'integrations', 'rate_shopping', 'same_day', 'mailer', 'slip', 'validation', 'cycle_counts', 'returns_log', 'contact', 'no_contract', 'no_setup'];
+export const DEFAULT_INCLUDED = ['portal', 'integrations', 'rate_shopping', 'same_day', 'slip', 'validation', 'cycle_counts', 'returns_log', 'contact', 'no_contract'];
 
 export const DEFAULT_PROPOSAL = {
   title: 'Fulfillment proposal',
-  intro: 'Thanks for walking us through {company}. Below is exactly what it would cost to run your fulfillment from our Hillsborough, New Jersey warehouse at around {volume} — every rate, what’s included, and a worked example of a typical month so there are no surprises on the first invoice.\n\nWe built ShipBay for brands your size. You get the same integrations and carrier rates the big 3PLs offer, without the minimums, the surcharges or the ticket queue. If something below doesn’t fit the way you operate, tell us and we’ll change it.',
+  intro: 'Thanks for walking us through {company}. Below is how we’d run your fulfillment from our Hillsborough, New Jersey warehouse at around {volume} — how we’d run it, what’s included, every rate, and how we move your inventory here and get you live fast.\n\nWe built ShipBay for brands your size. You get the same integrations and carrier rates the big 3PLs offer, without the minimums, the surcharges or the ticket queue. If something below doesn’t fit the way you operate, tell us and we’ll change it.',
   highlights: [],
   valid_days: 30,
-  payment_terms: 'Fulfillment and storage are invoiced monthly in arrears, due net 15. Postage is invoiced weekly at our carrier cost with no markup.',
-  term: 'Month-to-month. Either side may end the agreement with thirty days’ written notice; we return your inventory at the pallet rate with no exit fee.',
+  payment_terms: 'Fulfillment and storage are invoiced monthly in arrears, due net 15. Postage is invoiced weekly.',
+  term: 'Month-to-month, or a 12-month term that waives the onboarding fee. Either side may end a month-to-month agreement with thirty days’ written notice; we return your inventory at the pallet rate with no exit fee. Rates adjust 3% each year on the agreement anniversary.',
   included: DEFAULT_INCLUDED,
   show_postage: true, show_example: true, show_phases: true, show_batch: true, signature: true,
   prepared_by: 'Derek Harrison', prepared_title: 'Founder, ShipBay', prepared_email: 'derekh@shipbay3pl.com', prepared_phone: '',
@@ -192,7 +206,10 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
   const cartonsOut = model === 'fba' ? n(i.cartons_out) : 0;
   const moves = model === 'storage' ? n(i.pallet_moves) : 0;
   const units = parcel ? Math.round(dtc * upo) : model === 'b2b' ? Math.round(b2b * b2bUpo) : model === 'fba' ? fbaUnits : 0;
-  const postageRate = n(r.postage_guarantee_avg, n(i.avg_postage));
+  const est = postageEstimate(i.shipping);
+  const postageRate = n(r.postage_guarantee_avg) || est.rate || n(i.avg_postage);
+  const postageSource = n(r.postage_guarantee_avg) ? 'guarantee' : est.rate ? est.source : 'average';
+  const markupPct = n(r.postage_markup_pct) || POSTAGE_MARKUP_DEFAULT;
 
   const lines = [];
   const add = (key, label, qty, rate, note) => { const amount = r2(qty * rate); lines.push({ key, label, qty, rate, amount, note }); return amount; };
@@ -208,6 +225,7 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
   if (kits) add('kits', 'Kits assembled', kits, n(r.kit_rate));
   if (model === 'project' && n(i.materials) > 0) add('materials', 'Materials — at cost', 1, n(i.materials));
   if (shipbayPack) { if (mailers && n(r.mailer) > 0) add('mailer', 'Poly mailers', mailers, n(r.mailer)); if (boxes) add('box', r.box_packout != null ? 'Box pack-out — box, fill & tape' : 'Shipper boxes', boxes, n(r.box_packout, n(r.box_single))); }
+  if (shipbayPack && r.packaging_quoted && boxes) { const bl = lines.find((l) => l.key === 'box'); if (bl && !bl.amount) bl.label = 'Box packaging we supply — quoted separately'; }
   else if (parcel) lines.push({ key: 'pack', label: 'Packaging — client-supplied', qty: 0, rate: 0, amount: 0 });
   const mo = oneTime && months > 1 ? ` (${months} months)` : '';
   if (waived('storage')) lines.push({ key: 'storage', label: `Storage — waived (first ${n(r.storage_waived_months)} months)`, qty: pallets + shelves + bins, rate: 0, amount: 0 });
@@ -249,8 +267,9 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
     if (!waived('minimum') && min > services) { const top = r2(min - services); minimumLine = { key: 'minimum', label: 'Monthly minimum top-up', qty: 1, rate: top, amount: top }; services = min; }
     else if (waived('minimum') && min > 0) minimumLine = { key: 'minimum', label: `Monthly minimum — waived (first ${n(r.minimum_waived_months)} months)`, qty: 0, rate: 0, amount: 0 };
   }
+  if (!oneTime && n(r.account_fee) > 0) { lines.push({ key: 'account_fee', label: 'Account fee', qty: 1, rate: n(r.account_fee), amount: n(r.account_fee) }); services = r2(services + n(r.account_fee)); }
   const setupTotal = r2(setup.reduce((s, l) => s + l.amount, 0));
-  const postage = parcel ? r2(orders * postageRate * (1 + n(r.postage_markup_pct) / 100)) : 0;
+  const postage = parcel ? r2(orders * postageRate * (1 + markupPct / 100)) : 0;
   const allIn = r2(services + postage);
 
   // ShipBay side
@@ -263,7 +282,7 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
   const packaging = r2(mailers * c.pack_cost_mailer + boxes * c.pack_cost_box_single + dtc * c.dunnage_per_order + palletsOut * c.pallet_wrap_cost + fbaUnits * c.fba_material + vasMaterials + (model === 'project' ? n(i.materials) : 0));
   const space = r2(((pallets + p60 * 1.1 + p72 * 1.25 + half * 0.5) * c.space_cost_pallet + shelves * c.space_cost_shelf + bins * c.space_cost_bin) * months);
   const overhead = n(c.overhead_per_month);
-  const postageCost = parcel ? r2(orders * n(c.postage_cost_avg, postageRate)) : 0;
+  const postageCost = parcel ? r2(orders * postageRate) : 0;
   const postageMargin = r2(postage - postageCost);
   const cost = { labor, packaging, space, overhead, total: r2(labor + packaging + space + overhead) };
 
@@ -279,9 +298,12 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
     batch = { orders: perDrop, drops: model === 'launch' ? 1 : drops, hours: r2(bh), perDay: r2(perDay), headcount: Math.max(1, Math.ceil(perDay / 7.5)), ordersPerDay: Math.round(perDrop / days), days, trickle: Math.round(dtc * (1 - share)) };
   }
   const contribution = r2(services - cost.total + postageMargin);
+  // Quote summary (Derek, 2026-12-21): services, shipping, fees tacked on, then total revenue and profit.
+  const FEE_KEYS = ['account_fee', 'intl', 'storage_min'];
+  const fees = r2(lines.filter((l) => FEE_KEYS.includes(l.key)).reduce((s, l) => s + l.amount, 0) + (minimumLine?.amount || 0));
   const per = orders || 1;
-  return { model, oneTime, phase, orders, lines: minimumLine ? [...lines, minimumLine] : lines, vasLines, setup, setupTotal, services, postage, allIn,
-    perOrder: r2(allIn / per), servicesPerOrder: r2(services / per), cost, batch, postageMargin, contribution, margin: services ? contribution / services : 0,
+  return { model, oneTime, phase, orders, lines: minimumLine ? (() => { const a = lines.filter((l) => l.key !== 'account_fee'); const f = lines.find((l) => l.key === 'account_fee'); return f ? [...a, minimumLine, f] : [...a, minimumLine]; })() : lines, vasLines, setup, setupTotal, services, postage, allIn,
+    perOrder: r2(allIn / per), servicesPerOrder: r2(services / per), fees, servicesOnly: r2(services - fees), postageCost, postageRate, postageSource, postageEst: est, markupPct, cost, batch, postageMargin, contribution, margin: services ? contribution / services : 0,
     laborHours: r2(laborHours), laborPerOrder: r2(labor / per), costPerOrder: r2(cost.total / per), units,
     vsCurrent: i.current_cost ? r2(n(i.current_cost) - allIn) : null };
 }
@@ -328,3 +350,52 @@ export const BENCHMARK_SOURCES = [
 export const money = (v, d = 2) => (v == null || Number.isNaN(Number(v)) ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(Number(v)).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`);
 export const pct = (v) => (v == null || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(0)}%`);
 export const fmtVol = (q, v) => `${Number(v || 0).toLocaleString()} ${MODEL[modelOf(q)].unit}${isOneTime(modelOf(q)) ? '' : '/mo'}`;
+
+/* ---------- postage per parcel from the quote's shipping info (Derek, 2026-12-21: "not just a 7.50") ----------
+ * Order of use: real carrier rates fetched on the Shipping tab (average of the cheapest rate per SKU to a near, mid and far
+ * address); else an estimate from each SKU's weight and box size on USPS Ground Advantage commercial pricing, weighted by
+ * where their orders go from Hillsborough, NJ; else what they say they pay today. The estimate table is approximate (2026
+ * commercial, sub-pound priced at the 15.99 oz tier) and is replaced by real rates as soon as a carrier account answers.
+ * Markup is 5% for now unless a quote sets its own. */
+export const POSTAGE_MARKUP_DEFAULT = 5;
+const GA_WEIGHTS = [1, 2, 3, 4, 5, 10, 15, 20];
+const GA = { // zones 1-2, 3, 4, 5, 6, 7, 8
+  1: [6.40, 6.55, 6.75, 7.00, 7.45, 7.90, 8.55], 2: [7.10, 7.40, 7.80, 8.60, 9.80, 10.90, 12.30],
+  3: [7.60, 8.00, 8.70, 9.90, 11.70, 13.30, 15.30], 4: [8.10, 8.60, 9.60, 11.30, 13.70, 15.80, 18.40],
+  5: [8.70, 9.30, 10.60, 12.70, 15.70, 18.40, 21.60], 10: [11.80, 13.20, 15.80, 20.20, 25.80, 31.60, 37.50],
+  15: [15.00, 17.20, 21.20, 27.70, 35.80, 44.70, 53.40], 20: [18.50, 21.40, 26.80, 35.30, 45.90, 57.90, 69.40],
+};
+const ZONE_MIX = { // share of orders by zone from NJ
+  nationwide: [0.12, 0.12, 0.20, 0.18, 0.10, 0.10, 0.18],
+  east: [0.35, 0.25, 0.20, 0.10, 0.05, 0.03, 0.02],
+  west: [0.03, 0.04, 0.08, 0.10, 0.10, 0.15, 0.50],
+};
+function zoneMix(regions) {
+  const t = String(regions || '').toLowerCase();
+  if (/west|california|\bca\b|pacific|seattle|oregon|arizona|nevada/.test(t) && !/nation|all over|everywhere/.test(t)) return ZONE_MIX.west;
+  if (/east|northeast|new york|\bny\b|\bnj\b|new jersey|tri-?state|local|mid-?atlantic|boston|philadelphia/.test(t) && !/nation|all over|everywhere/.test(t)) return ZONE_MIX.east;
+  return ZONE_MIX.nationwide;
+}
+function gaPrice(lb, z) {
+  const w = Math.max(1, Math.ceil(lb));
+  if (w <= 20) {
+    const hi = GA_WEIGHTS.find((x) => x >= w); const lo = [...GA_WEIGHTS].reverse().find((x) => x <= w);
+    if (hi === lo) return GA[hi][z];
+    return GA[lo][z] + (GA[hi][z] - GA[lo][z]) * (w - lo) / (hi - lo);
+  }
+  return GA[20][z] + (GA[20][z] - GA[15][z]) / 5 * (w - 20);
+}
+export function postageEstimate(ship) {
+  const s = ship || {};
+  const got = (s.rates?.results || []).map((x) => Number(x?.cheapest?.cost)).filter((v) => v > 0);
+  if (got.length) return { rate: r2(got.reduce((a, v) => a + v, 0) / got.length), source: 'carrier', carrier: s.rates.source || 'carrier' };
+  const skus = (s.skus || []).filter((x) => Number(x.weight) > 0);
+  if (!skus.length) return { rate: 0, source: null };
+  const mix = zoneMix(s.regions);
+  const per = skus.map((x) => {
+    const vol = (Number(x.l) || 0) * (Number(x.w) || 0) * (Number(x.h) || 0);
+    const billable = Math.max(Number(x.weight), vol > 1728 ? vol / 166 : 0);
+    return { name: x.name, billable: r2(billable), rate: r2(mix.reduce((a, share, z) => a + share * gaPrice(billable, z), 0)) };
+  });
+  return { rate: r2(per.reduce((a, x) => a + x.rate, 0) / per.length), source: 'estimate', per };
+}

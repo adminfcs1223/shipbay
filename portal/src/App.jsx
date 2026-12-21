@@ -15,11 +15,12 @@ import ClientAccuracy from './pages/ClientAccuracy';
 import ClientAlerts from './pages/ClientAlerts';
 import AdminHome from './pages/AdminHome';
 import AdminClients from './pages/AdminClients';
+import Quotes from './pages/Quotes';
 import { AdminClientSettings, AdminClientDocuments, AdminClientBilling } from './pages/AdminClient';
-import WmsWindow from './pages/WmsWindow';
+import ShipHeroWindow from './pages/ShipHeroWindow';
+import { OrgOnboarding, SetupIntegrations } from './pages/Onboarding';
+import DealContracts from './pages/DealContracts';
 import Owner from './pages/owner/Owner';
-import SalesDesk from './pages/SalesDesk';
-import ApptSetting from './pages/ApptSetting';
 import VersionWatch from './VersionWatch';
 import { PageHelp } from './shared';
 
@@ -230,17 +231,30 @@ const Ico = {
 // Opening a client shows that client's own portal pages with the ShipBay-only controls switched on (me.admin), plus Billing.
 const STAFF_NAV = [
   { key: 'ahome', label: 'Home', icon: Ico.home, page: AdminHome },
-  { key: 'clients', label: 'Clients', icon: Ico.admin, page: AdminClients },
+  { key: 'clients', label: 'My Clients', icon: Ico.admin, page: AdminClients },
+  // Deals (Derek, 2026-12-21): quotes reps submit land here; the manager builds the advanced quote, VAS, storage plan and proposal.
+  // Under a Manager heading (Derek, 2026-12-21).
+  { group: 'Manager', ownerOnly: true },
+  { key: 'deals', label: 'Deals', icon: Ico.quotes, page: DealsPage, ownerOnly: true },
 ];
-// Jobs that live nowhere else stay reachable under More at the foot of the menu: the floor's WMS, the two Sales screens (the
-// HubSpot mirror) and the owner's Admin area (financials, team, logins, connections and keys, quotes, onboarding).
+// Under More at the foot of the menu (2026-12-19): ShipHero (replaced the ShipBay WMS) and the owner's Admin settings.
+// CRM and Appt. Setting were removed.
 const STAFF_MORE = [
-  { key: 'wms', label: 'WMS', icon: Ico.receiving, page: WmsWindow },
-  { key: 'apptsetting', label: 'Appt. Setting', icon: Ico.appt, page: ApptSetting, salesOnly: true },
-  { key: 'salesdesk', label: 'CRM', icon: Ico.sales, page: SalesDesk, salesOnly: true },
+  { key: 'shiphero', label: 'ShipHero', icon: Ico.receiving, page: ShipHeroWindow },
   { key: 'owner', label: 'Admin', icon: Ico.owner, page: Owner, ownerOnly: true },
 ];
 // What staff see inside one client: the client's pages as the client has them, with Documents, Billing and Settings in their ShipBay form.
+// A deal (Derek, 2026-12-21): opened from the Deals box on My Clients, and while a won brand is onboarding, the brand shows only
+// these five, to get it set up as a real client. The deal itself (quote, storage, transfer, VAS, proposal) stays in the Deals tab.
+// Contracts comes first (Derek, 2026-12-21): the rest stays grayed out until the signed MSA and Service Order & SLA are uploaded.
+const DEAL_CLIENT_NAV = [
+  { key: 'contracts', label: 'Contracts', icon: Ico.documents, page: DealContracts, always: true },
+  { key: 'onboarding', label: 'Onboarding', icon: Ico.home, page: OrgOnboarding },
+  { key: 'setup', label: 'Setup & integrations', icon: Ico.settings, page: SetupIntegrations },
+  { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight },
+  { key: 'billing', label: 'Billing', icon: Ico.quotes, page: AdminClientBilling },
+  { key: 'csettings', label: 'Settings', icon: Ico.settings, page: AdminClientSettings },
+];
 const ADMIN_CLIENT_NAV = [
   { key: 'home', label: 'Overview', icon: Ico.home, page: ClientDash },
   { key: 'corders', label: 'Orders', icon: Ico.orders, page: ClientOrdersNew },
@@ -252,17 +266,14 @@ const ADMIN_CLIENT_NAV = [
   { key: 'billing', label: 'Billing', icon: Ico.quotes, page: AdminClientBilling },
   { key: 'csettings', label: 'Settings', icon: Ico.settings, page: AdminClientSettings },
 ];
-// An appointment setter gets one screen: dial, script, book. No warehouse, no CRM, no client data.
-const SETTER_NAV = [
-  { group: 'Sales' },
-  { key: 'apptsetting', label: 'Appt. Setting', icon: Ico.appt, page: ApptSetting },
-];
-// The sales role: the two Sales screens and nothing else in the menu.
+// Setter and sales logins (CRM and Appt. Setting were removed 2026-12-19) have no screens left.
+const SETTER_NAV = [];
+// Sales (Derek, 2026-12-21): Home and My Clients like the owner's, covering only the rep's own prospects, deals and the brands they won.
 const SALES_NAV = [
-  { group: 'Sales' },
-  { key: 'apptsetting', label: 'Appt. Setting', icon: Ico.appt, page: ApptSetting },
-  { key: 'salesdesk', label: 'CRM', icon: Ico.sales, page: SalesDesk },
+  { key: 'ahome', label: 'Home', icon: Ico.home, page: AdminHome },
+  { key: 'clients', label: 'My Clients', icon: Ico.admin, page: AdminClients },
 ];
+function DealsPage(props) { return <Quotes {...props} mode="deals" />; }
 // New client pages (2026-12-16): the dashboard, Orders, Products, Warehouse, Freight, Accuracy and Settings pages show when an admin opens a brand
 // with "View as client" (me.viewOnly), and for a client login whose brand has orgs.client_portal_v2 switched on (me.newPortal). Vinyl Moon is on;
 // every other brand's client logins keep the earlier pages until Derek says to switch them.
@@ -286,7 +297,18 @@ function ViewAs({ me }) {
   const [as, setAs] = useState(null);   // { id, name }
   const pick = (o) => { setViewAsOrg(o?.id || null); setAs(o || null); };
   useEffect(() => () => setViewAsOrg(null), []);
-  if (!as) return <Shell me={me} viewAs={me?.role === 'shipbay_admin' ? pick : null} />;
+  const [asSales, setAsSales] = useState(false);
+  if (asSales) {
+    // View as sales (Derek, 2026-12-21): the menu and pages a sales rep gets. Anything done here is done as yourself.
+    const rep = { ...me, role: 'shipbay_sales', isStaff: false, isSetter: false, isSalesOnly: true, is_owner: false, is_sales: true };
+    return (
+      <>
+        <div className="viewasbar"><span>Viewing the dashboard as <b>sales</b>. Anything you do here is saved as you.</span><button onClick={() => setAsSales(false)}>Back to admin</button></div>
+        <Shell key="as-sales" me={rep} />
+      </>
+    );
+  }
+  if (!as) return <Shell me={me} viewAs={me?.role === 'shipbay_admin' ? pick : null} viewAsSales={me?.role === 'shipbay_admin' ? () => setAsSales(true) : null} />;
   const client = { ...me, role: 'client_admin', isStaff: false, isSetter: false, isSalesOnly: false, is_owner: false, is_sales: false, org_id: as.id, orgName: as.name, viewOnly: true, canAssemble: true };
   return (
     <>
@@ -295,25 +317,32 @@ function ViewAs({ me }) {
     </>
   );
 }
-function Shell({ me, viewAs }) {
+function Shell({ me, viewAs, viewAsSales }) {
   const allowed = (n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales) && (!n.viewOnly || newPages(me));
   // staff only: the client that is open, { id, name }. While one is open the menu is that client's pages.
   const [client, setClient] = useState(null);
-  const inClient = !!(me?.isStaff && client);
-  const nav = (!me ? [] : inClient ? ADMIN_CLIENT_NAV : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter(allowed);
+  const inClient = !!((me?.isStaff || me?.isSalesOnly) && client);
+  const clientNav = client?.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV;
+  const nav = (!me ? [] : inClient ? clientNav : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter(allowed);
   const more = me?.isStaff && !inClient ? STAFF_MORE.filter(allowed) : [];
   const items = [...nav, ...more].filter((n) => n.key);
   const [page, setPage] = useState(null);
   const [params, setParams] = useState({});
   const [moreOpen, setMoreOpen] = useState(false);
   const go = (key, p = {}) => { setParams(p); setPage(key); };
-  const openClient = (o, key = 'home') => { if (!o?.id) return; setClient({ id: o.id, name: o.name }); setParams({}); setPage(ADMIN_CLIENT_NAV.some((n) => n.key === key) ? key : 'home'); };
+  const openClient = (o, key = 'home') => {
+    if (!o?.id) return; const cn = o.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV;
+    setClient({ id: o.id, name: o.name, deal: !!o.deal, signed: !o.deal || !!o.signed }); setParams({});
+    setPage(o.deal && !o.signed ? 'contracts' : cn.some((n) => n.key === key) ? key : cn[0].key);
+  };
+  const contractsSigned = () => setClient((c) => (c ? { ...c, signed: true } : c));
   const closeClient = () => { setClient(null); setParams({}); setPage('clients'); };
   useEffect(() => { if (!page && items.length) setPage(window.location.hash.startsWith('#owner') && items.some((n) => n.key === 'owner') ? 'owner' : items[0].key); }, [items.length, page]);
   const active = items.find((n) => n.key === page);
   const Page = active?.page || null;
   // inside a client, the pages read and save for that client, with the ShipBay-only controls on
-  const pageMe = inClient ? { ...me, org_id: client.id, orgName: client.name, admin: true, canAssemble: true } : me;
+  const pageMe = inClient ? { ...me, org_id: client.id, orgName: client.name, admin: true, canAssemble: true, onContractsSigned: contractsSigned } : me;
+  const locked = (n) => inClient && client.deal && !client.signed && !n.always;
   const showMore = moreOpen || more.some((n) => n.key === page);
   const signOut = async () => { await supabase.auth.signOut(); if (splitMode) window.location.replace(authUrl()); };
 
@@ -326,19 +355,20 @@ function Shell({ me, viewAs }) {
         {inClient && <div className="ad-clientname">{client.name}</div>}
         {nav.map((n, i) => n.group
           ? <div key={`g${i}`} className="section">{n.group}</div>
-          : <button key={n.key} className={`navitem ${page === n.key ? 'active' : ''}`} onClick={() => go(n.key)}>{n.icon}{n.label}</button>)}
+          : <button key={n.key} className={`navitem ${page === n.key ? 'active' : ''} ${locked(n) ? 'locked' : ''}`} disabled={locked(n)} title={locked(n) ? 'Opens once the signed contracts are uploaded' : undefined} onClick={() => go(n.key)}>{n.icon}{n.label}</button>)}
         {more.length > 0 && <button className="ad-more" aria-expanded={showMore} onClick={() => setMoreOpen(!showMore)}>More <span aria-hidden="true">{showMore ? '−' : '+'}</span></button>}
         {showMore && more.map((n) => <button key={n.key} className={`navitem ${page === n.key ? 'active' : ''}`} onClick={() => go(n.key)}>{n.icon}{n.label}</button>)}
         <div className="me">
           {me && <><b>{me.full_name || me.email}</b>{me.orgName || me.email}<br /><span className="role">{me.isStaff ? 'ShipBay staff' : me.isSetter ? 'Appointment setter' : me.isSalesOnly ? 'Sales' : 'Client'}</span></>}
           <br /><button onClick={signOut}>Sign out</button>
           {viewAs && inClient && <button style={{ marginLeft: 8 }} onClick={() => viewAs(client)}>View as client</button>}
+          {viewAsSales && !inClient && <button style={{ marginLeft: 8 }} onClick={viewAsSales}>View as sales</button>}
         </div>
       </aside>
       <main className="content">
         {Page && <PageHelp page={inClient ? `a_${page}` : page} review={!inClient && newPages(me)} />}
         {Page ? <div className="page-enter" key={`${client?.id || ''}${page}`}>
-          <Page me={pageMe} go={go} params={params} openClient={openClient} />
+          <Page me={pageMe} go={go} params={params} openClient={openClient} closeClient={closeClient} />
         </div> : (
           <div className="stage">
             <div className="blank">

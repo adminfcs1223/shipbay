@@ -1,14 +1,14 @@
 // Pages only ShipBay sees inside a client: the account settings behind the client's own Settings page, the client's documents
-// with the review buttons, and the month's billing activity. Each reads and saves for the one client that is open (me.org_id).
+// with the review buttons, and billing (agreed fees, ShipHero bills, QuickBooks invoices). Each reads and saves for the one client that is open (me.org_id).
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../lib';
+import { supabase, fn } from '../lib';
+import { rateSchedule } from '../proposal';
 import { num } from '../clientKit';
 import ClientAlerts from './ClientAlerts';
 import { SettingsForm } from './ClientSettings';
-import { SOURCES } from './BillingSettings';
 
 /* ---------- Settings: the client's product details, then the account ---------- */
-export function AdminClientSettings({ me }) {
+export function AdminClientSettings({ me, closeClient }) {
   const [org, setOrg] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
   const load = async () => { const { data, error } = await supabase.from('orgs').select('*').eq('id', me.org_id).maybeSingle(); setErr(error?.message || null); setOrg(data || null); };
   useEffect(() => { load(); }, [me.org_id]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -18,6 +18,19 @@ export function AdminClientSettings({ me }) {
     setBusy(false);
     if (error || !data?.length) return setErr(error?.message || 'That could not be saved.');
     setOrg((o) => ({ ...o, client_portal_v2: on }));
+  };
+  // Delete client (Derek, 2026-12-21): typing the brand's name confirms it. Their orders, products, inventory, documents,
+  // invoices and onboarding go with them; quotes and the sales lead stay, unlinked.
+  const del = async () => {
+    const typed = window.prompt(`This permanently deletes ${org.name} and everything on their account: orders, products, inventory, documents, invoices and onboarding. Their quotes and sales lead stay.\n\nType the client's name to confirm:`);
+    if (typed == null) return;
+    if (typed.trim().toLowerCase() !== org.name.trim().toLowerCase()) return setErr('The name didn’t match, so nothing was deleted.');
+    setBusy(true);
+    const { data, error } = await supabase.from('orgs').delete().eq('id', org.id).select('id');
+    setBusy(false);
+    if (error) return setErr(/foreign key|violates/i.test(error.message) ? `${org.name} has warehouse records (receiving or ShipHero) that can’t be removed from here, so they weren’t deleted. Set them to Churned instead.` : error.message);
+    if (!data?.length) return setErr('That could not be deleted.');
+    closeClient?.();
   };
   return (
     <>
@@ -30,6 +43,13 @@ export function AdminClientSettings({ me }) {
             <div className="ad-pad"><label className="cv-check"><input type="checkbox" className="tick" checked={!!org.client_portal_v2} disabled={busy} onChange={(e) => setPortal(e.target.checked)} /> {org.name}’s own logins see the new portal pages</label></div>
           </div>
           <SettingsForm key={org.id} org={org} onSaved={load} />
+          <div className="card">
+            <div className="cardhead"><h3>Delete client</h3></div>
+            <div className="ad-pad" style={{ display: 'flex', alignItems: 'center', gap: 16, justifyContent: 'space-between' }}>
+              <span className="sm">Removes {org.name} and everything on their account for good. Their quotes and sales lead stay.</span>
+              <button className="btn-sm danger" disabled={busy} onClick={del}>Delete {org.name}</button>
+            </div>
+          </div>
         </div>)}
     </>
   );
@@ -92,67 +112,121 @@ export function AdminClientDocuments({ me }) {
   );
 }
 
-/* ---------- Billing: what the floor recorded for this client in a month, and the working charges ---------- */
-const LABEL = { pallet_received: 'Pallets received', carton_received: 'Cartons received', pallet_label_print: 'Pallet labels printed', carton_scan: 'Carton scans', pallet_counted: 'Pallets counted',
-  pallet_putaway: 'Pallets put away', pallet_hold: 'Pallets put on hold', pallet_hold_released: 'Holds released', pallet_hold_voided: 'Holds voided', pallet_voided: 'Pallets voided',
-  carton_open_box: 'Open-box units', pick: 'Units picked', pick_undone: 'Units un-picked', pack_scan: 'Units pack-checked', shipment: 'Shipments', cycle_count_scan: 'Cycle-count scans' };
-const monthOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+/* ---------- Billing (Derek, 2026-12-21): the fees agreed in the deal, the client's bills from ShipHero, and an invoice
+   created and sent from QuickBooks on a button press (client-setup qbo_invoice). ---------- */
 const money = (n) => `$${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const shortDay = (d) => (d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
+const plusDays = (n) => { const t = new Date(); t.setDate(t.getDate() + n); return t.toISOString().slice(0, 10); };
+
 export function AdminClientBilling({ me }) {
   const org = me.org_id;
-  const [m, setM] = useState(monthOf(new Date())); const [rows, setRows] = useState(null); const [recent, setRecent] = useState([]); const [est, setEst] = useState(null); const [hand, setHand] = useState({}); const [err, setErr] = useState(null);
+  const [deal, setDeal] = useState(undefined); const [card, setCard] = useState(null); const [o, setO] = useState(null);
+  const [sh, setSh] = useState(null); const [inv, setInv] = useState(null); const [done, setDone] = useState([]); const [err, setErr] = useState(null);
   useEffect(() => {
-    setRows(null); setEst(null); setHand({});
-    Promise.all([supabase.rpc('wms_activity_summary', { p_month: `${m}-01` }), supabase.rpc('wms_activity_recent', { p_org: org, p_limit: 50 }), supabase.rpc('billing_estimate', { p_org: org, p_month: `${m}-01` })])
-      .then(([a, b, c]) => { setErr(a.error?.message || b.error?.message || c.error?.message || null); setRows((a.data || []).filter((r) => r.org_id === org)); setRecent(b.data || []); setEst(c.data || []); });
-  }, [org, m]);
-  const qtyOf = (r) => (r.source === 'manual' ? Number(hand[r.code] || 0) : Number(r.qty || 0));
-  const total = useMemo(() => (est || []).reduce((t, r) => t + qtyOf(r) * Number(r.rate), 0), [est, hand]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const csv = () => {
-    const lines = [['Client', 'Action', 'Events', 'Quantity', 'First', 'Last'], ...(rows || []).map((r) => [me.orgName || '', LABEL[r.kind] || r.kind, r.events, r.qty, r.first_at, r.last_at])].map((l) => l.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(','));
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })); a.download = `shipbay-activity-${m}.csv`; a.click();
-  };
+    supabase.from('quotes').select('*').eq('org_id', org).not('deal_submitted_at', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle().then(({ data }) => setDeal(data || null));
+    supabase.from('rate_cards').select('*').eq('org_id', org).eq('status', 'current').order('effective_from', { ascending: false }).limit(1).maybeSingle().then(({ data }) => setCard(data || null));
+    supabase.from('orgs').select('name, billing_email, contact_email, billing_method').eq('id', org).single().then(({ data }) => setO(data || {}));
+    fn('client-setup', { action: 'shiphero_bills', org_id: org }).then((r) => { if (r.error) setErr(r.error); setSh(r.error ? { linked: null, bills: [] } : r); });
+    supabase.from('events').select('meta, action, created_at').eq('org_id', org).eq('entity', 'qbo_invoice').order('created_at', { ascending: false }).limit(20).then(({ data }) => setDone(data || []));
+  }, [org]);
+  const groups = useMemo(() => {
+    if (deal) return rateSchedule(deal).groups;
+    if (!card) return [];
+    const f = (k, l, u) => (Number(card[k]) > 0 ? { label: l, rate: money(card[k]), unit: u } : null);
+    return [{ title: 'Rates', rows: [f('pick_pack_first', 'Pick & pack, first unit', 'per order'), f('pick_pack_addl', 'Each additional unit', 'per unit'), f('storage_pallet', 'Pallet storage', 'per pallet / month'),
+      f('storage_shelf', 'Shelf storage', 'per shelf / month'), f('storage_bin', 'Bin storage', 'per bin / month'), f('receiving_pallet', 'Receiving', 'per pallet'), f('receiving_carton', 'Receiving', 'per carton'), f('returns_fee', 'Returns', 'per return')].filter(Boolean) }];
+  }, [deal, card]);
+  const fromBill = (b) => setInv({ memo: `ShipBay fulfillment${b.created_at ? `, ${shortDay(b.created_at)}` : ''}`, lines: (b.totals || []).filter((t) => Number(t.amount)).map((t) => ({ description: t.label || t.category, qty: Number(t.quantity) || 1, rate: Math.round((Number(t.amount) / (Number(t.quantity) || 1)) * 100) / 100 })) });
+  const blank = () => setInv({ memo: '', lines: [{ description: '', qty: 1, rate: '' }] });
+  const bills = sh?.bills || [];
   return (
     <>
       <div className="cv-head">
         <div><h1>Billing<span className="dot">.</span></h1></div>
         <div className="cv-ticker">
-          <div><b>{est === null ? '—' : money(total)}</b><small>Working total</small></div>
-          <div><b>{num((rows || []).reduce((t, r) => t + Number(r.events), 0))}</b><small>Actions recorded</small></div>
+          <div><b>{num(bills.length)}</b><small>ShipHero bills</small></div>
+          <div><b>{num(done.length)}</b><small>Invoices from here</small></div>
         </div>
       </div>
       {err && <div className="msg err">{err}</div>}
-      <div className="cv-actions"><input type="month" className="cv-search" style={{ maxWidth: 190 }} value={m} onChange={(e) => e.target.value && setM(e.target.value)} aria-label="Month" /><button className="btn-sm" onClick={csv} disabled={!rows?.length}>Download CSV</button></div>
       <div className="cv-stack">
-        <div className="card" data-testid="billing-charges">
-          <div className="cardhead"><h3>Charges for the month</h3></div>
-          {est === null ? <div className="empty">Loading…</div> : est.length === 0 ? <div className="empty">No billing settings for this client yet.</div> : (
-            <div className="tablewrap"><table className="ordertable cv-table">
-              <thead><tr><th>Charge</th><th>Counted from</th><th className="n">Quantity</th><th className="n">Rate</th><th className="n">Amount</th></tr></thead>
-              <tbody>{est.map((r) => (
-                <tr key={r.code}><td><b>{r.label}</b>{r.note && <div className="ad-by">{r.note}</div>}</td><td>{SOURCES[r.source] || r.source}</td>
-                  <td className="n">{r.source === 'manual' ? <input aria-label={`Quantity ${r.label}`} type="number" min="0" value={hand[r.code] || ''} onChange={(e) => setHand({ ...hand, [r.code]: e.target.value })} style={{ width: 90, textAlign: 'right' }} placeholder="0" /> : num(r.qty)}</td>
-                  <td className="n">${Number(r.rate)}/{r.unit}</td><td className="n">{money(qtyOf(r) * Number(r.rate))}</td></tr>))}
-                <tr><td colSpan={4}><b>Total (working figure, not an invoice)</b></td><td className="n"><b data-testid="billing-total">{money(total)}</b></td></tr></tbody>
-            </table></div>)}
-        </div>
         <div className="card">
-          <div className="cardhead"><h3>Recorded on the floor this month</h3></div>
-          {rows === null ? <div className="empty">Loading…</div> : rows.length === 0 ? <div className="empty">Nothing recorded for this client in this month.</div> : (
+          <div className="cardhead"><h3>Agreed fees</h3>{deal && <small className="muted">From the {deal.status === 'accepted' ? 'accepted' : 'submitted'} deal</small>}</div>
+          {deal === undefined ? <div className="empty">Loading…</div> : groups.length === 0 ? <div className="empty">No agreed fees on file for this client.</div> : (
             <div className="tablewrap"><table className="ordertable cv-table">
-              <thead><tr><th>Action</th><th className="n">Events</th><th className="n">Quantity</th><th>Last</th></tr></thead>
-              <tbody>{rows.map((r) => <tr key={r.kind}><td>{LABEL[r.kind] || r.kind}</td><td className="n">{num(r.events)}</td><td className="n">{num(r.qty)}</td><td>{new Date(r.last_at).toLocaleString()}</td></tr>)}</tbody>
+              <thead><tr><th>Fee</th><th className="n">Rate</th><th>Per</th></tr></thead>
+              <tbody>{groups.map((g) => [<tr key={g.title} className="grp"><td colSpan={3}><b>{g.title}</b></td></tr>,
+                ...g.rows.map((x, i) => <tr key={`${g.title}${i}`}><td>{x.label}</td><td className="n">{x.rate}</td><td>{x.unit || ''}</td></tr>)])}</tbody>
             </table></div>)}
         </div>
-        <div className="card">
-          <div className="cardhead"><h3>Latest activity</h3></div>
-          {recent.length === 0 ? <div className="empty">Nothing recorded yet.</div> : (
-            <div className="tablewrap"><table className="ordertable cv-table">
-              <thead><tr><th>When</th><th>Action</th><th className="n">Qty</th><th>Reference</th><th>By</th></tr></thead>
-              <tbody>{recent.map((r, i) => <tr key={i}><td>{new Date(r.at).toLocaleString()}</td><td>{LABEL[r.kind] || r.kind}</td><td className="n">{r.qty}</td><td>{r.ref || '—'}</td><td>{r.actor_name || '—'}</td></tr>)}</tbody>
-            </table></div>)}
+
+        <div className="card" data-testid="billing-shiphero">
+          <div className="cardhead"><h3>Billing from ShipHero</h3><button className="btn-sm" onClick={blank}>New invoice</button></div>
+          {sh === null ? <div className="empty">Loading from ShipHero…</div>
+            : sh.linked === false ? <div className="empty">This client is not linked to ShipHero yet. It links itself once they create their ShipHero login.</div>
+            : bills.length === 0 ? <div className="empty">No bills in ShipHero for this client yet.</div> : (
+              <div className="tablewrap"><table className="ordertable cv-table">
+                <thead><tr><th>Bill</th><th>Status</th><th>Due</th><th className="n">Amount</th><th /></tr></thead>
+                <tbody>{bills.map((b) => (
+                  <tr key={b.id}><td><b>{shortDay(b.created_at)}</b><div className="ad-by">{(b.totals || []).filter((t) => Number(t.amount)).map((t) => `${t.label || t.category} ${money(t.amount)}`).join(' · ') || b.billing_frequency || ''}</div></td>
+                    <td>{b.status}</td><td>{shortDay(b.due_date)}</td><td className="n"><b>{money(b.amount)}</b></td>
+                    <td className="n"><button className="btn-xs primary" onClick={() => fromBill(b)}>Invoice in QuickBooks</button></td></tr>))}</tbody>
+              </table></div>)}
         </div>
+
+        {done.length > 0 && <div className="card">
+          <div className="cardhead"><h3>QuickBooks invoices</h3></div>
+          <div className="tablewrap"><table className="ordertable cv-table">
+            <thead><tr><th>Invoice</th><th>Created</th><th>Sent to</th><th className="n">Total</th></tr></thead>
+            <tbody>{done.map((e, i) => <tr key={i}><td><a href={`https://app.qbo.intuit.com/app/invoice?txnId=${e.meta?.invoice_id}`} target="_blank" rel="noopener noreferrer">#{e.meta?.doc_number || e.meta?.invoice_id}</a></td>
+              <td>{shortDay(e.created_at)}</td><td>{e.meta?.email || 'Not sent'}</td><td className="n">{money(e.meta?.total)}</td></tr>)}</tbody>
+          </table></div>
+        </div>}
       </div>
+      {inv && o && <InvoiceModal org={org} o={o} init={inv} onClose={() => setInv(null)} onDone={(r) => { setInv(null); setDone([{ meta: { invoice_id: r.id, doc_number: r.doc_number, total: r.total, email: r.sent ? r.email : null }, created_at: new Date().toISOString() }, ...done]); }} />}
     </>
+  );
+}
+
+function InvoiceModal({ org, o, init, onClose, onDone }) {
+  const [lines, setLines] = useState(init.lines.length ? init.lines : [{ description: '', qty: 1, rate: '' }]);
+  const [email, setEmail] = useState(o.billing_email || o.contact_email || ''); const [due, setDue] = useState(plusDays(15)); const [memo, setMemo] = useState(init.memo || '');
+  const [send, setSend] = useState(true); const [busy, setBusy] = useState(false); const [err, setErr] = useState(null);
+  const total = lines.reduce((t, l) => t + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0);
+  const setLine = (i, k, v) => setLines(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const go = async () => {
+    if (!(total > 0)) return setErr('Add at least one line with an amount.');
+    if (send && !confirm(`Create a ${money(total)} invoice for ${o.name} in QuickBooks and email it to ${email}?`)) return;
+    if (!send && !confirm(`Create a ${money(total)} invoice for ${o.name} in QuickBooks? It will not be emailed.`)) return;
+    setBusy(true); setErr(null);
+    const r = await fn('client-setup', { action: 'qbo_invoice', org_id: org, lines, email, due_date: due, memo, send });
+    setBusy(false);
+    if (r.error) setErr(r.error); else onDone(r);
+  };
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal wide">
+        <h3>QuickBooks invoice<span className="dot">.</span></h3>
+        <p className="lead">For {o.name}. Lines start from the ShipHero bill; change anything before it goes out.</p>
+        <div className="tablewrap"><table className="ordertable cv-table invlines">
+          <thead><tr><th>Description</th><th className="n">Qty</th><th className="n">Rate</th><th className="n">Amount</th><th /></tr></thead>
+          <tbody>{lines.map((l, i) => <tr key={i}>
+            <td><input value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} aria-label="Description" /></td>
+            <td className="n"><input type="number" min="0" value={l.qty} onChange={(e) => setLine(i, 'qty', e.target.value)} aria-label="Quantity" style={{ width: 80 }} /></td>
+            <td className="n"><input type="number" min="0" step="0.01" value={l.rate} onChange={(e) => setLine(i, 'rate', e.target.value)} aria-label="Rate" style={{ width: 100 }} /></td>
+            <td className="n">{money((Number(l.qty) || 0) * (Number(l.rate) || 0))}</td>
+            <td className="n"><button className="btn-xs" onClick={() => setLines(lines.filter((_, j) => j !== i))} aria-label="Remove line">×</button></td></tr>)}
+            <tr><td colSpan={3}><button className="btn-xs" onClick={() => setLines([...lines, { description: '', qty: 1, rate: '' }])}>+ Add line</button></td><td className="n"><b>{money(total)}</b></td><td /></tr></tbody>
+        </table></div>
+        <div className="invitegrid">
+          <div className="field"><label>Billing email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+          <div className="field"><label>Due date</label><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></div>
+          <div className="field wide"><label>Message on the invoice (optional)</label><input value={memo} onChange={(e) => setMemo(e.target.value)} /></div>
+        </div>
+        <label className="checkline"><input type="checkbox" checked={send} onChange={(e) => setSend(e.target.checked)} /> Email it from QuickBooks now</label>
+        {err && <div className="msg err">{err}</div>}
+        <div className="row"><button className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy} onClick={go}>{busy ? 'Working…' : send ? `Create and send ${money(total)}` : `Create ${money(total)} invoice`}</button></div>
+      </div>
+    </div>
   );
 }
