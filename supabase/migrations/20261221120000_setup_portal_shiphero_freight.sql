@@ -5,7 +5,7 @@ create or replace function public.ensure_onboarding(p_org_id uuid)
  returns void language sql security definer set search_path to 'public' as $function$
   insert into onboarding_tasks (org_id, key, label, phase, sort, kind, optional, accept) values
     (p_org_id, 'portal_login',     'Client Portal',                          'systems',   100, 'portal',      false, null),
-    (p_org_id, 'shiphero_login',   'ShipHero client login',                  'systems',   105, 'shiphero',    false, null),
+    (p_org_id, 'shiphero_login',   'ShipHero client login',                  'systems',   105, 'manual',      false, null),
     (p_org_id, 'shopify_connected','Commerce Channel Access',                'systems',   120, 'integration', false, null),
     (p_org_id, 'sku_catalog',      'SKU Catalog',                            'inventory', 210, 'catalog',  false, null),
     (p_org_id, 'packaging_spec',   'Packaging spec',                         'inventory', 220, 'document', false, 'pdf,doc,image'),
@@ -22,7 +22,7 @@ create or replace function public.ensure_onboarding(p_org_id uuid)
 $function$;
 
 insert into onboarding_tasks (org_id, key, label, phase, sort, kind, optional, accept)
-  select o.id, 'shiphero_login', 'ShipHero client login', 'systems', 105, 'shiphero', false, null from orgs o
+  select o.id, 'shiphero_login', 'ShipHero client login', 'systems', 105, 'manual', false, null from orgs o
   where exists (select 1 from onboarding_tasks t where t.org_id = o.id)
   on conflict (org_id, key) do nothing;
 insert into onboarding_tasks (org_id, key, label, phase, sort, kind, optional, accept)

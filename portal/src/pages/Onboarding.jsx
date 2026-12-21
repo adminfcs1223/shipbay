@@ -287,7 +287,7 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
             const list = cat ? conns.filter((c) => c.category === cat.key && c.status !== 'disconnected') : [];
             const state = t.done ? 'done'
               : t.kind === 'document' && latest ? 'pending'
-              : t.kind === 'shiphero' && org.shiphero_invite?.email ? 'pending'
+              : t.key === 'shiphero_login' && org.shiphero_invite?.email ? 'pending'
               : t.kind === 'billing' && org.billing_method ? 'done'
               : t.kind === 'portal' && org.portal_user_id ? 'done'
               : t.kind === 'integration' && list.some((c) => c.status === 'connected') ? 'done'
@@ -300,7 +300,7 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
             const title = { done: t.kind === 'document' ? 'Approved' : 'Complete', pending: t.kind === 'document' ? 'Uploaded — awaiting review' : 'Started — not verified yet', open: 'Not started' }[state];
             return (
               <div key={t.id} className={`task ${state}`}>
-                {t.kind === 'manual'
+                {t.kind === 'manual' && t.key !== 'shiphero_login'
                   ? <input type="checkbox" checked={t.done} onChange={() => toggle(t)} />
                   : <span className={`circle ${state}`} title={title}>{state === 'done' ? '✓' : state === 'pending' ? '–' : ''}</span>}
                 <div>
@@ -314,8 +314,8 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
                     {t.kind === 'catalog' && <button className={`btn-xs ${skuCount || invLists.pending ? '' : 'primary'}`} onClick={() => setListOpen('upload')}>Upload inventory list</button>}
                     {t.kind === 'catalog' && <button className="btn-xs" onClick={() => setCatalogOpen(true)}>{skuCount ? 'Upload CSV again' : 'Upload CSV'}</button>}
                     {t.kind === 'schedule' && <input type="date" className="inlinedate sm" value={t.scheduled_for || ''} min={new Date().toISOString().slice(0, 10)} onChange={(e) => schedule(t, e.target.value)} />}
-                    {t.kind === 'shiphero' && <button className={`btn-xs ${org.shiphero_invite?.email ? '' : 'primary'}`} onClick={() => setInviteOpen(true)}>{org.shiphero_invite?.email ? 'Invite details' : 'Fill in invite details'}</button>}
-                    {t.kind === 'shiphero' && org.shiphero_invite?.email && !t.done && <button className="btn-xs" disabled={checking} onClick={() => checkShipHero(false)}>{checking ? 'Checking…' : 'Check for their login'}</button>}
+                    {t.key === 'shiphero_login' && <button className={`btn-xs ${org.shiphero_invite?.email ? '' : 'primary'}`} onClick={() => setInviteOpen(true)}>{org.shiphero_invite?.email ? 'Invite details' : 'Fill in invite details'}</button>}
+                    {t.key === 'shiphero_login' && org.shiphero_invite?.email && !t.done && <button className="btn-xs" disabled={checking} onClick={() => checkShipHero(false)}>{checking ? 'Checking…' : 'Check for their login'}</button>}
                     {t.kind === 'billing' && <button className="btn-xs" onClick={() => setBillingOpen(true)}>{org.billing_method ? 'Change billing method' : 'Add billing method'}</button>}
                     {t.kind === 'portal' && <button className={`btn-xs ${org.portal_user_id ? '' : 'primary'}`} onClick={() => setPortalOpen(true)}>{org.portal_user_id ? 'Reset & resend' : 'Create'}</button>}
                     {t.kind === 'integration' && <button className="btn-xs primary" onClick={() => setConnectOpen(t.key)}>Connect</button>}
@@ -336,7 +336,7 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
                   {t.kind === 'schedule' && <div className="note">{t.scheduled_for
                     ? <>First inbound expected <b>{new Date(t.scheduled_for + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</b> · receiving will count against this transfer</>
                     : <>Pick the date the client’s first inventory lands at 115 Stryker Ln.</>}</div>}
-                  {t.kind === 'shiphero' && <div className="note">{t.done
+                  {t.key === 'shiphero_login' && <div className="note">{t.done
                     ? <>Login found{org.shiphero_invite?.users?.length ? <> for <b>{org.shiphero_invite.users.join(', ')}</b></> : null}{org.shiphero_invite?.found_at ? ` · ${fmt(org.shiphero_invite.found_at)}` : ''}. SKU Catalog ticked; their items come from ShipHero.</>
                     : org.shiphero_invite?.email ? <>Invite for <b>{org.shiphero_invite.email}</b>. Send it from ShipHero; this step ticks itself once they create their login{org.shiphero_invite.checked_at ? ` (last checked ${new Date(org.shiphero_invite.checked_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })})` : ''}.</>
                     : 'Fill in what ShipHero asks for, then send the invite from ShipHero.'}</div>}
@@ -360,7 +360,7 @@ function AccountDetail({ account, me, onChange, phases = null, startOpen = null 
                       ))}
                     </ul>
                   ) : <div className="note">{t.key === 'label_access' ? 'Pick the client’s label service (ShipStation, Shippo, UPS, FedEx, USPS…) and sign in — verified live.' : 'Pick the client’s store or marketplace (Shopify, WooCommerce, Amazon, TikTok Shop…) and sign in — verified live.'}</div>)}
-                  {t.kind === 'manual' && (editing === t.id ? (
+                  {t.kind === 'manual' && t.key !== 'shiphero_login' && (editing === t.id ? (
                     <input className="noteedit" autoFocus defaultValue={t.note || ''} placeholder="Add a note — who, what, when" onBlur={(e) => saveNote(t, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') saveNote(t, e.target.value); if (e.key === 'Escape') setEditing(null); }} />
                   ) : (
                     <div className="note">{t.note || <button className="edit" onClick={() => setEditing(t.id)}>+ note</button>}{t.note && <> · <button className="edit" onClick={() => setEditing(t.id)}>edit</button></>}</div>
