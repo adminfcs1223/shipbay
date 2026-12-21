@@ -55,7 +55,7 @@ export default function AdminSettings({ me }) {
       </div>
       {msg && <div className={`msg ${msg.kind} flash`}>{msg.text}<button onClick={() => setMsg(null)} aria-label="Dismiss">×</button></div>}
       <div className="opsbar">
-        <input className="search" placeholder="Search name, email, role, brand…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" type="search" name="user-filter" autoComplete="off" placeholder="Search name, email, role, brand…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="spacer" />
         <button className="btn-sm primary" onClick={() => setAdding(true)}>+ Add user</button>
       </div>
