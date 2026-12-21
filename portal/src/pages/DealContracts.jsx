@@ -89,9 +89,11 @@ export default function DealContracts({ me }) {
               {Field({ k: 'go_live', label: 'Target go-live date', type: 'date' })}
               <div className="field"><label>Postage</label>
                 <select style={{ width: '100%' }} value={f.postage} onChange={(e) => set('postage', e.target.value)}>
-                  <option value="shipbay">ShipBay buys labels, billed at cost{Number(q.rates?.postage_markup_pct) > 0 ? ` + ${q.rates.postage_markup_pct}%` : ''}</option>
+                  <option value="shipbay">ShipBay’s rates</option>
                   <option value="own">On their own carrier account</option>
                 </select></div>
+              <div className="field" style={{ gridColumn: '1 / -1' }}><label>We’re handling the initial freight transfer and will bill the client for it</label>
+                <div className="modelrow">{[['yes', 'Yes'], ['no', 'No']].map(([v, l]) => <button type="button" key={v} className={f.freight === v ? 'on' : ''} onClick={() => set('freight', v)}>{l}</button>)}</div></div>
               {Field({ k: 'products', label: 'What they sell', wide: true })}
               {Field({ k: 'skus', label: 'Active SKUs', type: 'number' })}
               {Field({ k: 'units', label: 'Units coming in', type: 'number' })}

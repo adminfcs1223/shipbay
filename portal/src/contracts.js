@@ -20,7 +20,8 @@ export function contractDefaults(q) {
     legal_name: q.company || '', address: '', signer_name: q.contact_name || '', signer_title: 'Authorized Representative',
     email: q.contact_email || '', phone: q.contact_phone || '', products: i.product || '',
     skus: i.skus ?? '', units: '', cartons: '', orders: i.orders ?? '', peak_orders: '', retail_value: '',
-    go_live: '', postage: n(q.rates?.postage_markup_pct) > 0 ? 'shipbay' : 'own', instructions: '',
+    go_live: '', postage: 'shipbay', instructions: '',
+    freight: /billed/i.test(i.transfer?.who_pays || '') ? 'yes' : 'no',
     ...c,
   };
 }
@@ -58,14 +59,20 @@ const sigBlock = (c) => `<div class="sig">
 </div>`;
 
 function postageTerms(q, c) {
-  const pct = n(q.rates?.postage_markup_pct);
   if (c.postage === 'own') return { msa4: 'Where Customer ships on its own carrier accounts, the carrier bills Customer directly and ShipBay does not invoice postage.', msa5: 'Postage is purchased on Customer’s own carrier accounts and billed to Customer by the carrier; ShipBay does not invoice postage.', so: 'Postage is purchased on Customer’s own carrier accounts and billed to Customer directly by the carrier. ShipBay does not invoice postage.' };
-  const mk = pct > 0 ? ` plus a ${pct}% postage handling charge` : ' without markup';
   return {
     msa4: `Postage and approved shipping supplies will appear separately on Customer’s invoices, billed as set out in the Service Order. ShipBay may require funding before buying postage.`,
-    msa5: `Postage, permitted carrier surcharges, and address corrections are billed at actual carrier cost${mk}, as stated in the Service Order.`,
-    so: `Postage is purchased by ShipBay on its carrier accounts, rate-shopped across USPS, UPS and FedEx, and billed weekly at actual carrier cost${mk}.${q.rates?.postage_guarantee_avg ? ` The guaranteed average of $${Number(q.rates.postage_guarantee_avg).toFixed(2)} per eligible domestic parcel applies as agreed in writing.` : ''}`,
+    msa5: 'Postage, permitted carrier surcharges, and address corrections are billed at ShipBay’s shipping rates, as stated in the Service Order.',
+    so: `Postage is purchased by ShipBay on its carrier accounts, rate-shopped across USPS, UPS and FedEx, and billed weekly at ShipBay’s shipping rates.${q.rates?.postage_guarantee_avg ? ` The guaranteed average of $${Number(q.rates.postage_guarantee_avg).toFixed(2)} per eligible domestic parcel applies as agreed in writing.` : ''}`,
   };
+}
+
+// Initial freight transfer (Derek, 2026-12-21): a yes/no on the Contracts page; the details come from the deal's transfer plan.
+function freightClause(q, c) {
+  const t = q.inputs?.transfer || {};
+  const from = [t.from_name, t.from_address].filter(Boolean).join(', ');
+  if (c.freight !== 'yes') return P(`Customer is responsible for arranging and paying for the transfer of its inventory${from ? ` from ${esc(from)}` : ''} to the fulfillment facility.`);
+  return P(`Initial freight transfer: ShipBay will arrange the initial transfer of Customer’s inventory${from ? ` from ${esc(from)}` : ''} to the fulfillment facility and bill Customer for it on the first invoice${n(t.freight_cost) > 0 ? `, estimated at $${n(t.freight_cost).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} and confirmed with Customer before booking` : ', at the freight cost confirmed with Customer before booking'}.`);
 }
 
 function msaBody(q, c) {
@@ -131,6 +138,7 @@ ${P('These figures are estimates provided for planning purposes and do not guara
 ${H('3. Start date and term')}
 ${P(`Target go-live date: ${c.go_live ? longDate(c.go_live) : blank('', 140)}, subject to satisfaction of launch-readiness conditions and written confirmation by both parties.`)}
 ${P(`Contract term: month-to-month; either party may terminate on 30 days’ written notice.${introMonths ? ` Founding prices apply for ${introMonths} months from go-live${waived.length ? `, with ${waived.join(', ')} waived from go-live` : ''}.` : waived.length ? ` Waived from go-live: ${waived.join(', ')}.` : ''}`)}
+${freightClause(q, c)}
 ${P('Go-live requires completed account setup, confirmation of inventory-receiving and shipping processes, insurance arrangements, and the actual ability of the fulfillment provider to perform the agreed service levels.')}
 ${H('4. Pricing and payment')}
 ${P('The rates below are accepted by Customer in this signed Service Order. No service charge not listed in the agreed rate schedule may be assessed without written approval. Rates are reviewed no more than once per year with 30 days’ written notice.')}
