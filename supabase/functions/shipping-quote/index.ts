@@ -47,7 +47,9 @@ async function accessToken(): Promise<string> {
 async function gql(token: string, url: string, query: string, variables: Record<string, unknown> = {}) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ query, variables }) });
-    const j = await r.json().catch(() => ({}));
+    const text = await r.text();
+    let j: Record<string, any> = {}; try { j = JSON.parse(text); } catch { /* not JSON */ }
+    if (!j.data && !j.errors) throw new Error(`ShipHero ${url.endsWith('experimental') ? 'experimental API' : 'API'} answered ${r.status}: ${text.slice(0, 300)}`);
     const err = j.errors?.[0];
     if (err && (err.code === 30 || /credits/i.test(err.message ?? ''))) { await sleep(Math.min(30, Number(String(err.time_remaining ?? '').match(/\d+/)?.[0] ?? 5) + 1) * 1000); continue; }
     if (err) throw new Error(String(err.message ?? 'ShipHero error').slice(0, 400));
@@ -97,6 +99,8 @@ async function quote(skus: { name?: string; weight: number; l?: number; w?: numb
             const q = await gql(token, EXP, QUOTE, { d: { order_id: order.id, shipping_carrier: carrier, ...(method ? { shipping_method: method } : {}), include_partial_rates: true, packages: [{ line_items: [{ line_item_id: lineId[s.sku], quantity: 1 }], dimensions: dims }] } });
             const res = q?.label_quote;
             for (const r of res?.rates ?? []) if (Number(r.cost) > 0 && !rates.some((x) => x.carrier === r.carrier && x.value === r.value)) rates.push(r);
+            if (!(res?.rates ?? []).length && !(res?.errors ?? []).length && !(res?.carrier_errors ?? []).length) errors.push(`${carrier}: no rates (${JSON.stringify(res ?? q).slice(0, 200)})`);
+            for (const w of res?.warnings ?? []) errors.push(`${carrier} warning: ${w}`);
             for (const e of [...(res?.errors ?? []), ...((res?.carrier_errors ?? []).flatMap((c: { carrier: string; errors: string[] }) => (c.errors ?? []).map((m) => `${c.carrier}: ${m}`)))]) errors.push(`${carrier}: ${e}`);
           } catch (e) { errors.push(`${carrier}: ${String((e as Error).message ?? e)}`); }
         }
@@ -125,9 +129,10 @@ Deno.serve(async (req) => {
   try {
     if (body.action === 'carriers') {
       const token = await accessToken();
-      const c = await gql(token, EXP, `query { carriers { data { carrier carrier_name shipping_methods { method method_name } } } }`);
+      const c = await gql(token, EXP, `query { carriers { request_id data { carrier carrier_name shipping_methods { method method_name } } } }`);
+      const c2 = await gql(token, EXP, `query($c: String) { carriers(customer_account_id: $c) { data { carrier carrier_name } } }`, { c: QUOTES_ACCOUNT }).catch((e) => ({ error: String(e.message) }));
       const p = await gql(token, EXP, `query { cheapest_profiles { data(first: 50) { edges { node { id name } } } } }`).catch((e) => ({ error: String(e.message) }));
-      return json({ carriers: c?.carriers?.data ?? [], profiles: p });
+      return json({ raw: c, quotes_client: c2, profiles: p });
     }
     if (body.action === 'quote') return json(await quote(Array.isArray(body.skus) ? body.skus : [], (body.carrier ? [String(body.carrier)] : TRY_CARRIERS), body.method ? String(body.method) : null));
     return json({ error: 'unknown action' }, 400);
