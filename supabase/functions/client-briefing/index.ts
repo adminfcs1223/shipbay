@@ -2,6 +2,7 @@
 // that needs their attention first (returns waiting on a decision, orders on hold, products low or out of stock, problems
 // found while picking), then yesterday's shipping and deliveries due to us.
 //   POST { action: 'test', org_id, to? }  → that client's brief to the owner address only (or `to`), subject marked [Test]
+//   POST { action: 'send', org_id }      → that client's real brief to their own addresses (per-client daily job)
 //   POST { action: 'run' }               → every live client with daily summaries on; only when platform_secrets
 //                                          DAILY_BRIEFING = 'on'. Meant for a 7:30 AM ET pg_cron job (not scheduled yet).
 // Guard: x-cron-key must match CRON_KEY (platform_secrets, else env). Secrets: RESEND_API_KEY. Each send is logged in `events`.
@@ -109,6 +110,18 @@ Deno.serve(async (req) => {
     const m = await brief(org); const r = await send(to, `[Test] ${m.subject}`, m.html);
     await admin.from('events').insert({ org_id: org.id, entity: 'org', entity_id: org.id, action: 'briefing_test', meta: { to, ...r } });
     return json({ ...r, to, subject: m.subject, attention: m.attention });
+  }
+
+  // one client's real brief to their own addresses (used by the per-client daily job; Momiji first, 2026-12-21)
+  if (b.action === 'send') {
+    const { data: org } = await admin.from('orgs').select('*').eq('id', b.org_id).maybeSingle();
+    if (!org) return json({ error: 'no such client' }, 404);
+    if (org.notify_daily_summary === false) return json({ ok: true, skipped: 'daily summary is off for this client' });
+    const to = [...new Set([org.ops_email, org.contact_email].filter((e: string) => EMAIL_RE.test(String(e || ''))).map((e: string) => e.toLowerCase()))] as string[];
+    if (!to.length) return json({ ok: false, reason: 'no client email on file' });
+    const m = await brief(org); const r = await send(to, m.subject, m.html);
+    await admin.from('events').insert({ org_id: org.id, entity: 'org', entity_id: org.id, action: 'briefing_sent', meta: { to, ...r } });
+    return json({ ...r, to, subject: m.subject });
   }
 
   if (b.action === 'run') {
