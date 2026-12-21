@@ -125,7 +125,7 @@ export default function Quotes({ me, params, embedded = false, mode = 'quotes' }
           : current ? <QuoteDetail key={`${current.id}${current.decided_at || ''}${current.inputs?.deal_submitted_at || ''}`} q={current} card={card} mode={mode} me={me} onSaved={(t) => { load(); flash('ok', t || 'Quote saved.'); }} onErr={(t) => flash('err', t)} />
           : <div className="card detail"><div className="empty">{deals ? 'Pick a deal on the left.' : 'Pick a quote on the left, or start a new one.'}</div></div>}
       </div>
-      {adding && <NewQuote onClose={() => { setAdding(false); setPrefill(null); }} onCreate={createQuote} prefill={prefill} accounts={accounts} card={card} />}
+      {adding && <NewQuote onClose={() => { setAdding(false); setPrefill(null); if (params?.back) params.back(); }} onCreate={createQuote} prefill={prefill} accounts={accounts} card={card} />}
     </>
   );
 }
@@ -144,8 +144,9 @@ function NewQuote({ onClose, onCreate, prefill, accounts = [], card }) {
   const m = useMemo(() => compute(draft), [JSON.stringify(draft)]);
   const submit = async (e) => { e.preventDefault(); if (!f.company.trim()) return; setBusy(true); await onCreate(f); setBusy(false); };
   return (
-    <div className="overlay" onClick={onClose}>
-      <form className="modal xwide quick" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+    // Clicking outside doesn't close it (Derek, 2026-12-21): only Cancel does.
+    <div className="overlay">
+      <form className="modal xwide quick" onSubmit={submit}>
         <div className="cardhead"><h3>New quote<span className="dot">.</span></h3><span className="sm">Their basics in, a quote out — from the {c.label || 'standard rate card'}.</span><div className="spacer" /><button type="button" className="btn-xs" onClick={onClose}>×</button></div>
         {step === 2 ? <div className="quickform">
           <ShippingForm ship={f.inputs.shipping} setShip={(v) => setI('shipping', v)} />

@@ -2048,3 +2048,15 @@ body:has(.overlay) { overflow: hidden; }
 .fr-parties { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 8px 0; }
 .fr-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin: 6px 0 12px; }
 @media (max-width: 900px) { .fr-row.u, .fr-row.c, .fr-parties { grid-template-columns: 1fr 1fr; } }
+/* Delivery detail (2026-12-21) */
+tr.clickrow { cursor: pointer; }
+tr.clickrow:hover td { background: rgba(15, 27, 42, .03); }
+.mv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 20px; margin-top: 10px; }
+.mv-row { display: flex; flex-direction: column; gap: 2px; }
+.mv-row span { font-size: 12px; color: var(--muted); }
+.mv-notes { white-space: pre-wrap; line-height: 1.5; background: #F7F6F3; border-radius: 8px; padding: 12px 14px; max-height: 320px; overflow: auto; }
+.drop-picks { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; border: 1px solid #e5e3de; border-radius: 8px; }
+.drop-picks li button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #efede8; padding: 9px 12px; cursor: pointer; }
+.drop-picks li button span { font-size: 12px; color: var(--muted); grid-column: 1; }
+.drop-picks li button i { font-style: normal; color: var(--orange, #FF6B15); grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; }
+.drop-picks li button:hover { background: #F7F6F3; }

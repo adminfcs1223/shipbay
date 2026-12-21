@@ -3,6 +3,7 @@
 // A transfer to another warehouse is listed here too, marked as a transfer and kept out of the shipped totals.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
+import Drops, { useDropsEnabled } from './Drops';
 import { num, day, dayLong, Glyph, Steps, orderDone, orderPill, orderUnits, isOpen, Modal, CountUp, isTransfer, transferPill, useDeliveries } from '../clientKit';
 
 const TABS = [['all', 'All'], ['open', 'In progress'], ['shipped', 'Shipped'], ['hold', 'On hold']];
@@ -13,6 +14,7 @@ export default function ClientOrdersNew({ me }) {
   const org = me?.org_id;
   const [rows, setRows] = useState(null); const [err, setErr] = useState(null); const [tab, setTab] = useState('all');
   const [sel, setSel] = useState(null); const [lines, setLines] = useState({});   // order id -> its lines
+  const drops = useDropsEnabled(org); const [building, setBuilding] = useState(false);
   useEffect(() => {
     if (!org) return;
     supabase.from('v_orders_queue').select('id, order_number, status, source, marketplace, channel, notes, placed_at, shipped_at, ship_by, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000)
@@ -43,6 +45,7 @@ export default function ClientOrdersNew({ me }) {
     <>
       <div className="cv-head">
         <div><h1>Orders<span className="dot">.</span></h1></div>
+        {drops && !me.viewOnly && <button className="btn-sm primary" onClick={() => setBuilding(true)}>New drop</button>}
         <div className="cv-ticker">
           <div><b>{num(shipped.reduce((s, o) => s + orderUnits(o), 0))}</b><small>Units shipped</small></div>
           <div><b>{num(shipped.length)}</b><small>Orders shipped</small></div>
@@ -52,6 +55,7 @@ export default function ClientOrdersNew({ me }) {
         </div>
       </div>
       {err && <div className="msg err">{err}</div>}
+      {drops && <Drops me={me} building={building} setBuilding={setBuilding} />}
 
       {hero && (
         <div className="card cv-hero">
