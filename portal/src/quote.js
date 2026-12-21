@@ -21,16 +21,16 @@ export const isOneTime = (model) => model === 'launch' || model === 'project';
 const PARCEL = ['dtc', 'hybrid', 'subscription', 'launch'];
 
 export const DEFAULT_INPUTS = {
-  orders: 500, units_per_order: 1.2, pallets: 4, shelves: 10, bins: 0, inbound_pallets: 2, inbound_cartons: 10, returns: 10, intl_share: 0.02,
+  orders: 500, units_per_order: 1, pallets: 4, shelves: 10, bins: 0, inbound_pallets: 2, inbound_cartons: 10, returns: 10, intl_share: 0.02,
   packaging: 'shipbay', box_share: 0.2, avg_postage: 7.5, current_cost: null,
   b2b_orders: 0, b2b_units_per_order: 24, pallets_out: 0, cartons_out: 0, pallet_moves: 0,
   batch_share: 0, batch_days: 0, drops_per_month: 1, storage_months: 1, kits: 0, materials: 0,
   // rate card v2 (2026-10-30): storage by pallet size, receiving per SKU, labeling
   pallets_60: 0, pallets_72: 0, half_pallets: 0, inbound_addl_skus: 0, inbound_mixed_pallets: 0, label_units: 0, skus: 0,
 };
-// Labor cost $17/hr all-in (Derek, 2026-12-21; was $22.40 burdened from a $19 wage).
+// Labor (Derek, 2026-12-21): $17/hr wage, $19/hr labor rate with payroll costs. Was $22.40.
 export const DEFAULT_COSTS = {
-  labor_rate: 17, min_per_order: 3.5, min_per_addl_unit: 0.5, min_per_pallet_in: 30, min_per_carton_in: 3, min_per_return: 6,
+  labor_rate: 19, min_per_order: 3.5, min_per_addl_unit: 0.5, min_per_pallet_in: 30, min_per_carton_in: 3, min_per_return: 6,
   min_per_b2b_order: 12, min_per_b2b_unit: 0.15, min_assembly_per_box: 1.5, min_per_pallet_build: 20, min_per_fba_unit: 0.6, min_per_carton_out: 4, min_per_pallet_move: 10, min_per_kit: 3,
   pack_cost_mailer: 0.12, pack_cost_box_single: 0.62, pack_cost_box_double: 0.90, dunnage_per_order: 0.06, pallet_wrap_cost: 2.5, fba_material: 0.06,
   space_cost_pallet: 26, space_cost_shelf: 5, space_cost_bin: 1.25, overhead_per_month: 60, postage_cost_avg: 7.5,
@@ -132,9 +132,8 @@ export const VAS_BY_KEY = Object.fromEntries(VAS.map((v) => [v.key, v]));
 export const INCLUDED = [
   { key: 'portal', label: 'Real-time client portal', desc: 'Inventory, orders, tracking and documents in one place, updated as we work.' },
   { key: 'integrations', label: 'Store & marketplace integrations', desc: 'Shopify, Veeqo, Amazon, TikTok Shop and more. Orders flow in and tracking flows back automatically.' },
-  { key: 'rate_shopping', label: 'Carrier rate shopping, billed at cost', desc: 'Every label shopped across USPS, UPS and FedEx at our negotiated rates. You pay what we pay.' },
+  { key: 'rate_shopping', label: 'Carrier rate shopping', desc: 'Every label shopped across USPS, UPS and FedEx for the best rate on each parcel.' },
   { key: 'same_day', label: 'Same-day shipping on orders by 2 pm ET', desc: 'Released orders in by 2 pm go out that afternoon, Monday to Friday.' },
-  { key: 'mailer', label: 'Standard poly mailer & dunnage', desc: 'Our standard mailer, tape and void fill are built into the pick & pack rate.' },
   { key: 'slip', label: 'Branded packing slip', desc: 'Printed from your own template, or ours with your logo, in every order.' },
   { key: 'validation', label: 'Address validation', desc: 'Bad addresses caught before a label is bought, not after a return.' },
   { key: 'cycle_counts', label: 'Cycle counts & monthly reconciliation', desc: 'Ongoing counts with a monthly inventory statement you can hand to your accountant.' },
@@ -145,7 +144,7 @@ export const INCLUDED = [
   { key: 'insurance', label: 'Insured, climate-stable warehouse', desc: 'Sprinklered, alarmed and monitored, 15 minutes from the NJ Turnpike and I-287.' },
   { key: 'reporting', label: 'Monthly statement', desc: 'One itemized invoice: every order, every unit, every fee, exportable to CSV.' },
 ];
-export const DEFAULT_INCLUDED = ['portal', 'integrations', 'rate_shopping', 'same_day', 'mailer', 'slip', 'validation', 'cycle_counts', 'returns_log', 'contact', 'no_contract'];
+export const DEFAULT_INCLUDED = ['portal', 'integrations', 'rate_shopping', 'same_day', 'slip', 'validation', 'cycle_counts', 'returns_log', 'contact', 'no_contract'];
 
 export const DEFAULT_PROPOSAL = {
   title: 'Fulfillment proposal',
@@ -296,9 +295,12 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
     batch = { orders: perDrop, drops: model === 'launch' ? 1 : drops, hours: r2(bh), perDay: r2(perDay), headcount: Math.max(1, Math.ceil(perDay / 7.5)), ordersPerDay: Math.round(perDrop / days), days, trickle: Math.round(dtc * (1 - share)) };
   }
   const contribution = r2(services - cost.total + postageMargin);
+  // Quote summary (Derek, 2026-12-21): services, shipping, fees tacked on, then total revenue and profit.
+  const FEE_KEYS = ['account_fee', 'intl', 'storage_min'];
+  const fees = r2(lines.filter((l) => FEE_KEYS.includes(l.key)).reduce((s, l) => s + l.amount, 0) + (minimumLine?.amount || 0));
   const per = orders || 1;
   return { model, oneTime, phase, orders, lines: minimumLine ? (() => { const a = lines.filter((l) => l.key !== 'account_fee'); const f = lines.find((l) => l.key === 'account_fee'); return f ? [...a, minimumLine, f] : [...a, minimumLine]; })() : lines, vasLines, setup, setupTotal, services, postage, allIn,
-    perOrder: r2(allIn / per), servicesPerOrder: r2(services / per), cost, batch, postageMargin, contribution, margin: services ? contribution / services : 0,
+    perOrder: r2(allIn / per), servicesPerOrder: r2(services / per), fees, servicesOnly: r2(services - fees), postageCost, cost, batch, postageMargin, contribution, margin: services ? contribution / services : 0,
     laborHours: r2(laborHours), laborPerOrder: r2(labor / per), costPerOrder: r2(cost.total / per), units,
     vsCurrent: i.current_cost ? r2(n(i.current_cost) - allIn) : null };
 }

@@ -14,7 +14,8 @@ import ClientFreight from './pages/ClientFreight';
 import ClientAccuracy from './pages/ClientAccuracy';
 import ClientAlerts from './pages/ClientAlerts';
 import AdminHome from './pages/AdminHome';
-import AdminClients from './pages/AdminClients';
+import AdminClients, { SalesProspects } from './pages/AdminClients';
+import Quotes from './pages/Quotes';
 import { AdminClientSettings, AdminClientDocuments, AdminClientBilling } from './pages/AdminClient';
 import ShipHeroWindow from './pages/ShipHeroWindow';
 import OnboardingHub from './pages/OnboardingHub';
@@ -231,6 +232,8 @@ const STAFF_NAV = [
   { key: 'ahome', label: 'Home', icon: Ico.home, page: AdminHome },
   { key: 'clients', label: 'My Clients', icon: Ico.admin, page: AdminClients },
   { key: 'onboarding', label: 'Onboarding', icon: Ico.onboarding, page: OnboardingHub, ownerOnly: true },
+  // Deals (Derek, 2026-12-21): quotes reps submit land here; the manager builds the advanced quote, VAS, storage plan and proposal.
+  { key: 'deals', label: 'Deals', icon: Ico.quotes, page: DealsPage, ownerOnly: true },
 ];
 // Under More at the foot of the menu (2026-12-19): ShipHero (replaced the ShipBay WMS) and the owner's Admin settings.
 // CRM and Appt. Setting were removed.
@@ -252,7 +255,8 @@ const ADMIN_CLIENT_NAV = [
 ];
 // Setter and sales logins (CRM and Appt. Setting were removed 2026-12-19) have no screens left.
 const SETTER_NAV = [];
-const SALES_NAV = [];
+const SALES_NAV = [{ key: 'prospects', label: 'My Prospects', icon: Ico.admin, page: SalesProspects }];
+function DealsPage(props) { return <Quotes {...props} mode="deals" />; }
 // New client pages (2026-12-16): the dashboard, Orders, Products, Warehouse, Freight, Accuracy and Settings pages show when an admin opens a brand
 // with "View as client" (me.viewOnly), and for a client login whose brand has orgs.client_portal_v2 switched on (me.newPortal). Vinyl Moon is on;
 // every other brand's client logins keep the earlier pages until Derek says to switch them.

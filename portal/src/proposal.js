@@ -52,7 +52,7 @@ export function rateSchedule(q) {
     { label: 'Materials', rate: 'at cost', unit: '', note: 'Bags, labels, boxes and inserts we buy for the job, with the receipt.' },
   ]);
   if (parcel && i.packaging !== 'client') grp('Packaging', [
-    { label: 'Standard poly mailer', rate: n(r.mailer) > 0 ? rate(r.mailer) : 'included', unit: n(r.mailer) > 0 ? 'per order' : '' },
+    n(r.mailer) > 0 ? { label: 'Poly mailer', rate: rate(r.mailer), unit: 'per order' } : null,
     r.packaging_quoted && !n(r.box_single) ? { label: 'Boxes or packaging we supply', rate: 'quoted', unit: '', note: 'Priced to your SKUs once we know the sizes.' } : { label: 'Shipper box, single-wall', rate: rate(r.box_single), unit: 'per order' },
     r.packaging_quoted && !n(r.box_single) ? null : { label: 'Shipper box, double-wall', rate: rate(r.box_double), unit: 'per order' },
     { label: 'Your own branded packaging', rate: 'no charge', unit: '', note: 'Send us your boxes, mailers or tissue and we store and use them at no cost.' },
@@ -77,7 +77,7 @@ export function rateSchedule(q) {
     n(r.account_fee) > 0 ? { label: 'Account fee', rate: rate(r.account_fee, 0), unit: 'per month', note: 'Portal, integrations and account management. Billed on top of the minimum.' } : null,
     { label: 'Onboarding', rate: n(r.setup) > 0 ? rate(r.setup, 0) : (n(r.setup_full) > 0 ? 'waived' : 'none'), unit: n(r.setup) > 0 ? 'one-time' : '', note: n(r.setup_full) > 0 ? `${rate(r.setup_full, 0)} one-time, waived on a 12-month term.` : '' },
     n(r.escalator_pct) > 0 ? { label: 'Annual rate adjustment', rate: `${n(r.escalator_pct)}%`, unit: 'per year', note: 'On the agreement anniversary.' } : null,
-    parcel ? { label: 'Postage', rate: n(r.postage_markup_pct) > 0 ? `cost + ${n(r.postage_markup_pct)}%` : 'at cost', unit: '', note: r.postage_guarantee_avg ? `Guaranteed average of ${money(r.postage_guarantee_avg)} per parcel across your mix.` : 'Rate-shopped across USPS, UPS and FedEx at our negotiated rates. You see every label’s cost.' } : null,
+    parcel ? { label: 'Postage', rate: 'per label', unit: '', note: r.postage_guarantee_avg ? `Guaranteed average of ${money(r.postage_guarantee_avg)} per parcel across your mix.` : 'Rate-shopped across USPS, UPS and FedEx for the best rate on each parcel.' } : null,
   ]);
   return { groups: g, introMonths: introM };
 }
@@ -178,8 +178,10 @@ export function proposalHtml(q, opts = {}) {
   const ref = `SB-${today.getFullYear().toString().slice(2)}${String(today.getMonth() + 1).padStart(2, '0')}-${String(q.id || '').replace(/-/g, '').slice(0, 4).toUpperCase() || 'CARD'}`;
   const phs = phases(q);
   const vol = n(q.inputs?.orders);
-  const m = compute(q, vol, phs[0].key);
-  const mStd = compute(q, vol, 'standard');
+  // A prospect's proposal carries no value-added service prices (Derek, 2026-12-21): the numbers leave them out, the list only names them.
+  const qm = generic ? q : { ...q, services: {} };
+  const m = compute(qm, vol, phs[0].key);
+  const mStd = compute(qm, vol, 'standard');
   const sched = rateSchedule(q);
   const svcs = serviceList(q).filter((s) => s.on);
   const inc = INCLUDED.filter((x) => (P.included || []).includes(x.key));
@@ -191,14 +193,14 @@ export function proposalHtml(q, opts = {}) {
 
   /* ---- page 1: masthead, title, letter, glance ---- */
   const glance = generic ? `
-    <div><small>Pick & pack from</small><b>${rate(q.rates?.pick_first)}</b><span>per order, mailer included</span></div>
+    <div><small>Pick & pack from</small><b>${rate(q.rates?.pick_first)}</b><span>per order</span></div>
     <div><small>Pallet storage</small><b>${rate(q.rates?.storage_pallet, 0)}</b><span>per pallet, per month</span></div>
     <div><small>Monthly minimum</small><b>${n(q.rates?.minimum) ? rate(q.rates.minimum, 0) : 'None'}</b><span>${n(q.rates?.minimum_waived_months) ? `waived first ${n(q.rates.minimum_waived_months)} months` : (n(q.rates?.account_fee) ? `plus ${rate(q.rates.account_fee, 0)} account fee` : 'pay for what we do')}</span></div>
     <div><small>Contract</small><b>Monthly</b><span>or 12 months, onboarding waived</span></div>`
     : `
     <div><small>${oneTime ? 'Project total' : 'Estimated services / month'}</small><b>${money(m.services, 0)}</b><span>at ${num(vol)} ${model.unit}${phs.length > 1 ? ` · ${phs[0].label.toLowerCase()}` : ''}</span></div>
     <div><small>Per ${model.unit.replace(/s$/, '')}, services</small><b>${money(m.servicesPerOrder)}</b><span>${m.postage && P.show_postage ? `${money(m.perOrder)} with postage` : 'all handling included'}</span></div>
-    ${m.postage && P.show_postage ? `<div><small>Postage estimate</small><b>${money(m.postage, 0)}</b><span>at cost, ${money(q.rates?.postage_guarantee_avg || q.inputs?.avg_postage)} avg per parcel</span></div>` : `<div><small>Model</small><b>${esc(model.short)}</b><span>${esc(model.label)}</span></div>`}
+    ${m.postage && P.show_postage ? `<div><small>Postage estimate</small><b>${money(m.postage, 0)}</b><span>about ${money(q.rates?.postage_guarantee_avg || q.inputs?.avg_postage)} avg per parcel</span></div>` : `<div><small>Model</small><b>${esc(model.short)}</b><span>${esc(model.label)}</span></div>`}
     <div><small>Terms</small><b>${n(q.rates?.minimum) && !oneTime ? rate(q.rates.minimum, 0) + ' min' : 'No minimum'}</b><span>${oneTime ? 'quoted as one project' : (q.rates?.term_12 ? '12-month term' : 'month-to-month')}</span></div>`;
   const page1 = `<section class="page">
     <div class="mast"><div class="logo">${LOGO}</div><div class="ref"><b>${esc(title)}</b><br>${longDate(today)}<br>Ref. ${ref}</div></div>
@@ -225,8 +227,8 @@ export function proposalHtml(q, opts = {}) {
   </section>`;
 
   /* ---- page 3: services & included ---- */
-  const vasRows = svcs.map((s) => `<tr><td>${esc(s.label)}<span class="d">${esc(s.note || s.desc)}</span></td><td class="n">${s.price > 0 ? money(s.price) : 'included'}</td><td class="u">${esc(s.unit)}</td></tr>`).join('');
-    const svcSec = generic ? sec('Value-added services', 'Switch any of these on from your portal; each bills only when it happens.') : sec('Services we’ve added for you', svcs.length ? 'Chosen for the way you sell. Each one bills only when it happens.' : 'None added yet — the base rates cover everything you described.');
+  const vasRows = svcs.map((s) => `<tr><td colspan="3">${esc(s.label)}<span class="d">${esc(s.note || s.desc)}</span></td></tr>`).join('');
+    const svcSec = generic ? sec('Value-added services', 'Switch any of these on from your portal; each bills only when it happens.') : sec('Services we’ve added for you', svcs.length ? 'Chosen for the way you sell. We price these with you once we agree what you need.' : 'None added yet — the base rates cover everything you described.');
   const incBlock = inc.length ? `<div style="margin-top:${generic ? 0 : 22}pt">${sec('Included with every account', '')}<ul class="inc">${inc.map((x) => `<li><b>${esc(x.label)}</b><span>${esc(x.desc)}</span></li>`).join('')}</ul></div>` : '';
   const tbl = (rows) => `<table><thead><tr><th>Service</th><th class="n">Rate</th><th style="padding-left:10pt">Unit</th></tr></thead><tbody>${rows}</tbody></table>`;
   let page3, page3b = [], incPlaced = false;
@@ -239,7 +241,7 @@ export function proposalHtml(q, opts = {}) {
     const split = svcs.length > 7;   // a long list of services gets its own page so nothing clips
     page3 = `<section class="page">
     ${svcSec}
-    ${vasRows ? tbl(vasRows) : ''}
+    ${vasRows ? `<table><thead><tr><th colspan="3">Service</th></tr></thead><tbody>${vasRows}</tbody></table>` : ''}
     ${split ? '' : incBlock}
   </section>`;
     if (split) page3b.push(`<section class="page">${incBlock.replace('margin-top:22pt', 'margin-top:0')}</section>`);
@@ -247,14 +249,14 @@ export function proposalHtml(q, opts = {}) {
   /* ---- worked example, phases, drop plan ---- */
   const ex = generic ? '' : (() => {
     const rows = [...m.lines, ...m.vasLines].filter((l) => l.amount > 0 || /waived/i.test(l.label)).map((l) => `<tr class="${l.amount === 0 ? 'zero' : ''}"><td>${esc(l.label)}</td><td class="n">${l.qty ? num(l.qty) : '—'}</td><td class="n">${l.qty ? money(l.rate) : '—'}</td><td class="n">${money(l.amount)}</td></tr>`).join('');
-    const post = m.postage && P.show_postage ? `<tr><td colspan="3">Postage, billed at cost — ${num(vol)} parcels at about ${money(q.rates?.postage_guarantee_avg || q.inputs?.avg_postage)}</td><td class="n">${money(m.postage)}</td></tr>` : '';
+    const post = m.postage && P.show_postage ? `<tr><td colspan="3">Postage — ${num(vol)} parcels at about ${money(q.rates?.postage_guarantee_avg || q.inputs?.avg_postage)}</td><td class="n">${money(m.postage)}</td></tr>` : '';
     const setupRows = m.setup.length ? m.setup.map((l) => `<tr><td colspan="3">${esc(l.label)} <span style="color:#5A6473">(one-time)</span></td><td class="n">${l.amount > 0 ? money(l.amount) : 'included'}</td></tr>`).join('') : '';
     return `<table><thead><tr><th>Line</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${rows}
       <tr class="sub"><td colspan="3">${oneTime ? 'Project services' : 'Services for the month'}</td><td class="n">${money(m.services)}</td></tr>${post}${setupRows}
       <tr class="tot"><td colspan="3">${oneTime ? 'Project total' : 'Estimated total'}${m.postage && P.show_postage ? '' : ' (before postage)'} · ${money(m.postage && P.show_postage ? m.perOrder : m.servicesPerOrder)} per ${model.unit.replace(/s$/, '')}</td><td class="n">${money(m.postage && P.show_postage ? m.allIn + m.setupTotal : m.services + m.setupTotal)}</td></tr>
     </tbody></table>`;
   })();
-  const phaseBlock = !generic && P.show_phases && phs.length > 1 ? `<div class="phase">${phs.map((p) => { const x = compute(q, vol, p.key); return `<div><small>${esc(p.label)}</small><b>${money(x.services, 0)}</b><span>${money(x.servicesPerOrder)} per ${model.unit.replace(/s$/, '')} · ${p.key === 'waived' ? 'founding rates, waivers on' : p.key === 'intro' ? 'founding rates' : 'standard rates'}</span></div>`; }).join('')}</div>` : '';
+  const phaseBlock = !generic && P.show_phases && phs.length > 1 ? `<div class="phase">${phs.map((p) => { const x = compute(qm, vol, p.key); return `<div><small>${esc(p.label)}</small><b>${money(x.services, 0)}</b><span>${money(x.servicesPerOrder)} per ${model.unit.replace(/s$/, '')} · ${p.key === 'waived' ? 'founding rates, waivers on' : p.key === 'intro' ? 'founding rates' : 'standard rates'}</span></div>`; }).join('')}</div>` : '';
   const batchBlock = !generic && P.show_batch && m.batch ? `<div class="panel"><h3>${model.key === 'launch' ? 'Your launch window' : `Your drop plan`}</h3>
       <div><small>${model.key === 'launch' ? 'Packages' : 'Boxes per drop'}</small><b>${num(m.batch.orders)}</b></div><div><small>Ship window</small><b>${m.batch.days} day${m.batch.days === 1 ? '' : 's'}</b></div><div><small>Per day</small><b>${num(m.batch.ordersPerDay)}</b></div><div><small>Packers assigned</small><b>${m.batch.headcount}</b></div>
       <p>We staff ${m.batch.headcount} packer${m.batch.headcount === 1 ? '' : 's'} to your ${model.key === 'launch' ? 'launch' : 'drop'} (about ${Math.round(m.batch.hours)} labor hours) so every ${model.unit.replace(/s$/, '')} leaves inside the window${m.batch.drops > 1 ? `, ${m.batch.drops} drops a month` : ''}${m.batch.trickle ? `, with ${num(m.batch.trickle)} off-cycle ${model.unit} a month shipped same-day as they arrive` : ''}. Confirm your ship date ten business days out and the inventory is staged before day one.</p></div>` : '';

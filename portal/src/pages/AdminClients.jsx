@@ -1,5 +1,5 @@
 // ShipBay admin My Clients: every client on one page. Opening one shows that client's portal with the ShipBay-only controls on.
-// Under them (owner only), My Prospects: companies with a quote that aren't clients yet. Opening one, or + Add prospect, shows
+// Under them, for all staff, My Prospects: companies with a quote that aren't clients yet. Opening one, or + Add prospect, shows
 // Quotes in place (a prospect is a company with a quote), with a way back to My Clients.
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
@@ -9,7 +9,7 @@ import Quotes from './Quotes';
 
 const STATUS = { active: ['Live', 'ok'], onboarding: ['Onboarding', 'muted'], paused: ['Paused', 'warn'] };
 
-export default function AdminClients({ me, openClient }) {
+export default function AdminClients({ me, openClient, go }) {
   const [b, , err] = useAdminBoard();
   const [quotes, setQuotes] = useState(null);   // { quote } or { add: true }: Quotes shown in place of the lists
   if (quotes) return (
@@ -43,7 +43,8 @@ export default function AdminClients({ me, openClient }) {
             </span>
           </button>); })}
         </div>)}
-      {me?.is_owner && <Prospects open={setQuotes} />}
+      <Prospects open={setQuotes} />
+      <DealsWaiting me={me} open={(id) => (me?.is_owner && go ? go('deals', { quote: id }) : setQuotes({ quote: id }))} />
     </>
   );
 }
@@ -86,4 +87,45 @@ function Prospects({ open }) {
         </div>)}
     </>
   );
+}
+
+// Deals waiting on managers (Derek, 2026-12-21): quotes a rep has submitted with "Submit Deal" that a manager hasn't finished
+// (advanced quote, VAS, storage plan and proposal happen under Deals). The owner opens them in Deals.
+function DealsWaiting({ me, open }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    supabase.from('quotes').select('id, company, label, status, inputs, updated_at').not('inputs->>deal_submitted_at', 'is', null)
+      .eq('status', 'draft').is('decided_at', null).order('updated_at', { ascending: false }).then(({ data }) => setRows(data || []));
+  }, []);
+  return (
+    <>
+      <div className="cv-head" style={{ marginTop: 40 }}>
+        <div><h2 style={{ margin: 0 }}>Deals waiting on managers<span className="dot">.</span></h2></div>
+        {rows && <div className="cv-ticker"><div><b>{num(rows.length)}</b><small>Waiting</small></div></div>}
+      </div>
+      {rows === null ? <div className="card"><div className="empty">Loading…</div></div> : rows.length === 0 ? <div className="card"><div className="empty">No deals waiting.</div></div> : (
+        <div className="ad-clients">{rows.map((q) => (
+          <button key={q.id} className="ad-client" onClick={() => open(q.id)}>
+            <span className="top"><b>{q.company}</b><span className="statuspill warn">{me?.is_owner ? 'To finish' : 'With manager'}</span></span>
+            <span className="cv-strip">
+              <span><b>{num(q.inputs?.orders)}</b><small>Orders / mo</small></span>
+              <span><b>{num((q.inputs?.vas_interest || []).length)}</b><small>VAS of interest</small></span>
+              <span><b>{day(q.inputs?.deal_submitted_at)}</b><small>{q.inputs?.deal_submitted_by ? `Sent by ${q.inputs.deal_submitted_by.split(' ')[0]}` : 'Submitted'}</small></span>
+            </span>
+          </button>))}
+        </div>)}
+    </>
+  );
+}
+
+// Sales logins (Derek, 2026-12-21): My Prospects and the deals they've sent, with quotes opening in place.
+export function SalesProspects({ me }) {
+  const [quotes, setQuotes] = useState(null);
+  if (quotes) return (
+    <>
+      <button className="btn-xs" style={{ marginBottom: 16 }} onClick={() => setQuotes(null)}>← My Prospects</button>
+      <Quotes me={me} params={quotes} />
+    </>
+  );
+  return <><Prospects open={setQuotes} /><DealsWaiting me={me} open={(id) => setQuotes({ quote: id })} /></>;
 }
