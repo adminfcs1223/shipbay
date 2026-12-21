@@ -7,7 +7,7 @@ const STATUS = [['onboarding', 'Onboarding'], ['active', 'Live'], ['paused', 'Pa
 const GO_LIVE = [['on_time', 'On time'], ['at_risk', 'At risk'], ['delayed', 'Delayed'], ['on_hold', 'On hold'], ['complete', 'Complete']];
 const TZ = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'];
 const ADDR = ['name', 'line1', 'line2', 'city', 'state', 'zip', 'country', 'phone'];
-const FIELDS = ['name', 'slug', 'status', 'founding_account', 'go_live_date', 'go_live_status', 'contact_name', 'contact_email', 'contact_phone', 'billing_email', 'ops_email', 'notify_low_stock', 'notify_daily_summary', 'cutoff_time', 'timezone', 'ships_saturday', 'packaging_rules', 'notes', 'sales_rep', 'sales_rep_phone', 'sales_rep_email', 'ops_manager', 'ops_manager_phone', 'ops_manager_email', 'warehouse_manager', 'warehouse_manager_phone', 'warehouse_manager_email', 'ship_from_address', 'return_address'];
+const FIELDS = ['name', 'slug', 'status', 'founding_account', 'go_live_date', 'go_live_status', 'contact_name', 'contact_email', 'contact_phone', 'billing_email', 'ops_email', 'notify_low_stock', 'notify_daily_summary', 'cutoff_time', 'timezone', 'ships_saturday', 'packaging_rules', 'notes', 'sales_rep_id', 'sales_rep', 'sales_rep_phone', 'sales_rep_email', 'ops_manager', 'ops_manager_phone', 'ops_manager_email', 'warehouse_manager', 'warehouse_manager_phone', 'warehouse_manager_email', 'ship_from_address', 'return_address'];
 const Text = ({ f, set, k, label, type = 'text', placeholder }) => (
   <div className="field"><label>{label}</label><input type={type} value={f[k] ?? ''} placeholder={placeholder || ''} onChange={(e) => set(k, e.target.value)} /></div>
 );
@@ -100,6 +100,11 @@ export function SettingsForm({ org, onSaved }) {
   const dirty = JSON.stringify(f) !== JSON.stringify(saved);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const setAddr = (which, k, v) => setF((s) => ({ ...s, [which]: { ...(s[which] || {}), [k]: v } }));
+  // Assign the client to a sales rep (Derek, 2026-12-21): the rep's name and email fill in from their profile, and the
+  // client shows under that rep's My Clients. The phone stays editable.
+  const [reps, setReps] = useState([]);
+  useEffect(() => { supabase.from('profiles').select('id, full_name, email, role').in('role', ['shipbay_admin', 'shipbay_sales']).order('full_name').then(({ data }) => setReps(data || [])); }, []);
+  const pickRep = (id) => { const r = reps.find((x) => x.id === id); setF((s) => ({ ...s, sales_rep_id: id || null, sales_rep: r ? r.full_name || r.email : '', sales_rep_email: r ? r.email : '', sales_rep_phone: r && r.id === s.sales_rep_id ? s.sales_rep_phone : (r ? '' : s.sales_rep_phone) })); };
 
   const save = async () => {
     setBusy(true); setMsg(null);
@@ -107,7 +112,9 @@ export function SettingsForm({ org, onSaved }) {
     for (const k of ['go_live_date', 'cutoff_time', 'contact_email', 'billing_email', 'ops_email', 'contact_phone', 'packaging_rules', 'notes']) if (patch[k] === '') patch[k] = null;
     if (!patch.name.trim()) { setBusy(false); return setMsg({ kind: 'err', text: 'The brand name can’t be empty.' }); }
     patch.slug = slugify(patch.slug || patch.name);
+    if (patch.sales_rep_id === '') patch.sales_rep_id = null;
     const { error } = await supabase.from('orgs').update(patch).eq('id', org.id);
+    if (!error && patch.sales_rep_id && patch.sales_rep_id !== saved.sales_rep_id) await supabase.from('sales_leads').update({ assigned_to: patch.sales_rep_id }).eq('org_id', org.id);
     setBusy(false);
     if (error) return setMsg({ kind: 'err', text: error.message.includes('orgs_slug_key') ? 'That URL slug is already used by another client.' : error.message });
     setSaved(f); setMsg({ kind: 'ok', text: 'Saved.' }); onSaved();
@@ -165,7 +172,12 @@ export function SettingsForm({ org, onSaved }) {
       <section>
         <h4>shipbay team on this account</h4>
         <div className="grid3">
-          <Text f={f} set={set} k="sales_rep" label="Sales rep" />
+          <div className="field"><label>Sales rep</label>
+            <select value={f.sales_rep_id || ''} onChange={(e) => pickRep(e.target.value)}>
+              <option value="">Not assigned</option>
+              {reps.map((r) => <option key={r.id} value={r.id}>{r.full_name || r.email}</option>)}
+              {f.sales_rep_id && !reps.some((r) => r.id === f.sales_rep_id) && <option value={f.sales_rep_id}>{f.sales_rep || 'Current rep'}</option>}
+            </select></div>
           <Text f={f} set={set} k="sales_rep_phone" label="Phone" />
           <Text f={f} set={set} k="sales_rep_email" label="Email" type="email" />
           <Text f={f} set={set} k="ops_manager" label="Account Operations Manager" />

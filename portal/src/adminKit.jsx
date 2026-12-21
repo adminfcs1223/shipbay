@@ -72,9 +72,15 @@ async function allRows(build) {
 // Everything the admin Home and Clients pages count, across every client that has not left, read from the same rows the
 // client pages and the warehouse floor work on. One load feeds both pages so their numbers always agree.
 // A sales rep's board (Derek, 2026-12-21) covers only the brands that came from their own deals.
+// A rep's clients: the ones they quoted, plus any client assigned to them in Client settings (orgs.sales_rep_id).
 export async function repOrgIds(rep) {
-  const { data } = await supabase.from('quotes').select('org_id, created_by, inputs').not('org_id', 'is', null);
-  return new Set((data || []).filter((q) => q.created_by === rep.id || (rep.full_name && q.inputs?.deal_submitted_by === rep.full_name)).map((q) => q.org_id));
+  const [{ data }, { data: mine }] = await Promise.all([
+    supabase.from('quotes').select('org_id, created_by, inputs').not('org_id', 'is', null),
+    supabase.from('orgs').select('id').eq('sales_rep_id', rep.id),
+  ]);
+  const ids = new Set((data || []).filter((q) => q.created_by === rep.id || (rep.full_name && q.inputs?.deal_submitted_by === rep.full_name)).map((q) => q.org_id));
+  (mine || []).forEach((o) => ids.add(o.id));
+  return ids;
 }
 export const isRepOf = (rep, q) => q.created_by === rep.id || (!!rep.full_name && q.inputs?.deal_submitted_by === rep.full_name);
 export function useAdminBoard(rep = null) {

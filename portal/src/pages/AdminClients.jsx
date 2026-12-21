@@ -118,10 +118,13 @@ function Prospects({ open, rep }) {
 function DealsWaiting({ me, open, rep }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
+    (rep ? supabase.from('orgs').select('id').eq('sales_rep_id', rep.id) : Promise.resolve({ data: [] })).then(({ data: assigned }) => {
+    const mine = new Set((assigned || []).map((o) => o.id));   // clients assigned to the rep in Client settings
     supabase.from('quotes').select('id, company, label, status, inputs, updated_at, org_id, lead_id, contact_name, contact_email, contact_phone, rates, created_by, decided_at').not('inputs->>deal_submitted_at', 'is', null)
-      .order('updated_at', { ascending: false }).then(({ data }) => setRows((data || []).filter((q) => (!rep || isRepOf(rep, q)) && !q.inputs?.contract?.signed_at && !['declined', 'superseded'].includes(q.status)
+      .order('updated_at', { ascending: false }).then(({ data }) => setRows((data || []).filter((q) => (!rep || isRepOf(rep, q) || mine.has(q.org_id)) && !q.inputs?.contract?.signed_at && !['declined', 'superseded'].includes(q.status)
         // closed in the Deals tab (Close quote) = closed here too (Derek, 2026-12-21)
         && !(q.decided_at && q.status !== 'accepted'))));
+    });
   }, []);
   return (
     <>
