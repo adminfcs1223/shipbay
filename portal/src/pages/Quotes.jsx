@@ -15,6 +15,8 @@ const PARCEL = ['dtc', 'hybrid', 'subscription', 'launch'];
 // ticks the value-added services the client may want, and presses Submit Deal. The owner's Deals tab (mode 'deals') holds the
 // submitted deals with the advanced quote, value-added services, storage plan and the proposal.
 const submitted = (q) => !!q.inputs?.deal_submitted_at;
+// Return deal (Derek, 2026-12-21): the manager sends a finished deal back to sales; the rep then sees it, profit included.
+export const dealReturned = (q) => !!q?.inputs?.deal_returned_at && q.inputs.deal_returned_at >= (q.inputs.deal_submitted_at || '');
 export default function Quotes({ me, params, embedded = false, mode = 'quotes' }) {
   const deals = mode === 'deals';
   const [quotes, setQuotes] = useState(null); const [accounts, setAccounts] = useState([]); const [prefill, setPrefill] = useState(null);
@@ -57,7 +59,7 @@ export default function Quotes({ me, params, embedded = false, mode = 'quotes' }
   const closed = useMemo(() => mine.filter((q) => q.decided_at).sort((a, b) => (b.decided_at > a.decided_at ? 1 : -1)), [quotes]);
   const item = (q) => (
     <li key={q.id}><button className={`qitem ${sel === q.id ? 'active' : ''}`} onClick={() => setSel(q.id)}>
-      <div className="top"><b>{q.company}</b>{submitted(q) && q.status === 'draft' ? <span className="statuspill warn">{deals ? 'To finish' : 'Deal submitted'}</span> : <span className={`statuspill ${STATUS[q.status]?.[1]}`}>{STATUS[q.status]?.[0]}</span>}</div>
+      <div className="top"><b>{q.company}</b>{dealReturned(q) ? <span className="statuspill ok">Returned to sales</span> : submitted(q) && q.status === 'draft' ? <span className="statuspill warn">{deals ? 'To finish' : 'Deal submitted'}</span> : <span className={`statuspill ${STATUS[q.status]?.[1]}`}>{STATUS[q.status]?.[0]}</span>}</div>
       <div className="meta"><span className="pill tiny">{MODEL[modelOf(q)].short}</span> {q.label}{q.internal_only ? ' · internal' : ''} · {fmtVol(q, q.inputs?.orders)}{q.contact_name ? ` · ${q.contact_name}` : ''}{q.decided_at ? ` · closed ${new Date(q.decided_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}</div>
     </button></li>
   );
@@ -380,7 +382,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
   const full = mode === 'deals';
   // Reps see profit only once the manager sends the deal back (status Sent or Accepted). Derek, 2026-12-21.
   const [d, setD] = useState(() => ({ ...q, ...norm(q) }));
-  const showProfit = full || ['sent', 'accepted'].includes(d.status);
+  const showProfit = full || dealReturned(d) || ['sent', 'accepted'].includes(d.status);
   const [phase, setPhase] = useState(null);
   const [tab, setTab] = useState('quote');
   const [busy, setBusy] = useState(false);
@@ -433,7 +435,8 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
   };
   const skus = d.inputs.shipping?.skus || [];
   const shipReady = skus.length > 0 && skus.every((x) => Number(x.weight) > 0);
-  const submitDeal = () => save({ inputs: { ...d.inputs, deal_submitted_at: new Date().toISOString(), deal_submitted_by: me?.full_name || me?.email || null } });
+  const submitDeal = () => save({ inputs: { ...d.inputs, deal_submitted_at: new Date().toISOString(), deal_submitted_by: me?.full_name || me?.email || null, deal_returned_at: null, deal_returned_by: null } });
+  const returnDeal = () => save({ inputs: { ...d.inputs, deal_returned_at: new Date().toISOString(), deal_returned_by: me?.full_name || me?.email || null } });
   const preview = (print) => { if (!openProposal({ ...q, ...d }, { print })) onErr('Your browser blocked the new tab — allow pop-ups for dashboard.shipbay3pl.com and try again.'); };
 
   const unitWord = M.unit.replace(/s$/, '');
@@ -457,8 +460,13 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
         {q.org_id && !d.internal_only && <button className="btn-sm" onClick={toRateCard} disabled={busy}>Make it their rate card</button>}
         <button className="btn-sm" onClick={() => preview(false)}>Preview proposal</button>
         <button className="btn-sm" onClick={() => preview(true)} title="Opens the proposal and the print dialog — choose Save as PDF">Save PDF</button>
+        {q.inputs?.deal_submitted_at && (dealReturned(q)
+          ? <span className="statuspill ok" title={`Returned ${new Date(q.inputs.deal_returned_at).toLocaleString()}`}>Returned to sales</span>
+          : <button className="btn-sm" onClick={returnDeal} disabled={busy || dirty} title={dirty ? 'Save first' : 'Send this deal back to the sales rep, profit and proposal included'}>Return deal</button>)}
         </>}
-        {!full && (q.inputs?.deal_submitted_at
+        {!full && (dealReturned(q)
+          ? <span className="statuspill ok" title={`Returned ${new Date(q.inputs.deal_returned_at).toLocaleString()}${q.inputs.deal_returned_by ? ` by ${q.inputs.deal_returned_by}` : ''}`}>Deal returned</span>
+          : q.inputs?.deal_submitted_at
           ? <span className="statuspill warn" title={`Submitted ${new Date(q.inputs.deal_submitted_at).toLocaleString()}${q.inputs.deal_submitted_by ? ` by ${q.inputs.deal_submitted_by}` : ''}`}>Deal submitted</span>
           : <button className="btn-sm primary" onClick={submitDeal} disabled={busy || !shipReady} title={shipReady ? 'Send this quote to a manager to finish' : 'Fill in the Shipping tab first (a weight for each SKU)'}>Submit Deal</button>)}
         <button className="btn-sm primary" onClick={() => save()} disabled={busy || !dirty}>{busy ? 'Saving…' : dirty ? 'Save' : 'Saved'}</button>

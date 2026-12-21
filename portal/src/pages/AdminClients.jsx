@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
 import { num } from '../clientKit';
 import { useAdminBoard } from '../adminKit';
-import Quotes from './Quotes';
+import Quotes, { dealReturned } from './Quotes';
 
 const STATUS = { active: ['Live', 'ok'], onboarding: ['Onboarding', 'muted'], paused: ['Paused', 'warn'] };
 
@@ -60,7 +60,8 @@ function Prospects({ open }) {
       .in('status', ['draft', 'sent', 'accepted']).order('updated_at', { ascending: false }).then(({ data, error }) => {
         if (error) { setErr(error.message); setRows([]); return; }
         const by = new Map();
-        for (const q of data || []) { const k = (q.company || '').trim().toLowerCase(); if (!by.has(k)) by.set(k, { latest: q, count: 0 }); by.get(k).count++; }
+        const inDeal = new Set((data || []).filter((q) => q.inputs?.deal_submitted_at).map((q) => (q.company || '').trim().toLowerCase()));
+        for (const q of data || []) { if (inDeal.has((q.company || '').trim().toLowerCase())) continue; const k = (q.company || '').trim().toLowerCase(); if (!by.has(k)) by.set(k, { latest: q, count: 0 }); by.get(k).count++; }
         setRows([...by.values()]);
       });
   }, []);
@@ -95,18 +96,18 @@ function DealsWaiting({ me, open }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
     supabase.from('quotes').select('id, company, label, status, inputs, updated_at').not('inputs->>deal_submitted_at', 'is', null)
-      .eq('status', 'draft').is('decided_at', null).order('updated_at', { ascending: false }).then(({ data }) => setRows(data || []));
+      .is('decided_at', null).order('updated_at', { ascending: false }).then(({ data }) => setRows(data || []));
   }, []);
   return (
     <>
       <div className="cv-head" style={{ marginTop: 40 }}>
-        <div><h2 style={{ margin: 0 }}>Deals waiting on managers<span className="dot">.</span></h2></div>
-        {rows && <div className="cv-ticker"><div><b>{num(rows.length)}</b><small>Waiting</small></div></div>}
+        <div><h2 style={{ margin: 0 }}>Deals<span className="dot">.</span></h2></div>
+        {rows && <div className="cv-ticker"><div><b>{num(rows.filter((q) => !dealReturned(q)).length)}</b><small>With manager</small></div><div><b>{num(rows.filter(dealReturned).length)}</b><small>Returned</small></div></div>}
       </div>
-      {rows === null ? <div className="card"><div className="empty">Loading…</div></div> : rows.length === 0 ? <div className="card"><div className="empty">No deals waiting.</div></div> : (
+      {rows === null ? <div className="card"><div className="empty">Loading…</div></div> : rows.length === 0 ? <div className="card"><div className="empty">No deals yet. A quote shows here once sales presses Submit Deal.</div></div> : (
         <div className="ad-clients">{rows.map((q) => (
           <button key={q.id} className="ad-client" onClick={() => open(q.id)}>
-            <span className="top"><b>{q.company}</b><span className="statuspill warn">{me?.is_owner ? 'To finish' : 'With manager'}</span></span>
+            <span className="top"><b>{q.company}</b>{dealReturned(q) ? <span className="statuspill ok">Returned to sales</span> : <span className="statuspill warn">{me?.is_owner ? 'To finish' : 'With manager'}</span>}</span>
             <span className="cv-strip">
               <span><b>{num(q.inputs?.orders)}</b><small>Orders / mo</small></span>
               <span><b>{num((q.inputs?.vas_interest || []).length)}</b><small>VAS of interest</small></span>
