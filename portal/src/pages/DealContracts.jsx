@@ -1,12 +1,16 @@
 // Contracts (Derek, 2026-12-21): the first step for a deal's brand. Once the deal is accepted, ShipBay fills in what the
 // agreements need, downloads the MSA and the Service Order & SLA as PDFs, has them signed elsewhere, and uploads the signed
-// copies here. Until both signed copies are in, the brand's other pages stay grayed out.
+// copies here. Until both signed copies are in (and, when the deal has an onboarding fee, the payment confirmation — step 3), the brand's other pages stay grayed out.
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
 import { contractDefaults, CONTRACT_REQUIRED, openContract } from '../contracts';
 import { rateSchedule, openProposal } from '../proposal';
 
 const SLOTS = [['contract_msa', 'Master Fulfillment Services Agreement', 'agreement', 'msa'], ['contract_so', 'Service Order & SLA', 'sla', 'so']];
+// 3. Onboarding fee (Derek, 2026-12-21): when the deal has an onboarding fee, a confirmation that the onboarding payment link
+// was paid has to be uploaded too before the brand becomes a client.
+const PAY = ['onboarding_payment', 'Onboarding fee payment confirmation', 'other'];
+const KEYS = [...SLOTS.map((s) => s[0]), PAY[0]];
 const fmt = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 export default function DealContracts({ me }) {
@@ -15,7 +19,7 @@ export default function DealContracts({ me }) {
   const load = async () => {
     const [{ data: qs }, { data: d }] = await Promise.all([
       supabase.from('quotes').select('*').eq('org_id', me.org_id).not('inputs->>deal_submitted_at', 'is', null).order('updated_at', { ascending: false }).limit(1),
-      supabase.from('documents').select('*').eq('org_id', me.org_id).in('task_key', SLOTS.map((s) => s[0])).order('created_at', { ascending: false }),
+      supabase.from('documents').select('*').eq('org_id', me.org_id).in('task_key', KEYS).order('created_at', { ascending: false }),
     ]);
     const row = qs?.[0] || false; setQ(row); setDocs(d || []);
     if (row) setF(contractDefaults(row));
@@ -27,6 +31,8 @@ export default function DealContracts({ me }) {
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const missing = CONTRACT_REQUIRED.filter(([k]) => !String(f[k] ?? '').trim());
   const signedAt = q.inputs?.contract?.signed_at;
+  const fee = Number(q.rates?.setup) || 0;
+  const complete = (list) => SLOTS.every((s) => list.some((x) => x.task_key === s[0])) && (fee <= 0 || list.some((x) => x.task_key === PAY[0]));
   const saveDetails = async (extra = {}) => {
     const inputs = { ...q.inputs, contract: { ...q.inputs?.contract, ...f, ...extra } };
     const { error } = await supabase.from('quotes').update({ inputs }).eq('id', q.id);
@@ -41,24 +47,25 @@ export default function DealContracts({ me }) {
   const latest = (key) => docs.find((d) => d.task_key === key);
   const upload = async (slot, file) => {
     if (!file) return;
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) return setMsg({ kind: 'err', text: 'Please upload the signed copy as a PDF.' });
+    const isPay = slot[0] === PAY[0];
+    const okType = isPay ? /\.(pdf|png|jpe?g|heic|webp)$/i.test(file.name) || /^(application\/pdf|image\/)/.test(file.type) : file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!okType) return setMsg({ kind: 'err', text: isPay ? 'Upload the payment confirmation as a PDF or an image.' : 'Please upload the signed copy as a PDF.' });
     setBusy(true); setMsg(null);
     const [key, label, kind] = slot;
     const path = `${me.org_id}/${key}/${crypto.randomUUID()}-${file.name.replace(/[^A-Za-z0-9._-]+/g, '_')}`;
-    const { error: upErr } = await supabase.storage.from('client-docs').upload(path, file, { contentType: 'application/pdf', upsert: false });
+    const { error: upErr } = await supabase.storage.from('client-docs').upload(path, file, { contentType: file.type || 'application/pdf', upsert: false });
     if (upErr) { setBusy(false); return setMsg({ kind: 'err', text: upErr.message }); }
     const today = new Date().toISOString().slice(0, 10);
-    const { error } = await supabase.from('documents').insert({ org_id: me.org_id, kind, title: `${label} (signed) — ${f.legal_name || q.company}`, storage_path: path, mime: 'application/pdf', size_bytes: file.size, task_key: key, status: 'approved', signed_at: today, uploaded_by: me.id, visible_to_client: true });
+    const { error } = await supabase.from('documents').insert({ org_id: me.org_id, kind, title: `${label}${isPay ? '' : ' (signed)'} — ${f.legal_name || q.company}`, storage_path: path, mime: file.type || 'application/pdf', size_bytes: file.size, task_key: key, status: 'approved', signed_at: isPay ? null : today, uploaded_by: me.id, visible_to_client: true });
     if (error) { setBusy(false); return setMsg({ kind: 'err', text: error.message }); }
-    const { data: d } = await supabase.from('documents').select('*').eq('org_id', me.org_id).in('task_key', SLOTS.map((s) => s[0])).order('created_at', { ascending: false });
+    const { data: d } = await supabase.from('documents').select('*').eq('org_id', me.org_id).in('task_key', KEYS).order('created_at', { ascending: false });
     setDocs(d || []);
-    const both = SLOTS.every((s) => (d || []).some((x) => x.task_key === s[0]));
-    if (both && !signedAt) {
+    if (complete(d || []) && !signedAt) {
       await saveDetails({ signed_at: new Date().toISOString() });
       await supabase.from('sales_leads').update({ stage: 'signed', won_at: new Date().toISOString() }).eq('org_id', me.org_id);
-      setMsg({ kind: 'ok', text: `Both signed copies are in. ${f.legal_name || q.company} is now a client — onboarding is open.` });
+      setMsg({ kind: 'ok', text: `Both signed copies${fee > 0 ? ' and the onboarding payment' : ''} are in. ${f.legal_name || q.company} is now a client — onboarding is open.` });
       me.onContractsSigned?.();
-    } else setMsg({ kind: 'ok', text: `${label} uploaded.` });
+    } else { const left = [...SLOTS.filter((s) => !(d || []).some((x) => x.task_key === s[0])).map((s) => s[1]), ...(fee > 0 && !(d || []).some((x) => x.task_key === PAY[0]) ? ['the onboarding payment confirmation'] : [])]; setMsg({ kind: 'ok', text: `${label} uploaded.${left.length ? ` Still needed: ${left.join(', ')}.` : ''}` }); }
     setBusy(false);
   };
   const view = async (d) => {
@@ -122,6 +129,19 @@ export default function DealContracts({ me }) {
                   <td style={{ textAlign: 'right' }}><label className="btn-sm" style={{ cursor: busy ? 'default' : 'pointer' }}>{d ? 'Replace signed PDF' : 'Upload signed PDF'}<input type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => { upload(s, e.target.files?.[0]); e.target.value = ''; }} /></label></td>
                 </tr>); })}
             </tbody></table>
+          </div>
+          <div className="card">
+            <div className="cardhead"><h3>3. Onboarding fee</h3><div className="spacer" />{fee > 0 && <b>${fee.toFixed(2)}</b>}</div>
+            {fee <= 0 ? <div className="empty">No onboarding fee on this deal.</div> : (() => { const d = latest(PAY[0]); return (<>
+              <div className="ad-pad" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 8, alignItems: 'end' }}>
+                <div className="field" style={{ margin: 0 }}><label>Onboarding payment link sent to the client <span className="sm" style={{ color: 'var(--muted)' }}>· optional</span></label><input value={f.payment_link ?? ''} onChange={(e) => set('payment_link', e.target.value)} placeholder="https://…" /></div>
+                <button className="btn-sm" onClick={async () => { if (await saveDetails()) setMsg({ kind: 'ok', text: 'Saved.' }); }}>Save link</button>
+              </div>
+              <table className="contracts-tbl"><tbody><tr>
+                <td><b>Payment confirmation</b><div className="sm" style={{ color: 'var(--muted)' }}>Receipt or screenshot showing the payment link was paid. PDF or image.</div></td>
+                <td>{d ? <><span className="statuspill ok">Paid · confirmation in · {fmt(d.created_at)}</span> <button className="btn-xs" onClick={() => view(d)}>View</button></> : <span className="statuspill warn">Waiting for payment confirmation</span>}</td>
+                <td style={{ textAlign: 'right' }}><label className="btn-sm" style={{ cursor: busy ? 'default' : 'pointer' }}>{d ? 'Replace confirmation' : 'Upload confirmation'}<input type="file" accept="application/pdf,.pdf,image/*" hidden disabled={busy} onChange={(e) => { upload(PAY, e.target.files?.[0]); e.target.value = ''; }} /></label></td>
+              </tr></tbody></table></>); })()}
           </div>
         </>)}
     </>
