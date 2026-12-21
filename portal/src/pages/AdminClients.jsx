@@ -13,22 +13,23 @@ export default function AdminClients({ me, openClient, go }) {
   const [b, , err] = useAdminBoard();
   const [quotes, setQuotes] = useState(null);   // { quote } or { add: true }: Quotes shown in place of the lists
   // Deals (Derek, 2026-12-21): a submitted deal's brand opens with the five setup pages (Onboarding, Setup & integrations,
-  // Freight & Transfers, Billing, Settings) from the Deals box, and keeps them while it's onboarding once won. A brand whose
-  // deal isn't decided yet shows only in the Deals box, not in the client list.
+  // Freight & Transfers, Billing, Settings), behind Contracts, from the Deals box. A deal stays in the Deals box, and its brand
+  // out of the client list, until the signed MSA and Service Order & SLA are uploaded; then it's a client that keeps those
+  // pages while it's onboarding.
   const [dealOrgs, setDealOrgs] = useState(new Set());
   const [openDeals, setOpenDeals] = useState(new Set());
   const [dealErr, setDealErr] = useState(null);
   useEffect(() => { supabase.from('quotes').select('org_id, decided_at, inputs').not('org_id', 'is', null).not('inputs->>deal_submitted_at', 'is', null).then(({ data }) => {
     setDealOrgs(new Set((data || []).map((q) => q.org_id)));
-    setOpenDeals(new Set((data || []).filter((q) => !q.decided_at).map((q) => q.org_id)));
+    setOpenDeals(new Set((data || []).filter((q) => !q.inputs?.contract?.signed_at).map((q) => q.org_id)));
   }); }, []);
   const openDeal = async (q) => {
     setDealErr(null);
     const org = await ensureDealOrg(q);
     if (org.error) return setDealErr(`Couldn’t set up ${q.company}: ${org.error}`);
-    openClient({ id: org.id, name: q.company, deal: true }, 'onboarding');
+    openClient({ id: org.id, name: q.company, deal: true, signed: !!q.inputs?.contract?.signed_at }, 'contracts');
   };
-  const openOrg = (o) => (o.status === 'onboarding' && dealOrgs.has(o.id) ? openClient({ ...o, deal: true }, 'onboarding') : openClient(o, 'home'));
+  const openOrg = (o) => (o.status === 'onboarding' && dealOrgs.has(o.id) ? openClient({ ...o, deal: true, signed: true }, 'onboarding') : openClient(o, 'home'));
   if (quotes) return (
     <>
       <button className="btn-xs" style={{ marginBottom: 16 }} onClick={() => setQuotes(null)}>← My Clients</button>
@@ -115,18 +116,18 @@ function DealsWaiting({ me, open }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
     supabase.from('quotes').select('id, company, label, status, inputs, updated_at, org_id, lead_id, contact_name, contact_email, contact_phone, rates').not('inputs->>deal_submitted_at', 'is', null)
-      .is('decided_at', null).order('updated_at', { ascending: false }).then(({ data }) => setRows(data || []));
+      .order('updated_at', { ascending: false }).then(({ data }) => setRows((data || []).filter((q) => !q.inputs?.contract?.signed_at && !['declined', 'superseded'].includes(q.status))));
   }, []);
   return (
     <>
       <div className="cv-head" style={{ marginTop: 40 }}>
         <div><h2 style={{ margin: 0 }}>Deals<span className="dot">.</span></h2></div>
-        {rows && <div className="cv-ticker"><div><b>{num(rows.filter((q) => !dealReturned(q)).length)}</b><small>With manager</small></div><div><b>{num(rows.filter(dealReturned).length)}</b><small>Returned</small></div></div>}
+        {rows && <div className="cv-ticker"><div><b>{num(rows.filter((q) => !q.decided_at && !dealReturned(q)).length)}</b><small>With manager</small></div><div><b>{num(rows.filter((q) => !q.decided_at && dealReturned(q)).length)}</b><small>Returned</small></div><div><b>{num(rows.filter((q) => q.decided_at).length)}</b><small>Contracts out</small></div></div>}
       </div>
       {rows === null ? <div className="card"><div className="empty">Loading…</div></div> : rows.length === 0 ? <div className="card"><div className="empty">No deals yet. A quote shows here once sales presses Submit Deal.</div></div> : (
         <div className="ad-clients">{rows.map((q) => (
           <button key={q.id} className="ad-client" onClick={() => open(q.id, q)}>
-            <span className="top"><b>{q.company}</b>{dealReturned(q) ? <span className="statuspill ok">Returned to sales</span> : <span className="statuspill warn">{me?.is_owner ? 'To finish' : 'With manager'}</span>}</span>
+            <span className="top"><b>{q.company}</b>{q.decided_at ? <span className="statuspill navy">{me?.is_owner ? 'Accepted · contracts out' : 'Accepted'}</span> : dealReturned(q) ? <span className="statuspill ok">Returned to sales</span> : <span className="statuspill warn">{me?.is_owner ? 'To finish' : 'With manager'}</span>}</span>
             <span className="cv-strip">
               <span><b>{num(q.inputs?.orders)}</b><small>Orders / mo</small></span>
               <span><b>{num((q.inputs?.vas_interest || []).length)}</b><small>VAS of interest</small></span>

@@ -463,17 +463,17 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
     await save({ status: 'accepted', decided_at: new Date().toISOString() });
   };
   // Accept deal (Derek, 2026-12-21): the brand's account (made when the deal was first opened from My Clients, or now) gets
-  // these rates as its rate card and the deal is marked won; the lead becomes signed.
+  // these rates as its rate card and the deal goes back to sales as Accepted. It stays in the Deals box until the signed
+  // contracts are uploaded on the brand's Contracts page; the lead becomes signed then.
   const acceptDeal = async () => {
     if (dirty) return onErr('Save first.');
-    if (!window.confirm(`Accept the deal and make ${q.company} a client? Their account gets these rates as its rate card and they show under My Clients as a client.`)) return;
+    if (!window.confirm(`Accept the deal and make ${q.company} a client? Their account gets these rates as its rate card, the deal goes back to sales as Accepted, and the contracts are generated on their Contracts page.`)) return;
     setBusy(true);
     const org = await ensureDealOrg({ ...q, ...d, rates: null });
     if (org.error) { setBusy(false); return onErr(org.error); }
     const e = await writeRateCard(org.id);
-    await supabase.from('sales_leads').update({ stage: 'signed', won_at: new Date().toISOString() }).eq('org_id', org.id);
     setBusy(false); if (e) return onErr(`${q.company}’s account was made, but the rate card failed: ${e}`);
-    await save({ org_id: org.id, status: 'accepted', decided_at: new Date().toISOString() }, `${q.company} is now a client. Open them under My Clients to start onboarding.`);
+    await save({ org_id: org.id, status: 'accepted', decided_at: new Date().toISOString() }, `Deal accepted and sent back to sales. Open ${q.company} from the Deals box on My Clients to generate the contracts.`);
   };
   const skus = d.inputs.shipping?.skus || [];
   const shipReady = skus.length > 0 && skus.every((x) => Number(x.weight) > 0);
@@ -503,11 +503,11 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
         <button className="btn-sm" onClick={() => preview(false)}>Preview proposal</button>
         <button className="btn-sm" onClick={() => preview(true)} title="Opens the proposal and the print dialog — choose Save as PDF">Save PDF</button>
         {!q.decided_at && <button className="btn-sm primary" onClick={acceptDeal} disabled={busy}>Accept deal</button>}
-        {q.inputs?.deal_submitted_at && (dealReturned(q)
+        {q.inputs?.deal_submitted_at && (q.decided_at ? <span className="statuspill navy">Accepted · sent to sales</span> : dealReturned(q)
           ? <span className="statuspill ok" title={`Returned ${new Date(q.inputs.deal_returned_at).toLocaleString()}`}>Returned to sales</span>
           : <button className="btn-sm" onClick={returnDeal} disabled={busy || dirty} title={dirty ? 'Save first' : 'Send this deal back to the sales rep, profit and proposal included'}>Return deal</button>)}
         </>}
-        {!full && (dealReturned(q)
+        {!full && (q.decided_at && q.status === 'accepted' ? <span className="statuspill ok">Deal accepted</span> : dealReturned(q)
           ? <span className="statuspill ok" title={`Returned ${new Date(q.inputs.deal_returned_at).toLocaleString()}${q.inputs.deal_returned_by ? ` by ${q.inputs.deal_returned_by}` : ''}`}>Deal returned</span>
           : q.inputs?.deal_submitted_at
           ? <span className="statuspill warn" title={`Submitted ${new Date(q.inputs.deal_submitted_at).toLocaleString()}${q.inputs.deal_submitted_by ? ` by ${q.inputs.deal_submitted_by}` : ''}`}>Deal submitted</span>

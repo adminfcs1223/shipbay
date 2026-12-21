@@ -8,7 +8,7 @@ import { SettingsForm } from './ClientSettings';
 import { SOURCES } from './BillingSettings';
 
 /* ---------- Settings: the client's product details, then the account ---------- */
-export function AdminClientSettings({ me }) {
+export function AdminClientSettings({ me, closeClient }) {
   const [org, setOrg] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
   const load = async () => { const { data, error } = await supabase.from('orgs').select('*').eq('id', me.org_id).maybeSingle(); setErr(error?.message || null); setOrg(data || null); };
   useEffect(() => { load(); }, [me.org_id]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -18,6 +18,19 @@ export function AdminClientSettings({ me }) {
     setBusy(false);
     if (error || !data?.length) return setErr(error?.message || 'That could not be saved.');
     setOrg((o) => ({ ...o, client_portal_v2: on }));
+  };
+  // Delete client (Derek, 2026-12-21): typing the brand's name confirms it. Their orders, products, inventory, documents,
+  // invoices and onboarding go with them; quotes and the sales lead stay, unlinked.
+  const del = async () => {
+    const typed = window.prompt(`This permanently deletes ${org.name} and everything on their account: orders, products, inventory, documents, invoices and onboarding. Their quotes and sales lead stay.\n\nType the client's name to confirm:`);
+    if (typed == null) return;
+    if (typed.trim().toLowerCase() !== org.name.trim().toLowerCase()) return setErr('The name didn’t match, so nothing was deleted.');
+    setBusy(true);
+    const { data, error } = await supabase.from('orgs').delete().eq('id', org.id).select('id');
+    setBusy(false);
+    if (error) return setErr(/foreign key|violates/i.test(error.message) ? `${org.name} has warehouse records (receiving or ShipHero) that can’t be removed from here, so they weren’t deleted. Set them to Churned instead.` : error.message);
+    if (!data?.length) return setErr('That could not be deleted.');
+    closeClient?.();
   };
   return (
     <>
@@ -30,6 +43,13 @@ export function AdminClientSettings({ me }) {
             <div className="ad-pad"><label className="cv-check"><input type="checkbox" className="tick" checked={!!org.client_portal_v2} disabled={busy} onChange={(e) => setPortal(e.target.checked)} /> {org.name}’s own logins see the new portal pages</label></div>
           </div>
           <SettingsForm key={org.id} org={org} onSaved={load} />
+          <div className="card">
+            <div className="cardhead"><h3>Delete client</h3></div>
+            <div className="ad-pad" style={{ display: 'flex', alignItems: 'center', gap: 16, justifyContent: 'space-between' }}>
+              <span className="sm">Removes {org.name} and everything on their account for good. Their quotes and sales lead stay.</span>
+              <button className="btn-sm danger" disabled={busy} onClick={del}>Delete {org.name}</button>
+            </div>
+          </div>
         </div>)}
     </>
   );

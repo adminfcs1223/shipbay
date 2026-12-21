@@ -19,6 +19,7 @@ import Quotes from './pages/Quotes';
 import { AdminClientSettings, AdminClientDocuments, AdminClientBilling } from './pages/AdminClient';
 import ShipHeroWindow from './pages/ShipHeroWindow';
 import { OrgOnboarding, SetupIntegrations } from './pages/Onboarding';
+import DealContracts from './pages/DealContracts';
 import Owner from './pages/owner/Owner';
 import VersionWatch from './VersionWatch';
 import { PageHelp } from './shared';
@@ -243,7 +244,9 @@ const STAFF_MORE = [
 // What staff see inside one client: the client's pages as the client has them, with Documents, Billing and Settings in their ShipBay form.
 // A deal (Derek, 2026-12-21): opened from the Deals box on My Clients, and while a won brand is onboarding, the brand shows only
 // these five, to get it set up as a real client. The deal itself (quote, storage, transfer, VAS, proposal) stays in the Deals tab.
+// Contracts comes first (Derek, 2026-12-21): the rest stays grayed out until the signed MSA and Service Order & SLA are uploaded.
 const DEAL_CLIENT_NAV = [
+  { key: 'contracts', label: 'Contracts', icon: Ico.documents, page: DealContracts, always: true },
   { key: 'onboarding', label: 'Onboarding', icon: Ico.home, page: OrgOnboarding },
   { key: 'setup', label: 'Setup & integrations', icon: Ico.settings, page: SetupIntegrations },
   { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight },
@@ -310,13 +313,19 @@ function Shell({ me, viewAs }) {
   const [params, setParams] = useState({});
   const [moreOpen, setMoreOpen] = useState(false);
   const go = (key, p = {}) => { setParams(p); setPage(key); };
-  const openClient = (o, key = 'home') => { if (!o?.id) return; const cn = o.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV; setClient({ id: o.id, name: o.name, deal: !!o.deal }); setParams({}); setPage(cn.some((n) => n.key === key) ? key : cn[0].key); };
+  const openClient = (o, key = 'home') => {
+    if (!o?.id) return; const cn = o.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV;
+    setClient({ id: o.id, name: o.name, deal: !!o.deal, signed: !o.deal || !!o.signed }); setParams({});
+    setPage(o.deal && !o.signed ? 'contracts' : cn.some((n) => n.key === key) ? key : cn[0].key);
+  };
+  const contractsSigned = () => setClient((c) => (c ? { ...c, signed: true } : c));
   const closeClient = () => { setClient(null); setParams({}); setPage('clients'); };
   useEffect(() => { if (!page && items.length) setPage(window.location.hash.startsWith('#owner') && items.some((n) => n.key === 'owner') ? 'owner' : items[0].key); }, [items.length, page]);
   const active = items.find((n) => n.key === page);
   const Page = active?.page || null;
   // inside a client, the pages read and save for that client, with the ShipBay-only controls on
-  const pageMe = inClient ? { ...me, org_id: client.id, orgName: client.name, admin: true, canAssemble: true } : me;
+  const pageMe = inClient ? { ...me, org_id: client.id, orgName: client.name, admin: true, canAssemble: true, onContractsSigned: contractsSigned } : me;
+  const locked = (n) => inClient && client.deal && !client.signed && !n.always;
   const showMore = moreOpen || more.some((n) => n.key === page);
   const signOut = async () => { await supabase.auth.signOut(); if (splitMode) window.location.replace(authUrl()); };
 
@@ -329,7 +338,7 @@ function Shell({ me, viewAs }) {
         {inClient && <div className="ad-clientname">{client.name}</div>}
         {nav.map((n, i) => n.group
           ? <div key={`g${i}`} className="section">{n.group}</div>
-          : <button key={n.key} className={`navitem ${page === n.key ? 'active' : ''}`} onClick={() => go(n.key)}>{n.icon}{n.label}</button>)}
+          : <button key={n.key} className={`navitem ${page === n.key ? 'active' : ''} ${locked(n) ? 'locked' : ''}`} disabled={locked(n)} title={locked(n) ? 'Opens once the signed contracts are uploaded' : undefined} onClick={() => go(n.key)}>{n.icon}{n.label}</button>)}
         {more.length > 0 && <button className="ad-more" aria-expanded={showMore} onClick={() => setMoreOpen(!showMore)}>More <span aria-hidden="true">{showMore ? '−' : '+'}</span></button>}
         {showMore && more.map((n) => <button key={n.key} className={`navitem ${page === n.key ? 'active' : ''}`} onClick={() => go(n.key)}>{n.icon}{n.label}</button>)}
         <div className="me">
@@ -341,7 +350,7 @@ function Shell({ me, viewAs }) {
       <main className="content">
         {Page && <PageHelp page={inClient ? `a_${page}` : page} review={!inClient && newPages(me)} />}
         {Page ? <div className="page-enter" key={`${client?.id || ''}${page}`}>
-          <Page me={pageMe} go={go} params={params} openClient={openClient} />
+          <Page me={pageMe} go={go} params={params} openClient={openClient} closeClient={closeClient} />
         </div> : (
           <div className="stage">
             <div className="blank">

@@ -2004,3 +2004,10 @@ table.cv-acctable tr.total td { background: var(--bg); border-top: 1.5px solid v
 .modal { max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; }
 body:has(.overlay) { overflow: hidden; }
 .kpis > div > span { display: block; }
+/* Deal brands before contracts are signed (2026-12-21): pages other than Contracts are grayed out */
+.sidenav .navitem.locked, .sidenav .navitem:disabled { opacity: .38; cursor: not-allowed; pointer-events: none; }
+.btn-sm.danger { color: #B3261E; border-color: rgba(179, 38, 30, .35); }
+.btn-sm.danger:hover:not(:disabled) { background: #B3261E; color: #fff; border-color: #B3261E; }
+.contracts-tbl { width: calc(100% - 40px); margin: 10px 20px 16px; border-collapse: collapse; }
+.contracts-tbl td { padding: 12px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+.contracts-tbl td:first-child { padding-left: 0; }
