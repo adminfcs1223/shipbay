@@ -43,7 +43,7 @@ async function brief(org: any) {
   const [ord, lv, sk, inb, pr, rt] = await Promise.all([
     admin.from('v_orders_queue').select('id, order_number, status, shipped_at, units, source').eq('org_id', org.id).order('placed_at', { ascending: false }).limit(2000),
     admin.from('inventory_levels').select('sku_id, sku, name, on_hand, active, low_stock_threshold').eq('org_id', org.id),
-    admin.from('skus').select('id, kind').eq('org_id', org.id),
+    admin.from('skus').select('id, kind, is_kit').eq('org_id', org.id),
     admin.from('inbound_shipments').select('reference, status, expected_at, pallets, cartons, approved_at').eq('org_id', org.id).in('status', ['expected', 'in_transit']).order('expected_at').limit(20),
     admin.from('wms_pick_problems').select('id').eq('org_id', org.id).is('resolved_at', null).limit(200),
     admin.from('returns').select('order_number, customer_name, items, received_at').eq('org_id', org.id).in('status', ['received', 'inspected']).is('disposition', null).order('received_at').limit(50),
@@ -53,7 +53,7 @@ async function brief(org: any) {
   const shippedY = orders.filter((o: any) => o.status === 'shipped' && o.shipped_at && o.shipped_at >= from && o.shipped_at < to);
   const open = orders.filter((o: any) => ['new', 'picked', 'packed'].includes(o.status));
   const hold = orders.filter((o: any) => o.status === 'on_hold');
-  const packaging = new Set((sk.data ?? []).filter((s: any) => s.kind === 'packaging').map((s: any) => s.id));
+  const packaging = new Set((sk.data ?? []).filter((s: any) => s.kind === 'packaging' || s.is_kit).map((s: any) => s.id));   // packaging and kits (no stock of their own) left out
   const stock = (lv.data ?? []).filter((s: any) => s.active !== false && !packaging.has(s.sku_id));
   const out = stock.filter((s: any) => Number(s.on_hand || 0) <= 0);
   const low = stock.filter((s: any) => Number(s.on_hand || 0) > 0 && Number(s.on_hand) <= lowAt(s));

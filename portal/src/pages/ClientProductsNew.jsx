@@ -20,7 +20,7 @@ export default function ClientProductsNew({ me }) {
     if (!org) return;
     Promise.all([
       supabase.from('inventory_levels').select('sku_id, sku, name, variant, packaging, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
-      supabase.from('skus').select('id, image_url, units_per_case, kind, barcode, weight_oz, dims_in, declared_value').eq('org_id', org),
+      supabase.from('skus').select('id, image_url, units_per_case, kind, is_kit, barcode, weight_oz, dims_in, declared_value').eq('org_id', org),
       me.admin ? supabase.from('skus').select('id, sku, name').eq('org_id', org).eq('active', false).order('name') : Promise.resolve({ data: [] }),
     ]).then(([lv, sk, gone]) => { setErr((lv.error || sk.error)?.message || null); setStock(joinStock(lv.data, sk.data)); setMore(Object.fromEntries((sk.data || []).map((r) => [r.id, r]))); setRemoved(gone.data || []); });
   };

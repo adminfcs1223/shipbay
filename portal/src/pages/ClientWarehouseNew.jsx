@@ -30,7 +30,7 @@ export default function ClientWarehouseNew({ me }) {
       supabase.from('wms_pallets').select('id, psku, status, sku_id, item_no, item_name, cartons, units_per_carton, units_total, reference, received_at, stored_at').eq('org_id', org).neq('status', 'void').order('received_at', { ascending: false }).limit(300),
       supabase.from('wms_cartons').select('pallet_id, sku_id, item_no, item_name, units_per_carton').eq('org_id', org).limit(5000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
-      supabase.from('skus').select('id, image_url, units_per_case, kind').eq('org_id', org),
+      supabase.from('skus').select('id, image_url, units_per_case, kind, is_kit').eq('org_id', org),
       supabase.rpc('wms_org_connector', { p_org: org }),
     ]);
     const e = p.error || c.error || lv.error || sk.error;

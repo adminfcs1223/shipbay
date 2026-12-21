@@ -23,7 +23,8 @@ export const stockState = (s) => (Number(s.on_hand || 0) <= 0 ? 'out' : Number(s
 // inventory_levels rows joined to the product's own row (picture, units per case, product or packaging), in stock first.
 export const joinStock = (levels, skus) => {
   const by = new Map((skus || []).map((s) => [s.id, s]));
-  return (levels || []).filter((l) => l.active !== false).map((l) => ({ ...l, id: l.sku_id, image_url: by.get(l.sku_id)?.image_url || null, units_per_case: by.get(l.sku_id)?.units_per_case || null, kind: by.get(l.sku_id)?.kind || 'product', on_hand: Number(l.on_hand || 0), reserved: Number(l.reserved || 0) }))
+  // kits (e.g. Vol 135 complete) hold no stock of their own: their parts are counted, so they're left out of stock lists
+  return (levels || []).filter((l) => l.active !== false && !by.get(l.sku_id)?.is_kit).map((l) => ({ ...l, id: l.sku_id, image_url: by.get(l.sku_id)?.image_url || null, units_per_case: by.get(l.sku_id)?.units_per_case || null, kind: by.get(l.sku_id)?.kind || 'product', on_hand: Number(l.on_hand || 0), reserved: Number(l.reserved || 0) }))
     .sort((a, b) => (b.on_hand > 0) - (a.on_hand > 0) || b.on_hand - a.on_hand || String(a.name).localeCompare(String(b.name)));
 };
 // Packaging (shipping boxes and the like) is held for the brand but is not something it sells, so it is kept out of the unit totals.

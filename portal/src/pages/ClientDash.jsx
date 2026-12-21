@@ -19,7 +19,7 @@ export default function ClientDash({ me, go }) {
       supabase.from('orgs').select('id, name, status, contact_name, sales_rep, sales_rep_email, ops_manager, warehouse_manager').eq('id', org).maybeSingle(),
       supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
-      supabase.from('skus').select('id, image_url, units_per_case, kind').eq('org_id', org),
+      supabase.from('skus').select('id, image_url, units_per_case, kind, is_kit').eq('org_id', org),
       supabase.from('inbound_shipments').select(`id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at${me.admin ? ', org_id, notes, created_by, inbound_lines(qty_expected, skus(sku, name))' : ''}`).eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
       supabase.from('inventory_moves').select('id, sku_id, qty, reason, created_at').eq('org_id', org).order('created_at', { ascending: false }).limit(8),
       supabase.from('wms_pick_problems').select('id').eq('org_id', org).is('resolved_at', null).limit(100),

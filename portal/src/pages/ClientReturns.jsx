@@ -64,7 +64,7 @@ export default function ClientReturns({ me }) {
                 <td>{dayLong(r.received_at || r.created_at)}</td>
                 <td><b>{r.order_number || r.rma || '—'}</b></td>
                 <td>{r.customer_name || '—'}</td>
-                <td>{(r.items || []).map((i, k) => <div key={k}><b>{num(i.qty)}</b> × {i.name || i.sku}{i.condition ? <span className="sm" style={{ color: 'var(--muted)' }}> · {COND[i.condition] || i.condition}</span> : null}</div>)}
+                <td>{(r.items || []).map((i, k) => <div key={k}><b>{num(i.qty)}</b> × {i.name || i.sku}{i.condition ? <span className="sm" style={{ color: 'var(--muted)' }}> · {COND[i.condition] || i.condition}</span> : null}{i.kit_parts?.length ? <div className="sm" style={{ color: 'var(--muted)' }}>includes {i.kit_parts.map((c) => `${num(c.qty)} × ${c.name || c.sku}`).join(', ')}</div> : null}</div>)}
                   {r.notes && <div className="sm" style={{ color: 'var(--muted)' }}>{r.notes}</div>}
                   {r.decision_note && <div className="sm">Your note: {r.decision_note}</div>}</td>
                 <td>{r.reason || '—'}{r.reason === POSTAGE_DUE && r.postage_due != null ? <div className="sm" style={{ color: 'var(--muted)' }}>${Number(r.postage_due).toFixed(2)} due</div> : null}</td>
@@ -110,7 +110,7 @@ function LogReturn({ org, me, onClose, onDone }) {
   const [items, setItems] = useState([{ sku_id: '', qty: 1, condition: 'like_new' }]);
   const [skus, setSkus] = useState([]); const [card, setCard] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false); const [feeTouched, setFeeTouched] = useState(false);
   useEffect(() => {
-    supabase.from('skus').select('id, sku, name').eq('org_id', org).order('name').then(({ data }) => setSkus(data || []));
+    supabase.from('skus').select('id, sku, name, is_kit, sku_components!sku_components_kit_sku_id_fkey(qty, component:skus!sku_components_component_sku_id_fkey(sku, name))').eq('org_id', org).order('name').then(({ data }) => setSkus(data || []));
     supabase.from('rate_cards').select('returns_fee, extras').eq('org_id', org).eq('scope', 'org').eq('status', 'current').order('effective_from', { ascending: false }).limit(1).then(({ data }) => setCard(data?.[0] || null));
   }, [org]);
   const totalUnits = items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
@@ -127,7 +127,8 @@ function LogReturn({ org, me, onClose, onDone }) {
       const { data } = await supabase.from('orders').select('id').eq('org_id', org).eq('order_number', f.order_number.trim()).limit(1);
       order_id = data?.[0]?.id || null;
     }
-    const lines = good.map((i) => { const s = skus.find((x) => x.id === i.sku_id) || {}; return { sku_id: i.sku_id, sku: s.sku, name: s.name, qty: Number(i.qty), condition: i.condition }; });
+    // a kit (e.g. Vol 135 complete) records its parts too, so restocking puts back each part (Derek, 2026-12-21)
+    const lines = good.map((i) => { const s = skus.find((x) => x.id === i.sku_id) || {}; return { sku_id: i.sku_id, sku: s.sku, name: s.name, qty: Number(i.qty), condition: i.condition, ...(s.is_kit ? { kit_parts: (s.sku_components || []).map((c) => ({ sku: c.component?.sku, name: c.component?.name, qty: c.qty * Number(i.qty) })) } : {}) }; });
     const { error } = await supabase.from('returns').insert({ org_id: org, order_id, order_number: f.order_number.trim() || null, customer_name: f.customer_name.trim() || null, reason: f.reason, notes: f.notes.trim() || null,
       items: lines, status: 'received', received_at: new Date(`${f.received_at}T12:00:00`).toISOString(), fee: f.fee === '' ? null : Number(f.fee), postage_due: f.reason === POSTAGE_DUE && f.postage_due !== '' ? Number(f.postage_due) : null, created_by: me.id });
     setBusy(false); if (error) return setErr(error.message); onDone();
@@ -145,7 +146,7 @@ function LogReturn({ org, me, onClose, onDone }) {
       <div className="grouplabel" style={{ marginTop: 8 }}>What came back</div>
       {items.map((it, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,3fr) 90px minmax(0,1.3fr) 32px', gap: 8, marginBottom: 6 }}>
-          <select value={it.sku_id} onChange={(e) => setItem(i, 'sku_id', e.target.value)}><option value="">Product…</option>{skus.map((s) => <option key={s.id} value={s.id}>{s.name}{s.sku ? ` (${s.sku})` : ''}</option>)}</select>
+          <select value={it.sku_id} onChange={(e) => setItem(i, 'sku_id', e.target.value)}><option value="">Product…</option>{skus.map((s) => <option key={s.id} value={s.id}>{s.name}{s.sku ? ` (${s.sku})` : ''}{s.is_kit ? ' · kit' : ''}</option>)}</select>
           <input type="number" min="1" value={it.qty} onChange={(e) => setItem(i, 'qty', e.target.value)} />
           <select value={it.condition} onChange={(e) => setItem(i, 'condition', e.target.value)}>{CONDITION.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           <button className="btn-xs" type="button" disabled={items.length === 1} onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}>×</button>

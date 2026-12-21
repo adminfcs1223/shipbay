@@ -52,7 +52,7 @@ export default function ClientAlerts({ me }) {
     if (!org) return;
     Promise.all([
       supabase.from('inventory_levels').select('sku_id, sku, name, variant, on_hand, reserved, active, low_stock_threshold').eq('org_id', org),
-      supabase.from('skus').select('id, image_url, units_per_case, kind, barcode, weight_oz, dims_in, declared_value').eq('org_id', org),
+      supabase.from('skus').select('id, image_url, units_per_case, kind, is_kit, barcode, weight_oz, dims_in, declared_value').eq('org_id', org),
     ]).then(([lv, sk]) => {
       const e = lv.error || sk.error; setErr(e ? e.message : null);
       setStock(joinStock(lv.data, sk.data)); setMore(Object.fromEntries((sk.data || []).map((r) => [r.id, r])));
