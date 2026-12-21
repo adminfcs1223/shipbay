@@ -18,3 +18,14 @@ begin
 end $$;
 revoke execute on function client_return_decision(uuid, text, text) from public, anon;
 grant execute on function client_return_decision(uuid, text, text) to authenticated;
+
+-- Postage due (Derek, 2026-12-21): amount owed on a parcel returned for unpaid postage, and the client's 'resend' choice.
+alter table returns add column if not exists postage_due numeric;
+create or replace function client_return_decision(p_id uuid, p_disposition text, p_note text default null) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_disposition not in ('restock', 'dispose', 'hold', 'send_back', 'resend') then raise exception 'Unknown choice'; end if;
+  update returns set disposition = p_disposition, decision_note = nullif(p_note, ''), decided_at = now(), decided_by = auth.uid()
+    where id = p_id and (org_id = current_org_id() or is_shipbay()) and status in ('received', 'inspected');
+  if not found then raise exception 'That return can''t be changed.'; end if;
+end $$;

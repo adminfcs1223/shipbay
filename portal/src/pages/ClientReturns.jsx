@@ -7,15 +7,20 @@ import { supabase } from '../lib';
 import { num, dayLong, Modal } from '../clientKit';
 
 export const CHOICES = [['restock', 'Restock it'], ['dispose', 'Dispose of it'], ['hold', 'Hold it'], ['send_back', 'Send it back to us']];
-const CHOICE = Object.fromEntries(CHOICES);
+// Postage due (Derek, 2026-12-21): a parcel that came back for unpaid postage can be re-sent to the customer with the postage
+// due paid; that choice shows only on postage-due returns.
+const POSTAGE_DUE = 'Postage due';
+const RESEND = ['resend', 'Resend it with the postage due'];
+const CHOICE = Object.fromEntries([...CHOICES, RESEND]);
+const choicesFor = (r) => (r.reason === POSTAGE_DUE ? [RESEND, ...CHOICES] : CHOICES);
 const CONDITION = [['like_new', 'Like new'], ['opened', 'Opened'], ['damaged', 'Damaged']];
 const COND = Object.fromEntries(CONDITION);
-const REASONS = ['Customer changed their mind', 'Wrong size or item', 'Damaged in transit', 'Defective', 'Undeliverable / returned to sender', 'Other'];
-const DONE = { restock: 'restocked', dispose: 'disposed', hold: 'closed', send_back: 'closed' };
+const REASONS = [POSTAGE_DUE, 'Customer changed their mind', 'Wrong size or item', 'Damaged in transit', 'Defective', 'Undeliverable / returned to sender', 'Other'];
+const DONE = { restock: 'restocked', dispose: 'disposed', hold: 'closed', send_back: 'closed', resend: 'closed' };
 export const needsDecision = (r) => ['received', 'inspected'].includes(r.status) && !r.disposition;
 const units = (r) => (r.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
 const pill = (r, admin) => (needsDecision(r) ? [admin ? 'Waiting on the client' : 'Needs your decision', 'warn']
-  : ['restocked', 'disposed', 'closed'].includes(r.status) ? [r.status === 'restocked' ? 'Restocked' : r.status === 'disposed' ? 'Disposed' : r.disposition === 'send_back' ? 'Sent back' : 'Closed', 'ok']
+  : ['restocked', 'disposed', 'closed'].includes(r.status) ? [r.status === 'restocked' ? 'Restocked' : r.status === 'disposed' ? 'Disposed' : r.disposition === 'send_back' ? 'Sent back' : r.disposition === 'resend' ? 'Re-sent' : 'Closed', 'ok']
   : r.disposition ? [`${CHOICE[r.disposition]} · ShipBay to do`, 'navy'] : [r.status, 'muted']);
 
 export default function ClientReturns({ me }) {
@@ -25,7 +30,7 @@ export default function ClientReturns({ me }) {
   const load = () => supabase.from('returns').select('*').eq('org_id', org).order('received_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }).limit(300)
     .then(({ data, error }) => { setErr(error ? error.message : null); setRows(data || []); });
   useEffect(() => { if (org) load(); }, [org]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const list = rows || [];
+  const list = [...(rows || [])].sort((a, b) => needsDecision(b) - needsDecision(a));   // the ones waiting on a decision first
   const waiting = list.filter(needsDecision);
   const thisMonth = useMemo(() => { const m = new Date().toISOString().slice(0, 7); return list.filter((r) => (r.received_at || r.created_at || '').slice(0, 7) === m); }, [rows]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -48,6 +53,7 @@ export default function ClientReturns({ me }) {
       {err && <div className="msg err">{err}</div>}
       {msg && <div className={`msg ${msg.kind}`}>{msg.text}</div>}
       {admin && <div style={{ marginBottom: 16 }}><button className="btn-sm primary" onClick={() => setAdding(true)}>+ Log a return</button></div>}
+      {!admin && waiting.length > 0 && <div className="msg warn"><b>{waiting.length} return{waiting.length === 1 ? '' : 's'} need{waiting.length === 1 ? 's' : ''} your decision.</b> Go through each one below and choose what we do with it. We hold it until you decide.</div>}
 
       <div className="card">
         {rows === null ? <div className="empty">Loading…</div> : list.length === 0 ? <div className="empty">No returns yet.</div> : (
@@ -61,7 +67,7 @@ export default function ClientReturns({ me }) {
                 <td>{(r.items || []).map((i, k) => <div key={k}><b>{num(i.qty)}</b> × {i.name || i.sku}{i.condition ? <span className="sm" style={{ color: 'var(--muted)' }}> · {COND[i.condition] || i.condition}</span> : null}</div>)}
                   {r.notes && <div className="sm" style={{ color: 'var(--muted)' }}>{r.notes}</div>}
                   {r.decision_note && <div className="sm">Your note: {r.decision_note}</div>}</td>
-                <td>{r.reason || '—'}</td>
+                <td>{r.reason || '—'}{r.reason === POSTAGE_DUE && r.postage_due != null ? <div className="sm" style={{ color: 'var(--muted)' }}>${Number(r.postage_due).toFixed(2)} due</div> : null}</td>
                 <td><span className={`statuspill ${tone}`}>{label}</span></td>
                 {admin && <td className="n">{r.fee != null ? `$${Number(r.fee).toFixed(2)}` : '—'}</td>}
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -89,7 +95,8 @@ function Decide({ r, onClose, onDone }) {
     <Modal onClose={onClose}>
       <h3>What should we do with this return?</h3>
       <p className="sm" style={{ color: 'var(--muted)' }}>{r.order_number ? `Order ${r.order_number}` : 'Return'}{r.customer_name ? ` · ${r.customer_name}` : ''} · {(r.items || []).map((i) => `${i.qty} × ${i.name || i.sku}${i.condition ? ` (${COND[i.condition] || i.condition})` : ''}`).join(', ')}</p>
-      <div className="modelrow" style={{ flexWrap: 'wrap', margin: '12px 0' }}>{CHOICES.map(([k, l]) => <button type="button" key={k} className={c === k ? 'on' : ''} onClick={() => setC(k)}>{l}</button>)}</div>
+      <div className="modelrow" style={{ flexWrap: 'wrap', margin: '12px 0' }}>{choicesFor(r).map(([k, l]) => <button type="button" key={k} className={c === k ? 'on' : ''} onClick={() => setC(k)}>{l}</button>)}</div>
+      {c === 'resend' && <p className="sm" style={{ margin: '0 0 10px' }}>We pay the postage due{r.postage_due != null ? ` ($${Number(r.postage_due).toFixed(2)})` : ''}, re-send the parcel to your customer and add the postage to your next invoice.</p>}
       <div className="field"><label>Note for ShipBay <span className="sm" style={{ color: 'var(--muted)' }}>· optional</span></label><textarea rows={2} style={{ width: '100%' }} value={note} onChange={(e) => setNote(e.target.value)} /></div>
       {err && <div className="msg err">{err}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></div>
@@ -99,7 +106,7 @@ function Decide({ r, onClose, onDone }) {
 // ShipBay logs a return it received. The fee prefills from the client's current rate card (first unit + each additional).
 function LogReturn({ org, me, onClose, onDone }) {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-  const [f, setF] = useState({ received_at: today, order_number: '', customer_name: '', reason: REASONS[0], notes: '', fee: '' });
+  const [f, setF] = useState({ received_at: today, order_number: '', customer_name: '', reason: REASONS[1], notes: '', fee: '', postage_due: '' });
   const [items, setItems] = useState([{ sku_id: '', qty: 1, condition: 'like_new' }]);
   const [skus, setSkus] = useState([]); const [card, setCard] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false); const [feeTouched, setFeeTouched] = useState(false);
   useEffect(() => {
@@ -122,7 +129,7 @@ function LogReturn({ org, me, onClose, onDone }) {
     }
     const lines = good.map((i) => { const s = skus.find((x) => x.id === i.sku_id) || {}; return { sku_id: i.sku_id, sku: s.sku, name: s.name, qty: Number(i.qty), condition: i.condition }; });
     const { error } = await supabase.from('returns').insert({ org_id: org, order_id, order_number: f.order_number.trim() || null, customer_name: f.customer_name.trim() || null, reason: f.reason, notes: f.notes.trim() || null,
-      items: lines, status: 'received', received_at: new Date(`${f.received_at}T12:00:00`).toISOString(), fee: f.fee === '' ? null : Number(f.fee), created_by: me.id });
+      items: lines, status: 'received', received_at: new Date(`${f.received_at}T12:00:00`).toISOString(), fee: f.fee === '' ? null : Number(f.fee), postage_due: f.reason === POSTAGE_DUE && f.postage_due !== '' ? Number(f.postage_due) : null, created_by: me.id });
     setBusy(false); if (error) return setErr(error.message); onDone();
   };
   return (
@@ -133,6 +140,7 @@ function LogReturn({ org, me, onClose, onDone }) {
         <div className="field"><label>Order number</label><input value={f.order_number} onChange={(e) => set('order_number', e.target.value)} placeholder="e.g. #1042" /></div>
         <div className="field"><label>Customer</label><input value={f.customer_name} onChange={(e) => set('customer_name', e.target.value)} /></div>
         <div className="field"><label>Reason</label><select value={f.reason} onChange={(e) => set('reason', e.target.value)}>{REASONS.map((x) => <option key={x}>{x}</option>)}</select></div>
+        {f.reason === POSTAGE_DUE && <div className="field"><label>Postage due ($)</label><input type="number" step="0.01" value={f.postage_due} onChange={(e) => set('postage_due', e.target.value)} placeholder="amount on the carrier notice" /></div>}
       </div>
       <div className="grouplabel" style={{ marginTop: 8 }}>What came back</div>
       {items.map((it, i) => (
