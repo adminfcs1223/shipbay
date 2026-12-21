@@ -110,7 +110,14 @@ function LogReturn({ org, me, onClose, onDone }) {
   const [items, setItems] = useState([{ sku_id: '', qty: 1, condition: 'like_new' }]);
   const [skus, setSkus] = useState([]); const [card, setCard] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false); const [feeTouched, setFeeTouched] = useState(false);
   useEffect(() => {
-    supabase.from('skus').select('id, sku, name, is_kit, sku_components!sku_components_kit_sku_id_fkey(qty, component:skus!sku_components_component_sku_id_fkey(sku, name))').eq('org_id', org).order('name').then(({ data }) => setSkus(data || []));
+    // products and kit parts are read separately, so a hiccup reading kits never empties the product list
+    Promise.all([
+      supabase.from('skus').select('id, sku, name, is_kit, active').eq('org_id', org).order('name'),
+      supabase.from('sku_components').select('kit_sku_id, component_sku_id, qty').eq('org_id', org),
+    ]).then(([{ data: list }, { data: comps }]) => {
+      const by = new Map((list || []).map((x) => [x.id, x]));
+      setSkus((list || []).filter((x) => x.active !== false).map((x) => ({ ...x, parts: (comps || []).filter((c) => c.kit_sku_id === x.id).map((c) => ({ sku: by.get(c.component_sku_id)?.sku, name: by.get(c.component_sku_id)?.name, qty: c.qty })) })));
+    });
     supabase.from('rate_cards').select('returns_fee, extras').eq('org_id', org).eq('scope', 'org').eq('status', 'current').order('effective_from', { ascending: false }).limit(1).then(({ data }) => setCard(data?.[0] || null));
   }, [org]);
   const totalUnits = items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
@@ -128,7 +135,7 @@ function LogReturn({ org, me, onClose, onDone }) {
       order_id = data?.[0]?.id || null;
     }
     // a kit (e.g. Vol 135 complete) records its parts too, so restocking puts back each part (Derek, 2026-12-21)
-    const lines = good.map((i) => { const s = skus.find((x) => x.id === i.sku_id) || {}; return { sku_id: i.sku_id, sku: s.sku, name: s.name, qty: Number(i.qty), condition: i.condition, ...(s.is_kit ? { kit_parts: (s.sku_components || []).map((c) => ({ sku: c.component?.sku, name: c.component?.name, qty: c.qty * Number(i.qty) })) } : {}) }; });
+    const lines = good.map((i) => { const s = skus.find((x) => x.id === i.sku_id) || {}; return { sku_id: i.sku_id, sku: s.sku, name: s.name, qty: Number(i.qty), condition: i.condition, ...(s.parts?.length ? { kit_parts: s.parts.map((c) => ({ sku: c.sku, name: c.name, qty: c.qty * Number(i.qty) })) } : {}) }; });
     const { error } = await supabase.from('returns').insert({ org_id: org, order_id, order_number: f.order_number.trim() || null, customer_name: f.customer_name.trim() || null, reason: f.reason, notes: f.notes.trim() || null,
       items: lines, status: 'received', received_at: new Date(`${f.received_at}T12:00:00`).toISOString(), fee: f.fee === '' ? null : Number(f.fee), postage_due: f.reason === POSTAGE_DUE && f.postage_due !== '' ? Number(f.postage_due) : null, created_by: me.id });
     setBusy(false); if (error) return setErr(error.message); onDone();
@@ -146,7 +153,7 @@ function LogReturn({ org, me, onClose, onDone }) {
       <div className="grouplabel" style={{ marginTop: 8 }}>What came back</div>
       {items.map((it, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,3fr) 90px minmax(0,1.3fr) 32px', gap: 8, marginBottom: 6 }}>
-          <select value={it.sku_id} onChange={(e) => setItem(i, 'sku_id', e.target.value)}><option value="">Product…</option>{skus.map((s) => <option key={s.id} value={s.id}>{s.name}{s.sku ? ` (${s.sku})` : ''}{s.is_kit ? ' · kit' : ''}</option>)}</select>
+          <ProductSearch skus={skus} value={it.sku_id} onPick={(id) => setItem(i, 'sku_id', id)} />
           <input type="number" min="1" value={it.qty} onChange={(e) => setItem(i, 'qty', e.target.value)} />
           <select value={it.condition} onChange={(e) => setItem(i, 'condition', e.target.value)}>{CONDITION.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           <button className="btn-xs" type="button" disabled={items.length === 1} onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}>×</button>
@@ -159,4 +166,30 @@ function LogReturn({ org, me, onClose, onDone }) {
       {err && <div className="msg err">{err}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Log return'}</button></div>
     </Modal>);
+}
+
+// Search for a product by name or item number; matches show as you type (Derek, 2026-12-21: not a dropdown).
+function ProductSearch({ skus, value, onPick }) {
+  const picked = skus.find((x) => x.id === value);
+  const [q, setQ] = useState(''); const [open, setOpen] = useState(false);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = words.length ? skus.filter((x) => { const t = `${x.name || ''} ${x.sku || ''}`.toLowerCase(); return words.every((w) => t.includes(w)); }).slice(0, 8) : skus.slice(0, 8);
+  if (picked && !open) return (
+    <button type="button" className="btn-sm" style={{ textAlign: 'left', justifyContent: 'flex-start', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onClick={() => { setQ(''); setOpen(true); }} title="Change product">
+      <b>{picked.name}</b>{picked.sku ? <span className="sm" style={{ color: 'var(--muted)' }}> · {picked.sku}</span> : null}{picked.is_kit ? <span className="sm" style={{ color: 'var(--muted)' }}> · kit</span> : null}
+    </button>);
+  return (
+    <div style={{ position: 'relative' }}>
+      <input autoFocus={open} value={q} placeholder="Search product name or item #" onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} style={{ width: '100%' }} autoComplete="off" />
+      {open && (
+        <div style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, top: '100%', marginTop: 2, background: '#fff', border: '1px solid #E6E3DC', borderRadius: 8, boxShadow: '0 8px 24px rgba(15,27,42,.12)', maxHeight: 280, overflowY: 'auto' }}>
+          {hits.length === 0 ? <div className="sm" style={{ padding: '10px 12px', color: 'var(--muted)' }}>No product matches “{q}”.</div>
+            : hits.map((x) => (
+              <button type="button" key={x.id} onMouseDown={(e) => { e.preventDefault(); onPick(x.id); setOpen(false); setQ(''); }}
+                style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px', border: 0, borderBottom: '1px solid #F1EFEA', background: x.id === value ? '#FFF5EE' : '#fff', cursor: 'pointer' }}>
+                <b>{x.name}</b>{x.is_kit ? <span className="sm" style={{ color: '#D14E00' }}> · kit</span> : null}
+                <div className="sm" style={{ color: 'var(--muted)' }}>{x.sku}{x.parts?.length ? ` · includes ${x.parts.map((c) => c.name || c.sku).join(', ')}` : ''}</div>
+              </button>))}
+        </div>)}
+    </div>);
 }
