@@ -40,6 +40,19 @@ export default function ClientSettings() {
   };
   useEffect(() => { load(); }, []);
   const current = (orgs || []).find((o) => o.id === sel);
+  const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
+  // Delete a client (Derek, 2026-12-21): typing the name confirms. Quotes and the sales lead stay.
+  const delClient = async (o) => {
+    const typed = window.prompt(`This permanently deletes ${o.name} and everything on their account: orders, products, inventory, documents, invoices and onboarding. Their quotes and sales lead stay.\n\nType the client's name to confirm:`);
+    if (typed == null) return;
+    if (typed.trim().toLowerCase() !== o.name.trim().toLowerCase()) return setErr('The name didn’t match, so nothing was deleted.');
+    setBusy(true); setErr(null);
+    const { data, error } = await supabase.from('orgs').delete().eq('id', o.id).select('id');
+    setBusy(false);
+    if (error) return setErr(/foreign key|violates/i.test(error.message) ? `${o.name} has warehouse records (receiving or ShipHero) that can’t be removed from here, so they weren’t deleted. Set them to Churned instead.` : error.message);
+    if (!data?.length) return setErr('That could not be deleted.');
+    setSel(null); load();
+  };
 
   return (
     <>
@@ -60,8 +73,19 @@ export default function ClientSettings() {
             </ul>
           )}
         </div>
-        {current ? <SettingsForm key={current.id} org={current} onSaved={load} /> : <div className="card"><div className="empty">Pick a client.</div></div>}
+        {current ? <div>
+          <SettingsForm key={current.id} org={current} onSaved={load} />
+          <div className="card" style={{ marginTop: 18 }}>
+            <div className="cardhead"><h3>Delete client</h3></div>
+            <div className="ad-pad" style={{ display: 'flex', alignItems: 'center', gap: 16, justifyContent: 'space-between' }}>
+              <span className="sm">Removes {current.name} and everything on their account for good. Their quotes and sales lead stay.</span>
+              <button className="btn-sm danger" disabled={busy} onClick={() => delClient(current)}>Delete {current.name}</button>
+            </div>
+          </div>
+        </div> : <div className="card"><div className="empty">Pick a client.</div></div>}
       </div>
+      {err && <div className="msg err" style={{ marginTop: 16 }}>{err}</div>}
+      <ProspectList />
     </>
   );
 }
@@ -177,4 +201,35 @@ export function SettingsForm({ org, onSaved }) {
       </section>
     </div>
   );
+}
+
+// Prospects (Derek, 2026-12-21): companies with a quote that aren't clients yet. Deleting one removes all of its quotes.
+function ProspectList() {
+  const [rows, setRows] = useState(null); const [msg, setMsg] = useState(null);
+  const load = () => supabase.from('quotes').select('id, company, status, inputs, updated_at').is('org_id', null).eq('internal_only', false).order('updated_at', { ascending: false })
+    .then(({ data, error }) => {
+      if (error) { setMsg({ kind: 'err', text: error.message }); setRows([]); return; }
+      const by = new Map();
+      for (const q of data || []) { const k = (q.company || '').trim().toLowerCase() || '(no company)'; if (!by.has(k)) by.set(k, { name: q.company || '(no company)', ids: [], latest: q }); by.get(k).ids.push(q.id); }
+      setRows([...by.values()]);
+    });
+  useEffect(() => { load(); }, []);
+  const del = async (p) => {
+    if (!window.confirm(`Delete the prospect ${p.name}? This removes its ${p.ids.length === 1 ? 'quote' : `${p.ids.length} quotes`} for good.`)) return;
+    const { data, error } = await supabase.from('quotes').delete().in('id', p.ids).select('id');
+    if (error) return setMsg({ kind: 'err', text: error.message });
+    setMsg({ kind: 'ok', text: `${p.name} deleted (${data?.length || 0} ${data?.length === 1 ? 'quote' : 'quotes'}).` }); load();
+  };
+  return (
+    <div className="card" style={{ marginTop: 24 }}>
+      <div className="cardhead"><h3>Prospects</h3></div>
+      {msg && <div className={`msg ${msg.kind}`} style={{ margin: 12 }}>{msg.text}</div>}
+      {rows === null ? <div className="empty">Loading…</div> : rows.length === 0 ? <div className="empty">No prospects.</div> : (
+        <div className="tablewrap"><table className="ordertable cv-table">
+          <thead><tr><th>Company</th><th>Quotes</th><th>Stage</th><th /></tr></thead>
+          <tbody>{rows.map((p) => (
+            <tr key={p.name}><td><b>{p.name}</b></td><td>{p.ids.length}</td><td>{p.latest.inputs?.deal_submitted_at ? 'Deal submitted' : p.latest.status}</td>
+              <td style={{ textAlign: 'right' }}><button className="btn-sm danger" onClick={() => del(p)}>Delete</button></td></tr>))}</tbody>
+        </table></div>)}
+    </div>);
 }

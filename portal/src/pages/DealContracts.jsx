@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
 import { contractDefaults, CONTRACT_REQUIRED, openContract } from '../contracts';
+import { rateSchedule, openProposal } from '../proposal';
 
 const SLOTS = [['contract_msa', 'Master Fulfillment Services Agreement', 'agreement', 'msa'], ['contract_so', 'Service Order & SLA', 'sla', 'so']];
 const fmt = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -75,6 +76,7 @@ export default function DealContracts({ me }) {
     <>
       <Head signed={signedAt} />
       {msg && <div className={`msg ${msg.kind}`}>{msg.text}</div>}
+      <QuoteCard q={q} onErr={(text) => setMsg({ kind: 'err', text })} />
       {!accepted ? <div className="card"><div className="empty">Accept the deal in the Deals tab first. The agreements are generated from the accepted deal.</div></div> : (
         <>
           <div className="card">
@@ -128,4 +130,23 @@ export default function DealContracts({ me }) {
 
 function Head({ signed }) {
   return <div className="pagehead"><div><h1>Contracts<span className="dot">.</span></h1></div>{signed && <span className="statuspill ok">Signed {fmt(signed)}</span>}</div>;
+}
+
+// The accepted deal's quote, shown above the contract details (Derek, 2026-12-21).
+function QuoteCard({ q, onErr }) {
+  const [open, setOpen] = useState(true);
+  const groups = rateSchedule(q).groups;
+  const view = () => { if (!openProposal(q)) onErr('Your browser blocked the new tab — allow pop-ups for this site and try again.'); };
+  return (
+    <div className="card" style={{ marginBottom: 18 }}>
+      <div className="cardhead"><h3>The quote</h3><div className="spacer" />
+        <button className="btn-sm" onClick={view}>View proposal</button>
+        <button className="btn-sm" onClick={() => setOpen((o) => !o)}>{open ? 'Hide' : 'Show'}</button></div>
+      {open && (groups.length === 0 ? <div className="empty">No rates on this quote.</div> : (
+        <div className="tablewrap"><table className="ordertable cv-table">
+          <thead><tr><th>Fee</th><th className="n">Rate</th><th>Per</th></tr></thead>
+          <tbody>{groups.map((g) => [<tr key={g.title} className="grp"><td colSpan={3}><b>{g.title}</b></td></tr>,
+            ...g.rows.map((x, i) => <tr key={`${g.title}${i}`}><td>{x.label}</td><td className="n">{x.rate}</td><td>{x.unit || ''}</td></tr>)])}</tbody>
+        </table></div>))}
+    </div>);
 }

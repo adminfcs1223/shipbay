@@ -2034,3 +2034,5 @@ body:has(.overlay) { overflow: hidden; }
 .freightq .fq-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .checkline { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 10px 0 4px; }
 .invlines input { width: 100%; border: 1px solid #DDD9D0; border-radius: 8px; padding: 9px 10px; font: inherit; background: #fff; }
+/* Derek 2026-12-21: no summary numbers in page headers, anywhere. */
+.cv-head .cv-ticker, .pagehead > .glance { display: none !important; }

@@ -233,6 +233,8 @@ const STAFF_NAV = [
   { key: 'ahome', label: 'Home', icon: Ico.home, page: AdminHome },
   { key: 'clients', label: 'My Clients', icon: Ico.admin, page: AdminClients },
   // Deals (Derek, 2026-12-21): quotes reps submit land here; the manager builds the advanced quote, VAS, storage plan and proposal.
+  // Under a Manager heading (Derek, 2026-12-21).
+  { group: 'Manager', ownerOnly: true },
   { key: 'deals', label: 'Deals', icon: Ico.quotes, page: DealsPage, ownerOnly: true },
 ];
 // Under More at the foot of the menu (2026-12-19): ShipHero (replaced the ShipBay WMS) and the owner's Admin settings.
