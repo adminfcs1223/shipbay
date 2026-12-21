@@ -4,6 +4,9 @@
 // package, then cancels the order. Returns carrier cost; the portal adds ShipBay's markup from the quote's rates.
 //   POST { action:'quote', skus:[{name, weight, l, w, h}] }   staff (or x-cron-key, for testing from the DB)
 //   POST { action:'carriers' }                                 staff: carriers and RateShop+ profiles on the account
+// UPS direct (Derek, 2026-12-21: "why not have the dashboard quote ups directly"): when UPS_CLIENT_ID / UPS_CLIENT_SECRET /
+// UPS_ACCOUNT_NUMBER are saved in platform_secrets, action 'quote' asks the UPS Rating API (Shop, negotiated rates) instead —
+// no test orders. Pass source:'shiphero' to force the ShipHero path.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -69,6 +72,56 @@ async function ensureProducts(token: string) {
   }
 }
 const CANCEL = `mutation($d: CancelOrderInput!) { order_cancel(data: $d) { request_id } }`;
+// ---- UPS Rating API ----
+const UPS = 'https://onlinetools.ups.com';
+const UPS_SERVICES: Record<string, string> = { '01': 'UPS Next Day Air', '02': 'UPS 2nd Day Air', '03': 'UPS Ground', '12': 'UPS 3 Day Select', '13': 'UPS Next Day Air Saver', '14': 'UPS Next Day Air Early', '59': 'UPS 2nd Day Air A.M.', '92': 'UPS SurePost', '93': 'UPS Ground Saver', '75': 'UPS Heavy Goods' };
+const ORIGIN = { AddressLine: ['115 Stryker Ln'], City: 'Hillsborough', StateProvinceCode: 'NJ', PostalCode: '08844', CountryCode: 'US' };
+async function upsToken(): Promise<string> {
+  const tok = await secret('UPS_ACCESS_TOKEN');
+  const exp = Number((await secret('UPS_ACCESS_EXPIRES_AT')) || 0);
+  if (tok && exp > Date.now() + 300_000) return tok;
+  const id = await secret('UPS_CLIENT_ID'); const sec = await secret('UPS_CLIENT_SECRET');
+  const r = await fetch(`${UPS}/security/v1/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Authorization: `Basic ${btoa(`${id}:${sec}`)}` }, body: 'grant_type=client_credentials' });
+  const text = await r.text(); let j: Record<string, any> = {}; try { j = JSON.parse(text); } catch { /* */ }
+  if (!r.ok || !j.access_token) throw new Error(`UPS sign-in failed (${r.status}): ${text.slice(0, 200)}`);
+  await setSecret('UPS_ACCESS_TOKEN', j.access_token);
+  await setSecret('UPS_ACCESS_EXPIRES_AT', String(Date.now() + Number(j.expires_in ?? 14399) * 1000));
+  return j.access_token;
+}
+async function upsQuote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[]) {
+  const token = await upsToken(); const acct = await secret('UPS_ACCOUNT_NUMBER');
+  const items = skus.filter((s) => Number(s.weight) > 0).slice(0, 10);
+  if (!items.length) throw new Error('Add a weight for at least one SKU.');
+  const out = [];
+  for (const d of DESTS) {
+    for (const s of items) {
+      const dims = Number(s.l) > 0 && Number(s.w) > 0 && Number(s.h) > 0;
+      const body = { RateRequest: { Request: { RequestOption: 'Shop', TransactionReference: { CustomerContext: 'ShipBay quote' } }, Shipment: {
+        Shipper: { Name: 'ShipBay 3PL', ShipperNumber: acct, Address: ORIGIN },
+        ShipFrom: { Name: 'ShipBay 3PL', Address: ORIGIN },
+        ShipTo: { Name: 'Customer', Address: { AddressLine: [d.address.address1], City: d.address.city, StateProvinceCode: d.address.state, PostalCode: d.address.zip, CountryCode: 'US', ResidentialAddressIndicator: '' } },
+        ...(acct ? { PaymentDetails: { ShipmentCharge: [{ Type: '01', BillShipper: { AccountNumber: acct } }] }, ShipmentRatingOptions: { NegotiatedRatesIndicator: '' } } : {}),
+        NumOfPieces: '1',
+        Package: { PackagingType: { Code: '02' }, ...(dims ? { Dimensions: { UnitOfMeasurement: { Code: 'IN' }, Length: String(s.l), Width: String(s.w), Height: String(s.h) } } : {}), PackageWeight: { UnitOfMeasurement: { Code: 'LBS' }, Weight: String(Number(s.weight)) } },
+      } } };
+      const rates: { name: string; value: string; cost: string; list: string; carrier: string }[] = []; const errors: string[] = [];
+      try {
+        const r = await fetch(`${UPS}/api/rating/v2409/Shop`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, transId: crypto.randomUUID().slice(0, 32), transactionSrc: 'shipbay' }, body: JSON.stringify(body) });
+        const text = await r.text(); let j: Record<string, any> = {}; try { j = JSON.parse(text); } catch { /* */ }
+        if (!r.ok) errors.push(`UPS ${r.status}: ${(j?.response?.errors ?? []).map((e: { message: string }) => e.message).join('; ') || text.slice(0, 200)}`);
+        const rs = j?.RateResponse?.RatedShipment; const list = Array.isArray(rs) ? rs : rs ? [rs] : [];
+        for (const x of list) {
+          const code = x?.Service?.Code; const listed = x?.TotalCharges?.MonetaryValue; const neg = x?.NegotiatedRateCharges?.TotalCharge?.MonetaryValue;
+          rates.push({ carrier: 'ups', value: code, name: UPS_SERVICES[code] ?? `UPS service ${code}`, cost: String(neg ?? listed), list: String(listed) });
+        }
+      } catch (e) { errors.push(`UPS: ${String((e as Error).message ?? e)}`); }
+      rates.sort((a, b) => Number(a.cost) - Number(b.cost));
+      out.push({ dest: d.key, dest_label: d.label, sku: s.name || 'SKU', weight: Number(s.weight), cheapest: rates[0] ?? null, rates, errors });
+    }
+  }
+  return { source: 'ups', negotiated: !!acct, destinations: DESTS.map(({ key, label }) => ({ key, label })), results: out, left_open: [], quoted_at: new Date().toISOString() };
+}
+
 const QUOTE = `mutation($d: LabelQuoteInput!) { label_quote(data: $d) { rates { name value cost carrier } cheapest { name value cost carrier } errors warnings carrier_errors { carrier errors } } }`;
 
 async function quote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[], carriers: string[], method: string | null) {
@@ -111,7 +164,7 @@ async function quote(skus: { name?: string; weight: number; l?: number; w?: numb
       await gql(token, API, CANCEL, { d: { customer_account_id: QUOTES_ACCOUNT, order_id: order.id, reason: 'ShipBay rate quote', cancel_on_platform: false } }).catch((e) => leftOpen.push(`${order.id}: ${String(e.message ?? e)}`));
     }
   }
-  return { carriers, method, destinations: DESTS.map(({ key, label }) => ({ key, label })), results: out, left_open: leftOpen, quoted_at: new Date().toISOString() };
+  return { source: 'shiphero', carriers, method, destinations: DESTS.map(({ key, label }) => ({ key, label })), results: out, left_open: leftOpen, quoted_at: new Date().toISOString() };
 }
 
 Deno.serve(async (req) => {
@@ -134,6 +187,7 @@ Deno.serve(async (req) => {
       const p = await gql(token, EXP, `query { cheapest_profiles { data(first: 50) { edges { node { id name } } } } }`).catch((e) => ({ error: String(e.message) }));
       return json({ raw: c, quotes_client: c2, profiles: p });
     }
+    if (body.action === 'quote' && body.source !== 'shiphero' && (await secret('UPS_CLIENT_ID'))) return json(await upsQuote(Array.isArray(body.skus) ? body.skus : []));
     if (body.action === 'quote') return json(await quote(Array.isArray(body.skus) ? body.skus : [], (body.carrier ? [String(body.carrier)] : TRY_CARRIERS), body.method ? String(body.method) : null));
     return json({ error: 'unknown action' }, 400);
   } catch (e) {
