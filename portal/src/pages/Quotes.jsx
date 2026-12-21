@@ -339,7 +339,9 @@ const norm = (q) => ({ model: modelOf(q), inputs: { ...DEFAULT_INPUTS, ...(q.inp
 /* ---------- Quote detail ---------- */
 function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
   const full = mode === 'deals';
+  // Reps see profit only once the manager sends the deal back (status Sent or Accepted). Derek, 2026-12-21.
   const [d, setD] = useState(() => ({ ...q, ...norm(q) }));
+  const showProfit = full || ['sent', 'accepted'].includes(d.status);
   const [phase, setPhase] = useState(null);
   const [tab, setTab] = useState('quote');
   const [busy, setBusy] = useState(false);
@@ -429,7 +431,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
         <div><small>Services{oneTime ? '' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.servicesOnly, 0)}</b><span>{money(m.servicesOnly / (vol || 1))} per {unitWord}{full && vasTotal ? ` · ${money(vasTotal, 0)} added services` : ''}</span></div>
         <div><small>Shipping{oneTime ? '' : ' / month'}</small><b>{money(m.postage, 0)}</b><span>{parcel ? `${vol.toLocaleString()} parcels × ${money(Number(d.rates.postage_guarantee_avg) || Number(d.inputs.avg_postage) || 0)}${Number(d.rates.postage_markup_pct) ? ` + ${d.rates.postage_markup_pct}%` : ''}` : 'none on this model'}</span></div>
         <div><small>Fees{oneTime ? '' : ' / month'}</small><b>{money(m.fees, 0)}</b><span>{[...m.lines.filter((l) => ['account_fee', 'minimum', 'intl', 'storage_min'].includes(l.key) && l.amount).map((l) => `${l.label.replace(/ top-up$/, '')} ${money(l.amount, 0)}`), ...(m.setupTotal ? [`+ ${money(m.setupTotal, 0)} one-time`] : [])].join(' · ') || 'none'}</span></div>
-        <div><small>Total revenue{oneTime ? '' : ' / month'}</small><b>{money(m.allIn, 0)}</b><span>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}{m.setupTotal ? ` · + ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
+        <div><small>Total revenue{oneTime ? '' : ' / month'}</small><b>{money(m.allIn, 0)}</b><span>{showProfit && <>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}</>}{m.setupTotal ? `${showProfit ? ' · ' : ''}+ ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
       </div>
       <div className="qtabs">
         {hasIntro && <div className="seg">{phs.map((p) => <button key={p.key} className={ph === p.key ? 'on' : ''} onClick={() => setPhase(p.key)}>{p.label}{p.key === 'waived' ? ' · waivers' : p.key === 'intro' ? ' · founding rates' : ' · standard'}</button>)}</div>}
