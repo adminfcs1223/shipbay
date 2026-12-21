@@ -327,6 +327,8 @@ function StoragePlan({ d, m, setI, setR, oneTime }) {
     </div>
   );
 }
+// Shipping is a number only once it's calculated from carrier rates (or a guaranteed average); until then it reads TBD (Derek, 2026-12-21).
+const shipKnown = (m) => ['carrier', 'guarantee'].includes(m.postageSource);
 const POSTAGE_SRC = { carrier: 'real carrier rates', estimate: 'estimated from their weights', guarantee: 'guaranteed average', average: 'what they pay today' };
 const CHANNELS = ['Shopify', 'Amazon', 'TikTok Shop', 'Etsy', 'eBay', 'Walmart', 'Wholesale / B2B', 'Own website', 'Other'];
 export function AboutThem({ inputs, setI }) {
@@ -382,8 +384,8 @@ export function BillCard({ m, model, tier, title, profit = false }) {
       </tbody><tfoot>
         <tr className="tot"><td>Services{m.oneTime ? '' : ' / month'}</td><td></td><td className="n">{money(m.services, 0)}</td></tr>
         <tr><td className="sm">Per {unitWord}</td><td></td><td className="n sm">{money(m.servicesPerOrder)}</td></tr>
-        {m.postage ? <tr><td>Shipping</td><td></td><td className="n">{money(m.postage, 0)}</td></tr> : null}
-        {m.postage ? <tr className="tot"><td>Total{m.oneTime ? '' : ' / month'}</td><td></td><td className="n">{money(m.services + m.postage, 0)}</td></tr> : null}
+        {m.postage ? <tr><td>Shipping</td><td></td><td className="n">{shipKnown(m) ? money(m.postage, 0) : 'TBD'}</td></tr> : null}
+        {m.postage && shipKnown(m) ? <tr className="tot"><td>Total{m.oneTime ? '' : ' / month'}</td><td></td><td className="n">{money(m.services + m.postage, 0)}</td></tr> : null}
         {m.setupTotal ? <tr><td className="sm">One-time</td><td></td><td className="n sm">{money(m.setupTotal, 0)}</td></tr> : null}
       </tfoot></table>
       <div className="sm billnote">$300 monthly minimum; the $125 account fee is on top.</div>
@@ -517,9 +519,9 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
       {/* headline (Derek, 2026-12-21): services (+ shipping subtotal), shipping, fees tacked on, then the client's total cost (profit in Deals only) */}
       <div className="kpis">
         <div><small>Services{oneTime ? '' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.servicesOnly, 0)}</b><span>{money(m.servicesOnly / (vol || 1))} per {unitWord}{full && vasTotal ? ` · ${money(vasTotal, 0)} added services` : ''}</span></div>
-        <div><small>Shipping{oneTime ? '' : ' / month'}</small><b>{money(m.postage, 0)}</b><span>{parcel ? `${vol.toLocaleString()} parcels × ${money(m.postageRate)} + ${m.markupPct}% · ${POSTAGE_SRC[m.postageSource] || ''}` : 'none on this model'}</span></div>
+        <div><small>Shipping{oneTime ? '' : ' / month'}</small><b>{!parcel ? money(0, 0) : shipKnown(m) ? money(m.postage, 0) : 'TBD'}</b><span>{!parcel ? 'none on this model' : shipKnown(m) ? `${vol.toLocaleString()} parcels × ${money(m.postageRate)} + ${m.markupPct}% · ${POSTAGE_SRC[m.postageSource] || ''}` : 'Get real rates on the Shipping tab to calculate it'}</span></div>
         <div><small>Fees{oneTime ? '' : ' / month'}</small><b>{money(m.fees, 0)}</b><span>{[...m.lines.filter((l) => ['account_fee', 'minimum', 'intl', 'storage_min'].includes(l.key) && l.amount).map((l) => `${l.label.replace(/ top-up$/, '')} ${money(l.amount, 0)}`), ...(m.setupTotal ? [`+ ${money(m.setupTotal, 0)} one-time`] : [])].join(' · ') || 'none'}</span></div>
-        <div><small>Total cost{oneTime ? '' : ' / month'}</small><b>{money(m.allIn, 0)}</b><span>{showProfit && <>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}</>}{m.setupTotal ? `${showProfit ? ' · ' : ''}+ ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
+        <div><small>Total cost{oneTime ? '' : ' / month'}</small><b>{money(parcel && !shipKnown(m) ? m.allIn - m.postage : m.allIn, 0)}</b><span>{parcel && !shipKnown(m) ? 'before shipping (TBD) · ' : ''}{showProfit && <>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}</>}{m.setupTotal ? `${showProfit ? ' · ' : ''}+ ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
       </div>
       <div className="qtabs">
         {hasIntro && <div className="seg">{phs.map((p) => <button key={p.key} className={ph === p.key ? 'on' : ''} onClick={() => setPhase(p.key)}>{p.label}{p.key === 'waived' ? ' · waivers' : p.key === 'intro' ? ' · founding rates' : ' · standard'}</button>)}</div>}
