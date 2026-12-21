@@ -1,7 +1,7 @@
 // Proposal / rate-card document. Builds a print-ready HTML document (US Letter) from a quote and opens it in a new
 // window; the browser's print dialog saves it as a PDF. Typeset like a real agency proposal: one serif-free family
 // pair (Archivo display, Inter text), hairline rules, tabular numerals, section numbers, no decoration for its own sake.
-import { compute, phases, serviceList, modelOf, MODEL, INCLUDED, DEFAULT_PROPOSAL, isOneTime, money } from './quote';
+import { compute, phases, serviceList, modelOf, MODEL, INCLUDED, DEFAULT_PROPOSAL, isOneTime, money, VAS } from './quote';
 import LOGO from './logo-horizontal.svg?raw';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -227,8 +227,12 @@ export function proposalHtml(q, opts = {}) {
   </section>`;
 
   /* ---- page 3: services & included ---- */
-  const vasRows = svcs.map((s) => `<tr><td colspan="3">${esc(s.label)}<span class="d">${esc(s.note || s.desc)}</span></td></tr>`).join('');
-    const svcSec = generic ? sec('Value-added services', 'Switch any of these on from your portal; each bills only when it happens.') : sec('Services we’ve added for you', svcs.length ? 'Chosen for the way you sell. We price these with you once we agree what you need.' : 'None added yet — the base rates cover everything you described.');
+  // Prospect proposals (Derek, 2026-12-21): every value-added service by name, no prices; contact sales if interested.
+  // Any the manager picked for this brand come first.
+  const picked = new Set(svcs.map((s) => s.key));
+  const vasList = [...svcs, ...VAS.filter((v) => v.group !== 'b2b' && !picked.has(v.key))];
+  const vasRows = vasList.map((s) => `<tr><td colspan="3">${esc(s.label)}${picked.has(s.key) ? ' <b style="color:#FF6B15;font-weight:600">· suggested for you</b>' : ''}<span class="d">${esc(s.note || s.desc)}</span></td></tr>`);
+    const svcSec = generic ? sec('Value-added services', 'Switch any of these on from your portal; each bills only when it happens.') : sec('Value-added services', 'Interested in any of these? Contact your ShipBay sales rep and we’ll price it for you.');
   const incBlock = inc.length ? `<div style="margin-top:${generic ? 0 : 22}pt">${sec('Included with every account', '')}<ul class="inc">${inc.map((x) => `<li><b>${esc(x.label)}</b><span>${esc(x.desc)}</span></li>`).join('')}</ul></div>` : '';
   const tbl = (rows) => `<table><thead><tr><th>Service</th><th class="n">Rate</th><th style="padding-left:10pt">Unit</th></tr></thead><tbody>${rows}</tbody></table>`;
   let page3, page3b = [], incPlaced = false;
@@ -238,13 +242,12 @@ export function proposalHtml(q, opts = {}) {
     page3 = `<section class="page">${svcSec}${tbl(all.slice(0, per).map(row).join(''))}</section>`;
     for (let i = per; i < all.length; i += per) { const last = i + per >= all.length && all.length - i <= 5; page3b.push(`<section class="page"><div class="sec"><span class="no">0${secNo - 1}</span><h2>Value-added services, continued</h2></div>${tbl(all.slice(i, i + per).map(row).join(''))}${last ? `<div style="margin-top:22pt">${incBlock}</div>` : ''}</section>`); if (last) incPlaced = true; }
   } else {
-    const split = svcs.length > 7;   // a long list of services gets its own page so nothing clips
-    page3 = `<section class="page">
-    ${svcSec}
-    ${vasRows ? `<table><thead><tr><th colspan="3">Service</th></tr></thead><tbody>${vasRows}</tbody></table>` : ''}
-    ${split ? '' : incBlock}
-  </section>`;
-    if (split) page3b.push(`<section class="page">${incBlock.replace('margin-top:22pt', 'margin-top:0')}</section>`);
+    // 30-odd services run over several pages, 14 to a page; the "Included" block follows on its own page.
+    const per = 14; const tblN = (rows) => `<table><thead><tr><th colspan="3">Service</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const chunks = []; for (let k = 0; k < vasRows.length; k += per) chunks.push(vasRows.slice(k, k + per));
+    page3 = `<section class="page">${svcSec}${chunks.length ? tblN(chunks[0].join('')) : ''}</section>`;
+    chunks.slice(1).forEach((c) => page3b.push(`<section class="page"><div class="sec"><span class="no">0${secNo - 1}</span><h2>Value-added services, continued</h2></div>${tblN(c.join(''))}</section>`));
+    page3b.push(`<section class="page">${incBlock.replace('margin-top:22pt', 'margin-top:0')}</section>`);
   }
   /* ---- worked example, phases, drop plan ---- */
   const ex = generic ? '' : (() => {
