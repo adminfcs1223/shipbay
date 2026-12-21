@@ -19,6 +19,7 @@ import Quotes from './pages/Quotes';
 import { AdminClientSettings, AdminClientDocuments, AdminClientBilling } from './pages/AdminClient';
 import ShipHeroWindow from './pages/ShipHeroWindow';
 import OnboardingHub from './pages/OnboardingHub';
+import { OrgOnboarding, SetupIntegrations } from './pages/Onboarding';
 import Owner from './pages/owner/Owner';
 import VersionWatch from './VersionWatch';
 import { PageHelp } from './shared';
@@ -242,6 +243,14 @@ const STAFF_MORE = [
   { key: 'owner', label: 'Admin', icon: Ico.owner, page: Owner, ownerOnly: true },
 ];
 // What staff see inside one client: the client's pages as the client has them, with Documents, Billing and Settings in their ShipBay form.
+// A won deal (Derek, 2026-12-21): while the brand is onboarding, opening it shows only these five.
+const DEAL_CLIENT_NAV = [
+  { key: 'onboarding', label: 'Onboarding', icon: Ico.home, page: OrgOnboarding },
+  { key: 'setup', label: 'Setup & integrations', icon: Ico.settings, page: SetupIntegrations },
+  { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight },
+  { key: 'billing', label: 'Billing', icon: Ico.quotes, page: AdminClientBilling },
+  { key: 'csettings', label: 'Settings', icon: Ico.settings, page: AdminClientSettings },
+];
 const ADMIN_CLIENT_NAV = [
   { key: 'home', label: 'Overview', icon: Ico.home, page: ClientDash },
   { key: 'corders', label: 'Orders', icon: Ico.orders, page: ClientOrdersNew },
@@ -294,14 +303,15 @@ function Shell({ me, viewAs }) {
   // staff only: the client that is open, { id, name }. While one is open the menu is that client's pages.
   const [client, setClient] = useState(null);
   const inClient = !!(me?.isStaff && client);
-  const nav = (!me ? [] : inClient ? ADMIN_CLIENT_NAV : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter(allowed);
+  const clientNav = client?.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV;
+  const nav = (!me ? [] : inClient ? clientNav : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter(allowed);
   const more = me?.isStaff && !inClient ? STAFF_MORE.filter(allowed) : [];
   const items = [...nav, ...more].filter((n) => n.key);
   const [page, setPage] = useState(null);
   const [params, setParams] = useState({});
   const [moreOpen, setMoreOpen] = useState(false);
   const go = (key, p = {}) => { setParams(p); setPage(key); };
-  const openClient = (o, key = 'home') => { if (!o?.id) return; setClient({ id: o.id, name: o.name }); setParams({}); setPage(ADMIN_CLIENT_NAV.some((n) => n.key === key) ? key : 'home'); };
+  const openClient = (o, key = 'home') => { if (!o?.id) return; const cn = o.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV; setClient({ id: o.id, name: o.name, deal: !!o.deal }); setParams({}); setPage(cn.some((n) => n.key === key) ? key : cn[0].key); };
   const closeClient = () => { setClient(null); setParams({}); setPage('clients'); };
   useEffect(() => { if (!page && items.length) setPage(window.location.hash.startsWith('#owner') && items.some((n) => n.key === 'owner') ? 'owner' : items[0].key); }, [items.length, page]);
   const active = items.find((n) => n.key === page);

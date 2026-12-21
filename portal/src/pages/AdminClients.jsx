@@ -12,6 +12,10 @@ const STATUS = { active: ['Live', 'ok'], onboarding: ['Onboarding', 'muted'], pa
 export default function AdminClients({ me, openClient, go }) {
   const [b, , err] = useAdminBoard();
   const [quotes, setQuotes] = useState(null);   // { quote } or { add: true }: Quotes shown in place of the lists
+  // Brands won through a deal (an accepted, submitted quote) open with the five onboarding pages while they're onboarding.
+  const [dealOrgs, setDealOrgs] = useState(new Set());
+  useEffect(() => { supabase.from('quotes').select('org_id, inputs').eq('status', 'accepted').not('org_id', 'is', null).not('inputs->>deal_submitted_at', 'is', null).then(({ data }) => setDealOrgs(new Set((data || []).map((q) => q.org_id)))); }, []);
+  const openOrg = (o) => (o.status === 'onboarding' && dealOrgs.has(o.id) ? openClient({ ...o, deal: true }, 'onboarding') : openClient(o, 'home'));
   if (quotes) return (
     <>
       <button className="btn-xs" style={{ marginBottom: 16 }} onClick={() => setQuotes(null)}>← My Clients</button>
@@ -33,7 +37,7 @@ export default function AdminClients({ me, openClient, go }) {
       {err && <div className="msg err">{err}</div>}
       {b.orgs.length === 0 ? <div className="card"><div className="empty">No clients yet.</div></div> : (
         <div className="ad-clients">{b.orgs.map((o) => { const p = b.per[o.id]; const st = STATUS[o.status] || [o.status || 'Client', 'muted']; return (
-          <button key={o.id} className="ad-client" onClick={() => openClient(o, 'home')}>
+          <button key={o.id} className="ad-client" onClick={() => openOrg(o)}>
             <span className="top"><b>{o.name}</b><span className={`statuspill ${st[1]}`}>{st[0]}</span></span>
             <span className="cv-strip">
               <span className={p.confirm ? 'hot' : ''}><b>{num(p.confirm)}</b><small>To confirm</small></span>

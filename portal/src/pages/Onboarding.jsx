@@ -107,11 +107,11 @@ export default function Onboarding({ me, params, embedded = false }) {
   );
 }
 
-function AccountDetail({ account, me, onChange }) {
+function AccountDetail({ account, me, onChange, phases = null, startOpen = null }) {
   const [org, setOrg] = useState(null);
   const [tasks, setTasks] = useState(null);
   const [docs, setDocs] = useState([]);
-  const [openPhase, setOpenPhase] = useState(null);
+  const [openPhase, setOpenPhase] = useState(startOpen);
   const [editing, setEditing] = useState(null);
   const [billingOpen, setBillingOpen] = useState(false);
   const [conns, setConns] = useState([]);
@@ -239,7 +239,7 @@ function AccountDetail({ account, me, onChange }) {
       </div>
 
       <div className="phases">
-        {PHASES.map((p) => {
+        {PHASES.filter((p) => !phases || phases.includes(p.key)).map((p) => {
           const list = required.filter((t) => t.phase === p.key);
           const d = list.filter((t) => t.done).length;
           const ppct = list.length ? (100 * d) / list.length : 0;
@@ -685,3 +685,20 @@ function StartOnboarding({ onClose, onCreated }) {
     </div>
   );
 }
+
+// One brand's onboarding, for the client view of a won deal (Derek, 2026-12-21): Onboarding shows every phase,
+// Setup & integrations shows the Systems phase on its own.
+export function OrgOnboarding({ me, phases = null, startOpen = null, title = 'Onboarding' }) {
+  const [account, setAccount] = useState(undefined);
+  const load = async () => { const { data } = await supabase.from('v_onboarding_progress').select('*').eq('org_id', me.org_id).maybeSingle(); setAccount(data || null); };
+  useEffect(() => { load(); }, [me.org_id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <div className="pagehead"><div><h1>{title}<span className="dot">.</span></h1></div></div>
+      {account === undefined ? <div className="card"><div className="empty">Loading…</div></div>
+        : !account ? <div className="card"><div className="empty">No onboarding checklist for this brand yet.</div></div>
+        : <AccountDetail key={account.org_id + (phases || []).join()} account={account} me={me} onChange={load} phases={phases} startOpen={startOpen} />}
+    </>
+  );
+}
+export const SetupIntegrations = (props) => <OrgOnboarding {...props} phases={['systems']} startOpen="systems" title="Setup & integrations" />;
