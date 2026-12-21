@@ -4,7 +4,7 @@
 // Math lives in ../quote.js, the printed document in ../proposal.js; a quote row is just the saved inputs.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, fn } from '../lib';
-import { compute, scenarios, phases, ratesFromCard, serviceList, money, pct, fmtVol, MODELS, MODEL, modelOf, isOneTime, VAS_GROUPS, VAS, INCLUDED, DEFAULT_INCLUDED, DEFAULT_PROPOSAL, standardCard, BENCHMARKS, BENCHMARK_SOURCES, DEFAULT_INPUTS, DEFAULT_COSTS, RATE_CARD_V2 } from '../quote';
+import { compute, scenarios, phases, ratesFromCard, serviceList, money, pct, fmtVol, MODELS, MODEL, modelOf, isOneTime, VAS_GROUPS, VAS, INCLUDED, DEFAULT_INCLUDED, DEFAULT_PROPOSAL, standardCard, BENCHMARKS, BENCHMARK_SOURCES, DEFAULT_INPUTS, DEFAULT_COSTS, RATE_CARD_V2, POSTAGE_MARKUP_DEFAULT } from '../quote';
 import { openProposal } from '../proposal';
 
 const STATUS = { draft: ['Draft', 'muted'], sent: ['Sent', 'navy'], accepted: ['Accepted', 'ok'], declined: ['Declined', 'bad'], superseded: ['Superseded', 'muted'] };
@@ -145,7 +145,7 @@ const QUICK_DEFAULTS = { units_per_order: 1, packaging: 'client', box_share: 0.2
 // Shipping page (Derek, 2026-12-19): per-SKU weight is the only required field; the rest helps quote postage.
 const SHIP_SERVICES = ['Ground (3–5 days)', '2-day', 'Overnight', 'Cheapest available'];
 const blankSku = () => ({ name: '', weight: '', l: '', w: '', h: '', own_box: false });
-export function ShippingForm({ ship, setShip, markupPct, onUseAvg }) {
+export function ShippingForm({ ship, setShip, markupPct, onUseAvg, est }) {
   const s = { skus: [blankSku()], services: [], ...(ship || {}) };
   const set = (k, v) => setShip({ ...s, [k]: v });
   const setSku = (i, k, v) => set('skus', s.skus.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
@@ -179,6 +179,11 @@ export function ShippingForm({ ship, setShip, markupPct, onUseAvg }) {
       </div>
       <label className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}><input type="checkbox" checked={!!s.hazmat} onChange={(e) => set('hazmat', e.target.checked)} /> Hazmat: batteries, aerosols, perfume, alcohol or liquids</label>
       <div className="field" style={{ marginTop: 8 }}><label>Anything else about shipping</label><textarea rows={2} style={{ width: '100%' }} value={s.notes || ''} onChange={(e) => set('notes', e.target.value)} /></div>
+      {est?.source === 'estimate' && <div style={{ marginTop: 14 }}><div className="lbl">Estimated postage (until carrier rates connect)</div>
+        <table className="tbl shiptbl"><thead><tr><th>SKU</th><th>Billable weight</th><th>USPS Ground Advantage, avg across zones</th></tr></thead><tbody>
+          {est.per.map((x, i) => <tr key={i}><td>{x.name || `SKU ${i + 1}`}</td><td>{x.billable} lb</td><td>{money(x.rate)}</td></tr>)}
+        </tbody></table>
+        <div className="sm" style={{ marginTop: 4 }}>Average {money(est.rate)} per parcel, plus {markupPct}% markup = {money(est.rate * (1 + (Number(markupPct) || 0) / 100))}. Weighted by "Where most orders go"; box size counts when it's over 1 cubic foot.</div></div>}
       {onUseAvg && <RealRates s={s} set={set} markupPct={markupPct} onUseAvg={onUseAvg} />}
     </>
   );
@@ -206,7 +211,7 @@ function RealRates({ s, set, markupPct, onUseAvg }) {
         <table className="tbl shiptbl" style={{ marginTop: 8 }}><thead><tr><th>SKU</th>{(r.destinations || []).map((d) => <th key={d.key}>{d.label}</th>)}</tr></thead><tbody>
           {skuNames.map((n) => <tr key={n}><td>{n}</td>{(r.destinations || []).map((d) => { const x = r.results.find((y) => y.sku === n && y.dest === d.key); const c = cost(x); return <td key={d.key}>{c > 0 ? <><b>{money(withMk(c))}</b><div className="sm">{x.cheapest.name} · cost {money(c)}</div>{(x.rates || []).length > 1 && <div className="sm" style={{ opacity: 0.75 }}>{x.rates.slice(1).map((o) => `${o.name.replace(/^UPS /, '')} ${money(withMk(Number(o.cost)))}`).join(' · ')}</div>}</> : <span className="sm">{(x?.errors || [])[0] || 'no rate'}</span>}</td>; })}</tr>)}
         </tbody></table>
-        <div className="row" style={{ gap: 10, alignItems: 'center', marginTop: 8 }}><span className="sm">Average {money(withMk(avg))} per parcel{mk ? ` with your ${mk}% markup (cost ${money(avg)})` : ' (no markup set; set it under Advanced quote → Postage markup)'} · quoted {new Date(r.quoted_at).toLocaleString()}</span><div className="spacer" />{avg > 0 && <button type="button" className="btn-sm" onClick={() => onUseAvg(Math.round(avg * 100) / 100)}>Use as the postage average</button>}</div>
+        <div className="row" style={{ gap: 10, alignItems: 'center', marginTop: 8 }}><span className="sm">Average {money(withMk(avg))} per parcel{mk ? ` with your ${mk}% markup (cost ${money(avg)})` : ''} · quoted {new Date(r.quoted_at).toLocaleString()}</span><div className="spacer" />{avg > 0 && <span className="sm">Used in this quote</span>}</div>
       </>}
     </div>
   );
@@ -221,6 +226,7 @@ export function VasInterest({ inputs, setI }) {
       {VAS_GROUPS.map(([gk, gl]) => { const list = VAS.filter((v) => v.group === gk && gk !== 'b2b'); return list.length ? (
         <div key={gk} style={{ marginBottom: 8 }}><div className="sm" style={{ marginBottom: 4 }}>{gl}</div>
           <div className="modelrow">{list.map((v) => <button type="button" key={v.key} className={on.includes(v.key) ? 'on' : ''} onClick={() => flip(v.key)} title={v.desc}>{v.label}</button>)}</div></div>) : null; })}
+      <div className="field" style={{ marginTop: 8 }}><label>Other services they asked about</label><textarea rows={3} style={{ width: '100%' }} value={inputs.vas_notes || ''} onChange={(e) => setI('vas_notes', e.target.value)} placeholder="Anything not on the list: custom inserts, gift notes, special packing, bundles…" /></div>
     </>
   );
 }
@@ -256,6 +262,7 @@ function StoragePlan({ d, m, setI, setR, oneTime }) {
     </div>
   );
 }
+const POSTAGE_SRC = { carrier: 'real carrier rates', estimate: 'estimated from their weights', guarantee: 'guaranteed average', average: 'what they pay today' };
 const CHANNELS = ['Shopify', 'Amazon', 'TikTok Shop', 'Etsy', 'eBay', 'Walmart', 'Wholesale / B2B', 'Own website', 'Other'];
 export function AboutThem({ inputs, setI }) {
   const ch = inputs.channels || [];
@@ -431,7 +438,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
       {/* headline (Derek, 2026-12-21): services (+ shipping subtotal), shipping, fees tacked on, then the client's total cost (profit in Deals only) */}
       <div className="kpis">
         <div><small>Services{oneTime ? '' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.servicesOnly, 0)}</b><span>{money(m.servicesOnly / (vol || 1))} per {unitWord}{full && vasTotal ? ` · ${money(vasTotal, 0)} added services` : ''}</span></div>
-        <div><small>Shipping{oneTime ? '' : ' / month'}</small><b>{money(m.postage, 0)}</b><span>{parcel ? `${vol.toLocaleString()} parcels × ${money(Number(d.rates.postage_guarantee_avg) || Number(d.inputs.avg_postage) || 0)}${Number(d.rates.postage_markup_pct) ? ` + ${d.rates.postage_markup_pct}%` : ''}` : 'none on this model'}</span></div>
+        <div><small>Shipping{oneTime ? '' : ' / month'}</small><b>{money(m.postage, 0)}</b><span>{parcel ? `${vol.toLocaleString()} parcels × ${money(m.postageRate)} + ${m.markupPct}% · ${POSTAGE_SRC[m.postageSource] || ''}` : 'none on this model'}</span></div>
         <div><small>Fees{oneTime ? '' : ' / month'}</small><b>{money(m.fees, 0)}</b><span>{[...m.lines.filter((l) => ['account_fee', 'minimum', 'intl', 'storage_min'].includes(l.key) && l.amount).map((l) => `${l.label.replace(/ top-up$/, '')} ${money(l.amount, 0)}`), ...(m.setupTotal ? [`+ ${money(m.setupTotal, 0)} one-time`] : [])].join(' · ') || 'none'}</span></div>
         <div><small>Total cost{oneTime ? '' : ' / month'}</small><b>{money(m.allIn, 0)}</b><span>{showProfit && <>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}</>}{m.setupTotal ? `${showProfit ? ' · ' : ''}+ ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
       </div>
@@ -452,7 +459,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
           <div className="quickbill"><BillCard m={m} model={model} tier={d.rates.tier} title={hasIntro ? cur.label : undefined} profit={showProfit} /></div>
         </div>
       )}
-      {tab === 'shipping' && <div className="quickform" style={{ padding: '16px 18px 20px' }}><ShippingForm ship={d.inputs.shipping} setShip={(v) => setI('shipping', v)} markupPct={d.rates.postage_markup_pct} onUseAvg={(v) => setI('avg_postage', v)} /></div>}
+      {tab === 'shipping' && <div className="quickform" style={{ padding: '16px 18px 20px' }}><ShippingForm ship={d.inputs.shipping} setShip={(v) => setI('shipping', v)} markupPct={m.markupPct} onUseAvg={(v) => setI('avg_postage', v)} est={m.postageEst} /></div>}
       {tab === 'pricing' && <>
         <div className="qgrid">
           {/* prospect profile */}
@@ -496,7 +503,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
             {!oneTime && <div className="qrow"><Num label="Monthly minimum" value={d.rates.minimum} onChange={(v) => setR('minimum', v)} prefix="$" small help="0 = none" /><Num label="Waived mo" value={d.rates.minimum_waived_months ?? 0} onChange={(v) => setR('minimum_waived_months', v)} small /><Num label="Account fee / mo" value={d.rates.account_fee ?? 0} onChange={(v) => setR('account_fee', v)} prefix="$" small help="on top of the minimum" /><Num label="Onboarding fee" value={d.rates.setup ?? 0} onChange={(v) => setR('setup', v)} prefix="$" small help="one-time · 0 = none" /></div>}
             {!oneTime && <label className="sm" style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '4px 0 10px' }}><input type="checkbox" checked={!!d.rates.term_12} onChange={(e) => setD((x) => ({ ...x, rates: { ...x.rates, term_12: e.target.checked, setup: e.target.checked ? 0 : (x.rates.setup_full || 500) } }))} /> 12-month term (waives the onboarding fee)</label>}
             {['b2b', 'hybrid', 'fba'].includes(model) && <div className="sm" style={{ color: '#D14E00', marginBottom: 10 }}>Wholesale, FBA and kitting rates are on hold for review. We're not serving B2B clients yet.</div>}
-            {parcel && <div className="qrow"><Num label="Postage markup" value={d.rates.postage_markup_pct ?? 0} onChange={(v) => setR('postage_markup_pct', v)} suffix="%" small help="0 = no markup" /><Num label="Postage guarantee avg" value={d.rates.postage_guarantee_avg ?? ''} onChange={(v) => setR('postage_guarantee_avg', v === '' ? null : v)} step={0.01} prefix="$" small help="blank = none" /></div>}
+            {parcel && <div className="qrow"><Num label="Postage markup" value={d.rates.postage_markup_pct || POSTAGE_MARKUP_DEFAULT} onChange={(v) => setR('postage_markup_pct', v)} suffix="%" small help="5% for now" /><Num label="Postage guarantee avg" value={d.rates.postage_guarantee_avg ?? ''} onChange={(v) => setR('postage_guarantee_avg', v === '' ? null : v)} step={0.01} prefix="$" small help="blank = none" /></div>}
           </section>
 
           {/* our cost */}
@@ -532,7 +539,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
                 {m.vasLines.map((l) => <tr key={l.key} className={`vas ${l.amount === 0 ? 'zero' : ''}`}><td>{l.label}<div className="sm">value-added · {l.unit}</div></td><td className="n">{l.qty ? Number(l.qty).toLocaleString() : '—'}</td><td className="n">{l.qty ? money(l.rate) : '—'}</td><td className="n">{money(l.amount)}</td></tr>)}
                 {m.lines.filter((l) => l.key === 'minimum').map((l) => <tr key={l.key} className={l.amount === 0 ? 'zero' : ''}><td>{l.label}</td><td className="n">—</td><td className="n">—</td><td className="n">{money(l.amount)}</td></tr>)}
                 <tr className="sub"><td colSpan={3}>Services</td><td className="n">{money(m.services)}</td></tr>
-                {parcel && <tr><td colSpan={3}>Postage — {vol.toLocaleString()} × {money(d.rates.postage_guarantee_avg || d.inputs.avg_postage)}{Number(d.rates.postage_markup_pct) ? ` + ${d.rates.postage_markup_pct}%` : ''}</td><td className="n">{money(m.postage)}</td></tr>}
+                {parcel && <tr><td colSpan={3}>Postage — {vol.toLocaleString()} × {money(m.postageRate)} + {m.markupPct}%</td><td className="n">{money(m.postage)}</td></tr>}
                 {m.setup.map((l) => <tr key={l.key}><td colSpan={3}>{l.label} <span className="sm">one-time{l.qty > 1 ? ` · ${l.qty} × ${money(l.rate)}` : ''}</span></td><td className="n">{l.amount ? money(l.amount) : 'included'}</td></tr>)}
                 <tr className="tot"><td colSpan={3}>All-in · {money(m.perOrder)} / {unitWord}</td><td className="n">{money(m.allIn + m.setupTotal)}</td></tr>
               </tbody>
@@ -558,7 +565,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
       {tab === 'storage' && <StoragePlan d={d} m={m} setI={setI} setR={setR} oneTime={oneTime} />}
       {tab === 'services' && <div className="vaswrap">
         <div className="vashead">
-          <div><div className="lbl">Value-added services</div>{(d.inputs.vas_interest || []).length > 0 && <p className="sm"><b>The client may want:</b> {d.inputs.vas_interest.map((k) => svc.find((x) => x.key === k)?.label || k).join(', ')}</p>}<p className="sm">Tick what this brand needs. Each line bills at its rate only when it happens; the quantity follows the quote’s volume (× the share where only some orders qualify) or is one you type. Our labor minutes and material cost ride along so contribution stays honest.</p></div>
+          <div><div className="lbl">Value-added services</div>{(d.inputs.vas_interest || []).length > 0 && <p className="sm"><b>The client may want:</b> {d.inputs.vas_interest.map((k) => svc.find((x) => x.key === k)?.label || k).join(', ')}</p>}{d.inputs.vas_notes && <p className="sm"><b>Rep's note:</b> {d.inputs.vas_notes}</p>}<p className="sm">Tick what this brand needs. Each line bills at its rate only when it happens; the quantity follows the quote’s volume (× the share where only some orders qualify) or is one you type. Our labor minutes and material cost ride along so contribution stays honest.</p></div>
           <div className="vastot"><small>Added services / {oneTime ? 'project' : 'month'}</small><b>{money(vasTotal, 0)}</b><span>{m.setupTotal ? `+ ${money(m.setupTotal, 0)} one-time · ` : ''}{svc.filter((s) => s.on).length} on</span></div>
         </div>
         {VAS_GROUPS.map(([gk, gl]) => (

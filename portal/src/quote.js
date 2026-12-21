@@ -206,7 +206,10 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
   const cartonsOut = model === 'fba' ? n(i.cartons_out) : 0;
   const moves = model === 'storage' ? n(i.pallet_moves) : 0;
   const units = parcel ? Math.round(dtc * upo) : model === 'b2b' ? Math.round(b2b * b2bUpo) : model === 'fba' ? fbaUnits : 0;
-  const postageRate = n(r.postage_guarantee_avg, n(i.avg_postage));
+  const est = postageEstimate(i.shipping);
+  const postageRate = n(r.postage_guarantee_avg) || est.rate || n(i.avg_postage);
+  const postageSource = n(r.postage_guarantee_avg) ? 'guarantee' : est.rate ? est.source : 'average';
+  const markupPct = n(r.postage_markup_pct) || POSTAGE_MARKUP_DEFAULT;
 
   const lines = [];
   const add = (key, label, qty, rate, note) => { const amount = r2(qty * rate); lines.push({ key, label, qty, rate, amount, note }); return amount; };
@@ -266,7 +269,7 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
   }
   if (!oneTime && n(r.account_fee) > 0) { lines.push({ key: 'account_fee', label: 'Account fee', qty: 1, rate: n(r.account_fee), amount: n(r.account_fee) }); services = r2(services + n(r.account_fee)); }
   const setupTotal = r2(setup.reduce((s, l) => s + l.amount, 0));
-  const postage = parcel ? r2(orders * postageRate * (1 + n(r.postage_markup_pct) / 100)) : 0;
+  const postage = parcel ? r2(orders * postageRate * (1 + markupPct / 100)) : 0;
   const allIn = r2(services + postage);
 
   // ShipBay side
@@ -279,7 +282,7 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
   const packaging = r2(mailers * c.pack_cost_mailer + boxes * c.pack_cost_box_single + dtc * c.dunnage_per_order + palletsOut * c.pallet_wrap_cost + fbaUnits * c.fba_material + vasMaterials + (model === 'project' ? n(i.materials) : 0));
   const space = r2(((pallets + p60 * 1.1 + p72 * 1.25 + half * 0.5) * c.space_cost_pallet + shelves * c.space_cost_shelf + bins * c.space_cost_bin) * months);
   const overhead = n(c.overhead_per_month);
-  const postageCost = parcel ? r2(orders * n(c.postage_cost_avg, postageRate)) : 0;
+  const postageCost = parcel ? r2(orders * postageRate) : 0;
   const postageMargin = r2(postage - postageCost);
   const cost = { labor, packaging, space, overhead, total: r2(labor + packaging + space + overhead) };
 
@@ -300,7 +303,7 @@ export function compute(q, volume = n(q.inputs?.orders), phase = 'standard') {
   const fees = r2(lines.filter((l) => FEE_KEYS.includes(l.key)).reduce((s, l) => s + l.amount, 0) + (minimumLine?.amount || 0));
   const per = orders || 1;
   return { model, oneTime, phase, orders, lines: minimumLine ? (() => { const a = lines.filter((l) => l.key !== 'account_fee'); const f = lines.find((l) => l.key === 'account_fee'); return f ? [...a, minimumLine, f] : [...a, minimumLine]; })() : lines, vasLines, setup, setupTotal, services, postage, allIn,
-    perOrder: r2(allIn / per), servicesPerOrder: r2(services / per), fees, servicesOnly: r2(services - fees), postageCost, cost, batch, postageMargin, contribution, margin: services ? contribution / services : 0,
+    perOrder: r2(allIn / per), servicesPerOrder: r2(services / per), fees, servicesOnly: r2(services - fees), postageCost, postageRate, postageSource, postageEst: est, markupPct, cost, batch, postageMargin, contribution, margin: services ? contribution / services : 0,
     laborHours: r2(laborHours), laborPerOrder: r2(labor / per), costPerOrder: r2(cost.total / per), units,
     vsCurrent: i.current_cost ? r2(n(i.current_cost) - allIn) : null };
 }
@@ -347,3 +350,52 @@ export const BENCHMARK_SOURCES = [
 export const money = (v, d = 2) => (v == null || Number.isNaN(Number(v)) ? '—' : `${v < 0 ? '−' : ''}$${Math.abs(Number(v)).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`);
 export const pct = (v) => (v == null || !Number.isFinite(v) ? '—' : `${(v * 100).toFixed(0)}%`);
 export const fmtVol = (q, v) => `${Number(v || 0).toLocaleString()} ${MODEL[modelOf(q)].unit}${isOneTime(modelOf(q)) ? '' : '/mo'}`;
+
+/* ---------- postage per parcel from the quote's shipping info (Derek, 2026-12-21: "not just a 7.50") ----------
+ * Order of use: real carrier rates fetched on the Shipping tab (average of the cheapest rate per SKU to a near, mid and far
+ * address); else an estimate from each SKU's weight and box size on USPS Ground Advantage commercial pricing, weighted by
+ * where their orders go from Hillsborough, NJ; else what they say they pay today. The estimate table is approximate (2026
+ * commercial, sub-pound priced at the 15.99 oz tier) and is replaced by real rates as soon as a carrier account answers.
+ * Markup is 5% for now unless a quote sets its own. */
+export const POSTAGE_MARKUP_DEFAULT = 5;
+const GA_WEIGHTS = [1, 2, 3, 4, 5, 10, 15, 20];
+const GA = { // zones 1-2, 3, 4, 5, 6, 7, 8
+  1: [6.40, 6.55, 6.75, 7.00, 7.45, 7.90, 8.55], 2: [7.10, 7.40, 7.80, 8.60, 9.80, 10.90, 12.30],
+  3: [7.60, 8.00, 8.70, 9.90, 11.70, 13.30, 15.30], 4: [8.10, 8.60, 9.60, 11.30, 13.70, 15.80, 18.40],
+  5: [8.70, 9.30, 10.60, 12.70, 15.70, 18.40, 21.60], 10: [11.80, 13.20, 15.80, 20.20, 25.80, 31.60, 37.50],
+  15: [15.00, 17.20, 21.20, 27.70, 35.80, 44.70, 53.40], 20: [18.50, 21.40, 26.80, 35.30, 45.90, 57.90, 69.40],
+};
+const ZONE_MIX = { // share of orders by zone from NJ
+  nationwide: [0.12, 0.12, 0.20, 0.18, 0.10, 0.10, 0.18],
+  east: [0.35, 0.25, 0.20, 0.10, 0.05, 0.03, 0.02],
+  west: [0.03, 0.04, 0.08, 0.10, 0.10, 0.15, 0.50],
+};
+function zoneMix(regions) {
+  const t = String(regions || '').toLowerCase();
+  if (/west|california|\bca\b|pacific|seattle|oregon|arizona|nevada/.test(t) && !/nation|all over|everywhere/.test(t)) return ZONE_MIX.west;
+  if (/east|northeast|new york|\bny\b|\bnj\b|new jersey|tri-?state|local|mid-?atlantic|boston|philadelphia/.test(t) && !/nation|all over|everywhere/.test(t)) return ZONE_MIX.east;
+  return ZONE_MIX.nationwide;
+}
+function gaPrice(lb, z) {
+  const w = Math.max(1, Math.ceil(lb));
+  if (w <= 20) {
+    const hi = GA_WEIGHTS.find((x) => x >= w); const lo = [...GA_WEIGHTS].reverse().find((x) => x <= w);
+    if (hi === lo) return GA[hi][z];
+    return GA[lo][z] + (GA[hi][z] - GA[lo][z]) * (w - lo) / (hi - lo);
+  }
+  return GA[20][z] + (GA[20][z] - GA[15][z]) / 5 * (w - 20);
+}
+export function postageEstimate(ship) {
+  const s = ship || {};
+  const got = (s.rates?.results || []).map((x) => Number(x?.cheapest?.cost)).filter((v) => v > 0);
+  if (got.length) return { rate: r2(got.reduce((a, v) => a + v, 0) / got.length), source: 'carrier', carrier: s.rates.source || 'carrier' };
+  const skus = (s.skus || []).filter((x) => Number(x.weight) > 0);
+  if (!skus.length) return { rate: 0, source: null };
+  const mix = zoneMix(s.regions);
+  const per = skus.map((x) => {
+    const vol = (Number(x.l) || 0) * (Number(x.w) || 0) * (Number(x.h) || 0);
+    const billable = Math.max(Number(x.weight), vol > 1728 ? vol / 166 : 0);
+    return { name: x.name, billable: r2(billable), rate: r2(mix.reduce((a, share, z) => a + share * gaPrice(billable, z), 0)) };
+  });
+  return { rate: r2(per.reduce((a, x) => a + x.rate, 0) / per.length), source: 'estimate', per };
+}

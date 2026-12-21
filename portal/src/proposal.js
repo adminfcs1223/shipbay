@@ -200,7 +200,7 @@ export function proposalHtml(q, opts = {}) {
     : `
     <div><small>${oneTime ? 'Project total' : 'Estimated services / month'}</small><b>${money(m.services, 0)}</b><span>at ${num(vol)} ${model.unit}${phs.length > 1 ? ` · ${phs[0].label.toLowerCase()}` : ''}</span></div>
     <div><small>Per ${model.unit.replace(/s$/, '')}, services</small><b>${money(m.servicesPerOrder)}</b><span>${m.postage && P.show_postage ? `${money(m.perOrder)} with postage` : 'all handling included'}</span></div>
-    ${m.postage && P.show_postage ? `<div><small>Postage estimate</small><b>${money(m.postage, 0)}</b><span>about ${money(q.rates?.postage_guarantee_avg || q.inputs?.avg_postage)} avg per parcel</span></div>` : `<div><small>Model</small><b>${esc(model.short)}</b><span>${esc(model.label)}</span></div>`}
+    ${m.postage && P.show_postage ? `<div><small>Postage estimate</small><b>${money(m.postage, 0)}</b><span>about ${money(m.postageRate * (1 + m.markupPct / 100))} avg per parcel</span></div>` : `<div><small>Model</small><b>${esc(model.short)}</b><span>${esc(model.label)}</span></div>`}
     <div><small>Terms</small><b>${n(q.rates?.minimum) && !oneTime ? rate(q.rates.minimum, 0) + ' min' : 'No minimum'}</b><span>${oneTime ? 'quoted as one project' : (q.rates?.term_12 ? '12-month term' : 'month-to-month')}</span></div>`;
   const page1 = `<section class="page">
     <div class="mast"><div class="logo">${LOGO}</div><div class="ref"><b>${esc(title)}</b><br>${longDate(today)}<br>Ref. ${ref}</div></div>
@@ -249,7 +249,7 @@ export function proposalHtml(q, opts = {}) {
   /* ---- worked example, phases, drop plan ---- */
   const ex = generic ? '' : (() => {
     const rows = [...m.lines, ...m.vasLines].filter((l) => l.amount > 0 || /waived/i.test(l.label)).map((l) => `<tr class="${l.amount === 0 ? 'zero' : ''}"><td>${esc(l.label)}</td><td class="n">${l.qty ? num(l.qty) : '—'}</td><td class="n">${l.qty ? money(l.rate) : '—'}</td><td class="n">${money(l.amount)}</td></tr>`).join('');
-    const post = m.postage && P.show_postage ? `<tr><td colspan="3">Postage — ${num(vol)} parcels at about ${money(q.rates?.postage_guarantee_avg || q.inputs?.avg_postage)}</td><td class="n">${money(m.postage)}</td></tr>` : '';
+    const post = m.postage && P.show_postage ? `<tr><td colspan="3">Postage — ${num(vol)} parcels at about ${money(m.postageRate * (1 + m.markupPct / 100))}</td><td class="n">${money(m.postage)}</td></tr>` : '';
     const setupRows = m.setup.length ? m.setup.map((l) => `<tr><td colspan="3">${esc(l.label)} <span style="color:#5A6473">(one-time)</span></td><td class="n">${l.amount > 0 ? money(l.amount) : 'included'}</td></tr>`).join('') : '';
     return `<table><thead><tr><th>Line</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${rows}
       <tr class="sub"><td colspan="3">${oneTime ? 'Project services' : 'Services for the month'}</td><td class="n">${money(m.services)}</td></tr>${post}${setupRows}
