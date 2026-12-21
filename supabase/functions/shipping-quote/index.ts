@@ -13,6 +13,10 @@ const json = (b: unknown, status = 200) => Response.json(b, { status, headers: c
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const API = 'https://public-api.shiphero.com/graphql';
 const EXP = 'https://public-api.shiphero.com/graphql/experimental';
+// The "ShipBay Quotes" client in ShipHero (Derek created it 2026-12-21): ShipHero won't hold orders on the 3PL account itself.
+const QUOTES_ACCOUNT = 'QWNjb3VudDoxMDM0OTQ=';
+// Carriers to ask when none is named: RateShop+ first, then each carrier code ShipHero may have connected.
+const TRY_CARRIERS = ['cheapest', 'shippo', 'usps', 'fedex', 'ups', 'dhl'];
 
 // Sample destinations from Hillsborough, NJ: near, mid-country, far. Public buildings, marked residential.
 const DESTS = [
@@ -53,40 +57,57 @@ async function gql(token: string, url: string, query: string, variables: Record<
 }
 
 const CREATE = `mutation($d: CreateOrderInput!) { order_create(data: $d) { order { id line_items(first: 50) { edges { node { id sku } } } } } }`;
+const PRODUCT = `mutation($d: CreateProductInput!) { product_create(data: $d) { request_id } }`;
+const WAREHOUSE_ID = 'V2FyZWhvdXNlOjE1MTM3OQ=='; // Hillsborough (Primary)
+// Placeholder products SBQ-1…SBQ-6 on the ShipBay Quotes client, made the first time ShipHero says they're missing.
+async function ensureProducts(token: string) {
+  for (let i = 1; i <= 6; i++) {
+    await gql(token, API, PRODUCT, { d: { customer_account_id: QUOTES_ACCOUNT, sku: `SBQ-${i}`, name: `Rate quote placeholder ${i}`, price: '1.00', value: '1.00', warehouse_products: [{ warehouse_id: WAREHOUSE_ID, on_hand: 0 }] } })
+      .catch((e) => { if (!/exist/i.test(String(e.message))) throw e; });
+  }
+}
 const CANCEL = `mutation($d: CancelOrderInput!) { order_cancel(data: $d) { request_id } }`;
 const QUOTE = `mutation($d: LabelQuoteInput!) { label_quote(data: $d) { rates { name value cost carrier } cheapest { name value cost carrier } errors warnings carrier_errors { carrier errors } } }`;
 
-async function quote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[], carrier: string, method: string | null) {
+async function quote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[], carriers: string[], method: string | null) {
   const token = await accessToken();
   const items = skus.filter((s) => Number(s.weight) > 0).slice(0, 6).map((s, i) => ({ ...s, sku: `SBQ-${i + 1}` }));
   if (!items.length) throw new Error('Add a weight for at least one SKU.');
-  const out = [];
+  const out = []; const leftOpen: string[] = [];
   for (const d of DESTS) {
     const stamp = `${Date.now()}`.slice(-8);
-    const created = await gql(token, API, CREATE, { d: {
-      order_number: `QUOTE-${stamp}-${d.key}`, shop_name: 'ShipBay quote', fulfillment_status: 'pending', tags: ['shipbay-quote'],
+    const orderInput = {
+      customer_account_id: QUOTES_ACCOUNT, order_number: `QUOTE-${stamp}-${d.key}`, shop_name: 'ShipBay quote', fulfillment_status: 'pending', tags: ['shipbay-quote'],
       holds: { operator_hold: true }, address_is_business: false, skip_address_validation: true, email: 'quotes@shipbay3pl.com',
       shipping_address: { first_name: 'Rate', last_name: 'Quote', ...d.address },
-      line_items: items.map((s) => ({ sku: s.sku, partner_line_item_id: s.sku, quantity: 1, price: '1.00', product_name: s.name || s.sku })),
-    } });
+      line_items: items.map((s) => ({ sku: s.sku, partner_line_item_id: `${stamp}-${d.key}-${s.sku}`, quantity: 1, price: '1.00', product_name: s.name || s.sku })),
+    };
+    let created;
+    try { created = await gql(token, API, CREATE, { d: orderInput }); }
+    catch (e) { if (!/SKUs not found/i.test(String((e as Error).message))) throw e; await ensureProducts(token); created = await gql(token, API, CREATE, { d: orderInput }); }
     const order = created?.order_create?.order;
     if (!order?.id) throw new Error('ShipHero did not create the quote order');
     const lineId = Object.fromEntries((order.line_items?.edges ?? []).map((e: { node: { id: string; sku: string } }) => [e.node.sku, e.node.id]));
     try {
       for (const s of items) {
         const dims = { weight: Number(s.weight), length: Number(s.l) || 1, width: Number(s.w) || 1, height: Number(s.h) || 1 };
-        let res: Record<string, unknown> | null = null, error: string | null = null;
-        try {
-          const q = await gql(token, EXP, QUOTE, { d: { order_id: order.id, shipping_carrier: carrier, ...(method ? { shipping_method: method } : {}), include_partial_rates: true, packages: [{ line_items: [{ line_item_id: lineId[s.sku], quantity: 1 }], dimensions: dims }] } });
-          res = q?.label_quote ?? null;
-        } catch (e) { error = String((e as Error).message ?? e); }
-        out.push({ dest: d.key, dest_label: d.label, sku: s.name || s.sku, weight: dims.weight, cheapest: res?.cheapest ?? null, rates: res?.rates ?? [], errors: [...((res?.errors as string[]) ?? []), ...(error ? [error] : [])], carrier_errors: res?.carrier_errors ?? [] });
+        const rates: { name: string; value: string; cost: string; carrier: string }[] = []; const errors: string[] = [];
+        for (const carrier of carriers) {
+          try {
+            const q = await gql(token, EXP, QUOTE, { d: { order_id: order.id, shipping_carrier: carrier, ...(method ? { shipping_method: method } : {}), include_partial_rates: true, packages: [{ line_items: [{ line_item_id: lineId[s.sku], quantity: 1 }], dimensions: dims }] } });
+            const res = q?.label_quote;
+            for (const r of res?.rates ?? []) if (Number(r.cost) > 0 && !rates.some((x) => x.carrier === r.carrier && x.value === r.value)) rates.push(r);
+            for (const e of [...(res?.errors ?? []), ...((res?.carrier_errors ?? []).flatMap((c: { carrier: string; errors: string[] }) => (c.errors ?? []).map((m) => `${c.carrier}: ${m}`)))]) errors.push(`${carrier}: ${e}`);
+          } catch (e) { errors.push(`${carrier}: ${String((e as Error).message ?? e)}`); }
+        }
+        rates.sort((a, b) => Number(a.cost) - Number(b.cost));
+        out.push({ dest: d.key, dest_label: d.label, sku: s.name || s.sku, weight: dims.weight, cheapest: rates[0] ?? null, rates, errors });
       }
     } finally {
-      await gql(token, API, CANCEL, { d: { order_id: order.id, reason: 'ShipBay rate quote', cancel_on_platform: false } }).catch(() => null);
+      await gql(token, API, CANCEL, { d: { customer_account_id: QUOTES_ACCOUNT, order_id: order.id, reason: 'ShipBay rate quote', cancel_on_platform: false } }).catch((e) => leftOpen.push(`${order.id}: ${String(e.message ?? e)}`));
     }
   }
-  return { carrier, method, destinations: DESTS.map(({ key, label }) => ({ key, label })), results: out, quoted_at: new Date().toISOString() };
+  return { carriers, method, destinations: DESTS.map(({ key, label }) => ({ key, label })), results: out, left_open: leftOpen, quoted_at: new Date().toISOString() };
 }
 
 Deno.serve(async (req) => {
@@ -108,7 +129,7 @@ Deno.serve(async (req) => {
       const p = await gql(token, EXP, `query { cheapest_profiles { data(first: 50) { edges { node { id name } } } } }`).catch((e) => ({ error: String(e.message) }));
       return json({ carriers: c?.carriers?.data ?? [], profiles: p });
     }
-    if (body.action === 'quote') return json(await quote(Array.isArray(body.skus) ? body.skus : [], String(body.carrier || 'cheapest'), body.method ? String(body.method) : null));
+    if (body.action === 'quote') return json(await quote(Array.isArray(body.skus) ? body.skus : [], (body.carrier ? [String(body.carrier)] : TRY_CARRIERS), body.method ? String(body.method) : null));
     return json({ error: 'unknown action' }, 400);
   } catch (e) {
     return json({ error: String((e as Error).message ?? e).slice(0, 400) }, 500);
