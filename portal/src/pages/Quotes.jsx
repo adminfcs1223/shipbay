@@ -194,7 +194,7 @@ function RealRates({ s, set, markupPct, onUseAvg }) {
   const skuNames = [...new Set((r?.results || []).map((x) => x.sku))];
   return (
     <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
-      <div className="row" style={{ gap: 10, alignItems: 'center' }}><div className="lbl" style={{ margin: 0 }}>Real rates{r?.source === 'ups' ? ` from UPS${r.negotiated ? ' (your negotiated rates)' : ''}` : r?.source === 'shiphero' ? ' from ShipHero' : ''}</div><div className="spacer" /><button type="button" className="btn-sm primary" disabled={busy || !s.skus.some((x) => Number(x.weight) > 0)} onClick={run}>{busy ? 'Getting rates…' : r ? 'Get rates again' : 'Get real rates'}</button></div>
+      <div className="row" style={{ gap: 10, alignItems: 'center' }}><div className="lbl" style={{ margin: 0 }}>Real rates{r?.source === 'shiphero' ? ' from ShipHero' : r?.source ? ` from ${r.source === 'ups' ? 'UPS' : r.source} (your account rates)` : ''}</div><div className="spacer" /><button type="button" className="btn-sm primary" disabled={busy || !s.skus.some((x) => Number(x.weight) > 0)} onClick={run}>{busy ? 'Getting rates…' : r ? 'Get rates again' : 'Get real rates'}</button></div>
       {err && <div className="sm" style={{ color: '#B42318', marginTop: 6 }}>{err}</div>}
       {r && <>
         <table className="tbl shiptbl" style={{ marginTop: 8 }}><thead><tr><th>SKU</th>{(r.destinations || []).map((d) => <th key={d.key}>{d.label}</th>)}</tr></thead><tbody>

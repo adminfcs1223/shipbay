@@ -7,6 +7,8 @@
 // UPS direct (Derek, 2026-12-21: "why not have the dashboard quote ups directly"): when UPS_CLIENT_ID / UPS_CLIENT_SECRET /
 // UPS_ACCOUNT_NUMBER are saved in platform_secrets, action 'quote' asks the UPS Rating API (Shop, negotiated rates) instead —
 // no test orders. Pass source:'shiphero' to force the ShipHero path.
+// FedEx direct (Derek, 2026-12-21: "can i connect fedex to dashboard"): FEDEX_API_KEY / FEDEX_SECRET_KEY / FEDEX_ACCOUNT_NUMBER
+// (+ FEDEX_SANDBOX=1 for test keys) add FedEx Rate API quotes. With both carriers saved, every SKU gets both and the cheapest wins.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -122,6 +124,67 @@ async function upsQuote(skus: { name?: string; weight: number; l?: number; w?: n
   return { source: 'ups', negotiated: !!acct, destinations: DESTS.map(({ key, label }) => ({ key, label })), results: out, left_open: [], quoted_at: new Date().toISOString() };
 }
 
+// ---- FedEx Rate API ----
+async function fedexBase() { return (await secret('FEDEX_SANDBOX')) === '1' ? 'https://apis-sandbox.fedex.com' : 'https://apis.fedex.com'; }
+async function fedexToken(base: string): Promise<string> {
+  const tok = await secret('FEDEX_ACCESS_TOKEN');
+  const exp = Number((await secret('FEDEX_ACCESS_EXPIRES_AT')) || 0);
+  if (tok && exp > Date.now() + 300_000) return tok;
+  const form = new URLSearchParams({ grant_type: 'client_credentials', client_id: await secret('FEDEX_API_KEY'), client_secret: await secret('FEDEX_SECRET_KEY') });
+  const r = await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
+  const text = await r.text(); let j: Record<string, any> = {}; try { j = JSON.parse(text); } catch { /* */ }
+  if (!r.ok || !j.access_token) throw new Error(`FedEx sign-in failed (${r.status}): ${text.slice(0, 200)}`);
+  await setSecret('FEDEX_ACCESS_TOKEN', j.access_token);
+  await setSecret('FEDEX_ACCESS_EXPIRES_AT', String(Date.now() + Number(j.expires_in ?? 3599) * 1000));
+  return j.access_token;
+}
+const FEDEX_ORIGIN = { streetLines: ['115 Stryker Ln'], city: 'Hillsborough', stateOrProvinceCode: 'NJ', postalCode: '08844', countryCode: 'US' };
+async function fedexQuote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[]) {
+  const base = await fedexBase(); const token = await fedexToken(base); const acct = await secret('FEDEX_ACCOUNT_NUMBER');
+  const items = skus.filter((s) => Number(s.weight) > 0).slice(0, 10);
+  const out = [];
+  for (const d of DESTS) {
+    for (const s of items) {
+      const dims = Number(s.l) > 0 && Number(s.w) > 0 && Number(s.h) > 0;
+      const body = { accountNumber: { value: acct }, rateRequestControlParameters: { returnTransitTimes: false }, requestedShipment: {
+        shipper: { address: FEDEX_ORIGIN },
+        recipient: { address: { streetLines: [d.address.address1], city: d.address.city, stateOrProvinceCode: d.address.state, postalCode: d.address.zip, countryCode: 'US', residential: true } },
+        pickupType: 'USE_SCHEDULED_PICKUP', rateRequestType: ['ACCOUNT', 'LIST'], packagingType: 'YOUR_PACKAGING',
+        requestedPackageLineItems: [{ weight: { units: 'LB', value: Number(s.weight) }, ...(dims ? { dimensions: { length: Math.ceil(Number(s.l)), width: Math.ceil(Number(s.w)), height: Math.ceil(Number(s.h)), units: 'IN' } } : {}) }],
+      } };
+      const rates: { name: string; value: string; cost: string; list: string; carrier: string }[] = []; const errors: string[] = [];
+      try {
+        const r = await fetch(`${base}/rate/v1/rates/quotes`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-locale': 'en_US' }, body: JSON.stringify(body) });
+        const text = await r.text(); let j: Record<string, any> = {}; try { j = JSON.parse(text); } catch { /* */ }
+        if (!r.ok) errors.push(`FedEx ${r.status}: ${(j?.errors ?? []).map((e: { message: string }) => e.message).join('; ') || text.slice(0, 200)}`);
+        for (const x of j?.output?.rateReplyDetails ?? []) {
+          const det = x?.ratedShipmentDetails ?? [];
+          const acc = det.find((y: { rateType: string }) => y.rateType === 'ACCOUNT') ?? det[0]; const lst = det.find((y: { rateType: string }) => y.rateType === 'LIST') ?? acc;
+          if (acc?.totalNetCharge != null) rates.push({ carrier: 'fedex', value: x.serviceType, name: x.serviceName || x.serviceType, cost: String(acc.totalNetCharge), list: String(lst?.totalNetCharge ?? acc.totalNetCharge) });
+        }
+      } catch (e) { errors.push(`FedEx: ${String((e as Error).message ?? e)}`); }
+      rates.sort((a, b) => Number(a.cost) - Number(b.cost));
+      out.push({ dest: d.key, dest_label: d.label, sku: s.name || 'SKU', weight: Number(s.weight), cheapest: rates[0] ?? null, rates, errors });
+    }
+  }
+  return out;
+}
+// Every carrier with saved keys, merged per SKU and destination.
+async function directQuote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[], hasUps: boolean, hasFedex: boolean) {
+  if (!skus.some((s) => Number(s.weight) > 0)) throw new Error('Add a weight for at least one SKU.');
+  const parts: { results: any[] }[] = [];
+  const sources: string[] = [];
+  if (hasUps) { sources.push('UPS'); parts.push(await upsQuote(skus).catch((e) => ({ results: DESTS.map((d) => ({ dest: d.key, dest_label: d.label, sku: 'all', rates: [], errors: [String(e.message ?? e)] })) }))); }
+  if (hasFedex) { sources.push('FedEx'); parts.push({ results: await fedexQuote(skus).catch((e) => DESTS.map((d) => ({ dest: d.key, dest_label: d.label, sku: 'all', rates: [], errors: [String(e.message ?? e)] }))) }); }
+  const merged = new Map<string, any>();
+  for (const p of parts) for (const x of p.results) {
+    const k = `${x.dest}|${x.sku}`; const m = merged.get(k) ?? { ...x, rates: [], errors: [] };
+    m.rates.push(...(x.rates ?? [])); m.errors.push(...(x.errors ?? [])); merged.set(k, m);
+  }
+  const results = [...merged.values()].filter((x) => x.sku !== 'all' || x.rates.length || x.errors.length).map((x) => { x.rates.sort((a: any, b: any) => Number(a.cost) - Number(b.cost)); x.cheapest = x.rates[0] ?? null; return x; });
+  return { source: sources.join(' + '), negotiated: true, destinations: DESTS.map(({ key, label }) => ({ key, label })), results, left_open: [], quoted_at: new Date().toISOString() };
+}
+
 const QUOTE = `mutation($d: LabelQuoteInput!) { label_quote(data: $d) { rates { name value cost carrier } cheapest { name value cost carrier } errors warnings carrier_errors { carrier errors } } }`;
 
 async function quote(skus: { name?: string; weight: number; l?: number; w?: number; h?: number }[], carriers: string[], method: string | null) {
@@ -187,7 +250,10 @@ Deno.serve(async (req) => {
       const p = await gql(token, EXP, `query { cheapest_profiles { data(first: 50) { edges { node { id name } } } } }`).catch((e) => ({ error: String(e.message) }));
       return json({ raw: c, quotes_client: c2, profiles: p });
     }
-    if (body.action === 'quote' && body.source !== 'shiphero' && (await secret('UPS_CLIENT_ID'))) return json(await upsQuote(Array.isArray(body.skus) ? body.skus : []));
+    if (body.action === 'quote' && body.source !== 'shiphero') {
+      const hasUps = !!(await secret('UPS_CLIENT_ID')); const hasFedex = !!(await secret('FEDEX_API_KEY'));
+      if (hasUps || hasFedex) return json(await directQuote(Array.isArray(body.skus) ? body.skus : [], hasUps, hasFedex));
+    }
     if (body.action === 'quote') return json(await quote(Array.isArray(body.skus) ? body.skus : [], (body.carrier ? [String(body.carrier)] : TRY_CARRIERS), body.method ? String(body.method) : null));
     return json({ error: 'unknown action' }, 400);
   } catch (e) {
