@@ -299,7 +299,7 @@ export function QuickForm({ model, setModel, orders, setOrders, inputs, setI, co
 }
 
 /** the client's bill, line by line */
-export function BillCard({ m, model, tier, title }) {
+export function BillCard({ m, model, tier, title, profit = false }) {
   const M = MODEL[model] || MODEL.dtc; const unitWord = M.unit.replace(/s$/, '');
   return (
     <div className="billcard">
@@ -313,7 +313,7 @@ export function BillCard({ m, model, tier, title }) {
         {m.setupTotal ? <tr><td className="sm">One-time</td><td></td><td className="n sm">{money(m.setupTotal, 0)}</td></tr> : null}
       </tfoot></table>
       <div className="sm billnote">Postage goes on their own carrier account — never on our invoice. $300 monthly minimum; the $125 account fee is on top.</div>
-      <div className="billmargin"><span>ShipBay keeps</span><b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b><span>{pct(m.margin)} · {m.laborHours} labor hrs</span></div>
+      {profit && <div className="billmargin"><span>ShipBay keeps</span><b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b><span>{pct(m.margin)} · {m.laborHours} labor hrs</span></div>}
     </div>
   );
 }
@@ -447,7 +447,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
             <VasInterest inputs={d.inputs} setI={setI} />
             {full && <div className="row" style={{ marginTop: 12 }}><button className="btn-sm" onClick={useStandard}>Re-price from the standard card</button><span className="sm">Rates stay as saved when you change volumes; this re-pulls the tier and every line from the card.</span></div>}
           </div>
-          <div className="quickbill"><BillCard m={m} model={model} tier={d.rates.tier} title={hasIntro ? cur.label : undefined} /></div>
+          <div className="quickbill"><BillCard m={m} model={model} tier={d.rates.tier} title={hasIntro ? cur.label : undefined} profit={showProfit} /></div>
         </div>
       )}
       {tab === 'shipping' && <div className="quickform" style={{ padding: '16px 18px 20px' }}><ShippingForm ship={d.inputs.shipping} setShip={(v) => setI('shipping', v)} markupPct={d.rates.postage_markup_pct} onUseAvg={(v) => setI('avg_postage', v)} /></div>}
