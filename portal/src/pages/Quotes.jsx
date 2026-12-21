@@ -17,6 +17,39 @@ const PARCEL = ['dtc', 'hybrid', 'subscription', 'launch'];
 const submitted = (q) => !!q.inputs?.deal_submitted_at;
 // Return deal (Derek, 2026-12-21): the manager sends a finished deal back to sales; the rep then sees it, profit included.
 export const dealReturned = (q) => !!q?.inputs?.deal_returned_at && q.inputs.deal_returned_at >= (q.inputs.deal_submitted_at || '');
+export async function writeQuoteRateCard(d, orgId) {
+  const r = d.rates; const intro = Number(r.intro?.months) > 0;
+  const today = new Date(); const addM = (mo) => { const t = new Date(today); t.setMonth(t.getMonth() + mo); return t.toISOString().slice(0, 10); };
+  await supabase.from('rate_cards').update({ status: 'retired', effective_to: today.toISOString().slice(0, 10) }).eq('org_id', orgId).eq('scope', 'org').eq('status', 'current');
+  const base = { org_id: orgId, scope: 'org', status: 'current', storage_pallet: r.storage_pallet, storage_shelf: r.storage_shelf, storage_bin: r.storage_bin, receiving_pallet: r.receiving_pallet, receiving_carton: r.receiving_carton, returns_fee: r.returns, packaging_mailer: r.mailer, packaging_box_single: r.box_single, packaging_box_double: r.box_double, intl_surcharge: r.intl, monthly_minimum: r.minimum, postage_markup_pct: r.postage_markup_pct, postage_guarantee_avg: r.postage_guarantee_avg || null, extras: { returns_addl: r.returns_addl, b2b_order: r.b2b_order, b2b_unit: r.b2b_unit, pallet_build: r.pallet_build, assembly: r.assembly, fba_prep: r.fba_prep, fba_carton: r.fba_carton, pallet_move: r.pallet_move, kitting_hr: r.project_hr, kit_rate: r.kit_rate, services: d.services, model: d.model } };
+  const rows = [];
+  if (intro) rows.push({ ...base, label: `${d.label} — founding (${r.intro.months} mo)`, effective_from: today.toISOString().slice(0, 10), effective_to: addM(r.intro.months), pick_pack_first: r.intro.pick_first ?? r.pick_first, pick_pack_addl: r.intro.pick_addl ?? r.pick_addl, storage_waived_until: Number(r.storage_waived_months) ? addM(Number(r.storage_waived_months)) : null, minimum_waived_until: Number(r.minimum_waived_months) ? addM(Number(r.minimum_waived_months)) : null, storage_waived_months: r.storage_waived_months || 0, minimum_waived_months: r.minimum_waived_months || 0, notes: `From quote "${d.label}"` });
+  rows.push({ ...base, label: intro ? `${d.label} — standard` : d.label, status: intro ? 'draft' : 'current', effective_from: intro ? addM(r.intro.months) : today.toISOString().slice(0, 10), pick_pack_first: r.pick_first, pick_pack_addl: r.pick_addl, storage_waived_months: 0, minimum_waived_months: 0, notes: `From quote "${d.label}"` });
+  const { error } = await supabase.from('rate_cards').insert(rows);
+  return error ? error.message : null;
+}
+
+// A submitted deal opened from My Clients (Derek, 2026-12-21) is set up like a client right away: the brand gets its account
+// (status onboarding) with the quoted rates as its rate card. Creating an account marks the sales lead signed, so the lead's
+// stage is put back; it becomes signed when the deal is accepted.
+export async function ensureDealOrg(q) {
+  if (q.org_id) return { id: q.org_id };
+  const name = (q.company || '').trim() || 'New client';
+  let prior = null;
+  if (q.lead_id) prior = (await supabase.from('sales_leads').select('id, stage, won_at').eq('id', q.lead_id).maybeSingle()).data;
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Math.random().toString(36).slice(2, 6);
+  const { data: org, error } = await supabase.from('orgs').insert({ name, slug, contact_name: q.contact_name || null, contact_email: q.contact_email || null, contact_phone: q.contact_phone || null }).select('id').single();
+  if (error) return { error: error.message };
+  await supabase.from('quotes').update({ org_id: org.id }).eq('id', q.id);
+  const { data: linked } = await supabase.from('sales_leads').select('id, stage').eq('org_id', org.id);
+  for (const l of linked || []) {
+    const back = prior && prior.id === l.id ? { stage: prior.stage, won_at: prior.won_at } : { stage: 'quoted', won_at: null };
+    await supabase.from('sales_leads').update(back).eq('id', l.id);
+  }
+  if (q.rates) await writeQuoteRateCard(q, org.id);
+  return { id: org.id };
+}
+
 export default function Quotes({ me, params, embedded = false, mode = 'quotes' }) {
   const deals = mode === 'deals';
   const [quotes, setQuotes] = useState(null); const [accounts, setAccounts] = useState([]); const [prefill, setPrefill] = useState(null);
@@ -378,13 +411,13 @@ function Txt({ label, value, onChange, rows, help, placeholder }) {
 const norm = (q) => ({ model: modelOf(q), inputs: { ...DEFAULT_INPUTS, ...(q.inputs || {}) }, rates: { intro: { months: 0 }, ...(q.rates || {}) }, costs: { ...DEFAULT_COSTS, ...(q.costs || {}) }, services: q.services || {}, proposal: { ...DEFAULT_PROPOSAL, standardCard, ...(q.proposal || {}) }, scenarios: q.scenarios?.length ? q.scenarios : [q.inputs?.orders || 500], notes: q.notes, label: q.label, status: q.status, internal_only: q.internal_only, contact_name: q.contact_name, contact_email: q.contact_email, contact_phone: q.contact_phone });
 
 /* ---------- Quote detail ---------- */
-function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me, fixedTab = null }) {
+function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
   const full = mode === 'deals';
   // Reps see profit only once the manager sends the deal back (status Sent or Accepted). Derek, 2026-12-21.
   const [d, setD] = useState(() => ({ ...q, ...norm(q) }));
   const showProfit = full || dealReturned(d) || ['sent', 'accepted'].includes(d.status);
   const [phase, setPhase] = useState(null);
-  const [tab, setTab] = useState(fixedTab || 'quote');
+  const [tab, setTab] = useState('quote');
   const [busy, setBusy] = useState(false);
   const [showCosts, setShowCosts] = useState(true);
   const setI = (k, v) => setD((x) => ({ ...x, inputs: { ...x.inputs, [k]: v } }));
@@ -420,34 +453,23 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me, fixedTab = 
     if (error) return onErr(error.message); onSaved('Copied — it’s in the list as a draft.');
   };
   // Writes the quote's rates as the brand's rate card. Returns an error message, or null.
-  const writeRateCard = async (orgId) => {
-    const r = d.rates; const intro = Number(r.intro?.months) > 0;
-    const today = new Date(); const addM = (mo) => { const t = new Date(today); t.setMonth(t.getMonth() + mo); return t.toISOString().slice(0, 10); };
-    await supabase.from('rate_cards').update({ status: 'retired', effective_to: today.toISOString().slice(0, 10) }).eq('org_id', orgId).eq('scope', 'org').eq('status', 'current');
-    const base = { org_id: orgId, scope: 'org', status: 'current', storage_pallet: r.storage_pallet, storage_shelf: r.storage_shelf, storage_bin: r.storage_bin, receiving_pallet: r.receiving_pallet, receiving_carton: r.receiving_carton, returns_fee: r.returns, packaging_mailer: r.mailer, packaging_box_single: r.box_single, packaging_box_double: r.box_double, intl_surcharge: r.intl, monthly_minimum: r.minimum, postage_markup_pct: r.postage_markup_pct, postage_guarantee_avg: r.postage_guarantee_avg || null, extras: { returns_addl: r.returns_addl, b2b_order: r.b2b_order, b2b_unit: r.b2b_unit, pallet_build: r.pallet_build, assembly: r.assembly, fba_prep: r.fba_prep, fba_carton: r.fba_carton, pallet_move: r.pallet_move, kitting_hr: r.project_hr, kit_rate: r.kit_rate, services: d.services, model: d.model } };
-    const rows = [];
-    if (intro) rows.push({ ...base, label: `${d.label} — founding (${r.intro.months} mo)`, effective_from: today.toISOString().slice(0, 10), effective_to: addM(r.intro.months), pick_pack_first: r.intro.pick_first ?? r.pick_first, pick_pack_addl: r.intro.pick_addl ?? r.pick_addl, storage_waived_until: Number(r.storage_waived_months) ? addM(Number(r.storage_waived_months)) : null, minimum_waived_until: Number(r.minimum_waived_months) ? addM(Number(r.minimum_waived_months)) : null, storage_waived_months: r.storage_waived_months || 0, minimum_waived_months: r.minimum_waived_months || 0, notes: `From quote "${d.label}"` });
-    rows.push({ ...base, label: intro ? `${d.label} — standard` : d.label, status: intro ? 'draft' : 'current', effective_from: intro ? addM(r.intro.months) : today.toISOString().slice(0, 10), pick_pack_first: r.pick_first, pick_pack_addl: r.pick_addl, storage_waived_months: 0, minimum_waived_months: 0, notes: `From quote "${d.label}"` });
-    const { error } = await supabase.from('rate_cards').insert(rows);
-    return error ? error.message : null;
-  };
+  const writeRateCard = (orgId) => writeQuoteRateCard(d, orgId);
   const toRateCard = async () => {
     if (!q.org_id) return onErr('This prospect isn’t a client yet. Press Accept deal to make them one.');
     if (!window.confirm(`Write these rates as ${q.company}’s rate card? Their current card is retired and billing uses the new one from today.`)) return;
     const e = await writeRateCard(q.org_id); if (e) return onErr(e);
     await save({ status: 'accepted', decided_at: new Date().toISOString() });
   };
-  // Accept deal (Derek, 2026-12-21): the brand gets its account (status onboarding) with these rates as its rate card,
-  // and shows under My Clients with Onboarding, Setup & integrations, Freight & Transfers, Billing and Settings.
+  // Accept deal (Derek, 2026-12-21): the brand's account (made when the deal was first opened from My Clients, or now) gets
+  // these rates as its rate card and the deal is marked won; the lead becomes signed.
   const acceptDeal = async () => {
     if (dirty) return onErr('Save first.');
-    if (!window.confirm(`Accept the deal and make ${q.company} a client? This creates their account under My Clients with these rates as their rate card.`)) return;
+    if (!window.confirm(`Accept the deal and make ${q.company} a client? Their account gets these rates as its rate card and they show under My Clients as a client.`)) return;
     setBusy(true);
-    const name = (q.company || '').trim();
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Math.random().toString(36).slice(2, 6);
-    const { data: org, error } = await supabase.from('orgs').insert({ name, slug, contact_name: q.contact_name || null, contact_email: q.contact_email || null, contact_phone: q.contact_phone || null }).select('id').single();
-    if (error) { setBusy(false); return onErr(error.message); }
+    const org = await ensureDealOrg({ ...q, ...d, rates: null });
+    if (org.error) { setBusy(false); return onErr(org.error); }
     const e = await writeRateCard(org.id);
+    await supabase.from('sales_leads').update({ stage: 'signed', won_at: new Date().toISOString() }).eq('org_id', org.id);
     setBusy(false); if (e) return onErr(`${q.company}’s account was made, but the rate card failed: ${e}`);
     await save({ org_id: org.id, status: 'accepted', decided_at: new Date().toISOString() }, `${q.company} is now a client. Open them under My Clients to start onboarding.`);
   };
@@ -478,7 +500,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me, fixedTab = 
         {q.org_id && !d.internal_only && <button className="btn-sm" onClick={toRateCard} disabled={busy}>Make it their rate card</button>}
         <button className="btn-sm" onClick={() => preview(false)}>Preview proposal</button>
         <button className="btn-sm" onClick={() => preview(true)} title="Opens the proposal and the print dialog — choose Save as PDF">Save PDF</button>
-        {!q.org_id && !q.decided_at && <button className="btn-sm primary" onClick={acceptDeal} disabled={busy}>Accept deal</button>}
+        {!q.decided_at && <button className="btn-sm primary" onClick={acceptDeal} disabled={busy}>Accept deal</button>}
         {q.inputs?.deal_submitted_at && (dealReturned(q)
           ? <span className="statuspill ok" title={`Returned ${new Date(q.inputs.deal_returned_at).toLocaleString()}`}>Returned to sales</span>
           : <button className="btn-sm" onClick={returnDeal} disabled={busy || dirty} title={dirty ? 'Save first' : 'Send this deal back to the sales rep, profit and proposal included'}>Return deal</button>)}
@@ -502,7 +524,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me, fixedTab = 
       <div className="qtabs">
         {hasIntro && <div className="seg">{phs.map((p) => <button key={p.key} className={ph === p.key ? 'on' : ''} onClick={() => setPhase(p.key)}>{p.label}{p.key === 'waived' ? ' · waivers' : p.key === 'intro' ? ' · founding rates' : ' · standard'}</button>)}</div>}
         <div className="spacer" />
-        {!fixedTab && <div className="tabs">{(full ? [['quote', 'Quote'], ['shipping', 'Shipping'], ['pricing', 'Advanced quote'], ['storage', 'Storage plan'], ['transfer', 'Transfer plan'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']] : [['quote', 'Quote'], ['shipping', 'Shipping']]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>}
+        <div className="tabs">{(full ? [['quote', 'Quote'], ['shipping', 'Shipping'], ['pricing', 'Advanced quote'], ['storage', 'Storage plan'], ['transfer', 'Transfer plan'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']] : [['quote', 'Quote'], ['shipping', 'Shipping']]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       </div>
 
       {tab === 'quote' && (
@@ -763,24 +785,3 @@ function RateCard({ card, onSaved, onErr, me }) {
     </div>
   );
 }
-
-// A deal opened from My Clients (Derek, 2026-12-21) looks like a client's portal: each side-menu page is one part of the deal.
-export const dealPage = (tab, title) => function DealPage({ me }) {
-  const [q, setQ] = useState(null); const [card, setCard] = useState(null); const [msg, setMsg] = useState(null);
-  const load = async () => {
-    const [{ data: d }, { data: c }] = await Promise.all([
-      supabase.from('quotes').select('*').eq('id', me.dealQuoteId).maybeSingle(),
-      supabase.from('rate_cards').select('*').eq('scope', 'standard').eq('status', 'current').maybeSingle(),
-    ]);
-    setQ(d || false); setCard(c || null);
-  };
-  useEffect(() => { load(); }, [me.dealQuoteId]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <>
-      <div className="pagehead"><div><h1>{title}<span className="dot">.</span></h1></div></div>
-      {msg && <div className={`msg ${msg.kind}`}>{msg.text}</div>}
-      {q === null ? <div className="card"><div className="empty">Loading…</div></div> : !q ? <div className="card"><div className="empty">This deal is gone.</div></div>
-        : <QuoteDetail key={`${q.id}${q.updated_at || ''}${tab}`} q={q} card={card} mode="deals" me={me} fixedTab={tab} onSaved={(t) => { load(); setMsg({ kind: 'ok', text: t || 'Saved.' }); }} onErr={(t) => setMsg({ kind: 'err', text: t })} />}
-    </>
-  );
-};

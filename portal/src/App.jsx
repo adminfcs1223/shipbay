@@ -15,10 +15,9 @@ import ClientAccuracy from './pages/ClientAccuracy';
 import ClientAlerts from './pages/ClientAlerts';
 import AdminHome from './pages/AdminHome';
 import AdminClients, { SalesProspects } from './pages/AdminClients';
-import Quotes, { dealPage } from './pages/Quotes';
+import Quotes from './pages/Quotes';
 import { AdminClientSettings, AdminClientDocuments, AdminClientBilling } from './pages/AdminClient';
 import ShipHeroWindow from './pages/ShipHeroWindow';
-import OnboardingHub from './pages/OnboardingHub';
 import { OrgOnboarding, SetupIntegrations } from './pages/Onboarding';
 import Owner from './pages/owner/Owner';
 import VersionWatch from './VersionWatch';
@@ -232,7 +231,6 @@ const Ico = {
 const STAFF_NAV = [
   { key: 'ahome', label: 'Home', icon: Ico.home, page: AdminHome },
   { key: 'clients', label: 'My Clients', icon: Ico.admin, page: AdminClients },
-  { key: 'onboarding', label: 'Onboarding', icon: Ico.onboarding, page: OnboardingHub, ownerOnly: true },
   // Deals (Derek, 2026-12-21): quotes reps submit land here; the manager builds the advanced quote, VAS, storage plan and proposal.
   { key: 'deals', label: 'Deals', icon: Ico.quotes, page: DealsPage, ownerOnly: true },
 ];
@@ -243,17 +241,8 @@ const STAFF_MORE = [
   { key: 'owner', label: 'Admin', icon: Ico.owner, page: Owner, ownerOnly: true },
 ];
 // What staff see inside one client: the client's pages as the client has them, with Documents, Billing and Settings in their ShipBay form.
-// A deal opened from My Clients (Derek, 2026-12-21): the deal shown like a client's portal.
-const DEAL_QUOTE_NAV = [
-  { key: 'd_quote', label: 'Overview', icon: Ico.home, page: dealPage('quote', 'Overview') },
-  { key: 'd_shipping', label: 'Shipping', icon: Ico.receiving, page: dealPage('shipping', 'Shipping') },
-  { key: 'd_pricing', label: 'Advanced quote', icon: Ico.quotes, page: dealPage('pricing', 'Advanced quote') },
-  { key: 'd_storage', label: 'Storage plan', icon: Ico.home, page: dealPage('storage', 'Storage plan') },
-  { key: 'd_transfer', label: 'Freight & Transfers', icon: Ico.receiving, page: dealPage('transfer', 'Freight & Transfers') },
-  { key: 'd_services', label: 'Value-added services', icon: Ico.skus, page: dealPage('services', 'Value-added services') },
-  { key: 'd_proposal', label: 'Proposal', icon: Ico.documents, page: dealPage('proposal', 'Proposal') },
-];
-// A won deal (Derek, 2026-12-21): while the brand is onboarding, opening it shows only these five.
+// A deal (Derek, 2026-12-21): opened from the Deals box on My Clients, and while a won brand is onboarding, the brand shows only
+// these five, to get it set up as a real client. The deal itself (quote, storage, transfer, VAS, proposal) stays in the Deals tab.
 const DEAL_CLIENT_NAV = [
   { key: 'onboarding', label: 'Onboarding', icon: Ico.home, page: OrgOnboarding },
   { key: 'setup', label: 'Setup & integrations', icon: Ico.settings, page: SetupIntegrations },
@@ -313,7 +302,7 @@ function Shell({ me, viewAs }) {
   // staff only: the client that is open, { id, name }. While one is open the menu is that client's pages.
   const [client, setClient] = useState(null);
   const inClient = !!(me?.isStaff && client);
-  const clientNav = client?.dealQuote ? DEAL_QUOTE_NAV : client?.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV;
+  const clientNav = client?.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV;
   const nav = (!me ? [] : inClient ? clientNav : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter(allowed);
   const more = me?.isStaff && !inClient ? STAFF_MORE.filter(allowed) : [];
   const items = [...nav, ...more].filter((n) => n.key);
@@ -321,13 +310,13 @@ function Shell({ me, viewAs }) {
   const [params, setParams] = useState({});
   const [moreOpen, setMoreOpen] = useState(false);
   const go = (key, p = {}) => { setParams(p); setPage(key); };
-  const openClient = (o, key = 'home') => { if (!o?.id) return; const cn = o.dealQuote ? DEAL_QUOTE_NAV : o.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV; setClient({ id: o.id, name: o.name, deal: !!o.deal, dealQuote: !!o.dealQuote }); setParams({}); setPage(cn.some((n) => n.key === key) ? key : cn[0].key); };
+  const openClient = (o, key = 'home') => { if (!o?.id) return; const cn = o.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV; setClient({ id: o.id, name: o.name, deal: !!o.deal }); setParams({}); setPage(cn.some((n) => n.key === key) ? key : cn[0].key); };
   const closeClient = () => { setClient(null); setParams({}); setPage('clients'); };
   useEffect(() => { if (!page && items.length) setPage(window.location.hash.startsWith('#owner') && items.some((n) => n.key === 'owner') ? 'owner' : items[0].key); }, [items.length, page]);
   const active = items.find((n) => n.key === page);
   const Page = active?.page || null;
   // inside a client, the pages read and save for that client, with the ShipBay-only controls on
-  const pageMe = inClient ? (client.dealQuote ? { ...me, dealQuoteId: client.id, orgName: client.name } : { ...me, org_id: client.id, orgName: client.name, admin: true, canAssemble: true }) : me;
+  const pageMe = inClient ? { ...me, org_id: client.id, orgName: client.name, admin: true, canAssemble: true } : me;
   const showMore = moreOpen || more.some((n) => n.key === page);
   const signOut = async () => { await supabase.auth.signOut(); if (splitMode) window.location.replace(authUrl()); };
 
@@ -346,7 +335,7 @@ function Shell({ me, viewAs }) {
         <div className="me">
           {me && <><b>{me.full_name || me.email}</b>{me.orgName || me.email}<br /><span className="role">{me.isStaff ? 'ShipBay staff' : me.isSetter ? 'Appointment setter' : me.isSalesOnly ? 'Sales' : 'Client'}</span></>}
           <br /><button onClick={signOut}>Sign out</button>
-          {viewAs && inClient && !client.dealQuote && <button style={{ marginLeft: 8 }} onClick={() => viewAs(client)}>View as client</button>}
+          {viewAs && inClient && <button style={{ marginLeft: 8 }} onClick={() => viewAs(client)}>View as client</button>}
         </div>
       </aside>
       <main className="content">

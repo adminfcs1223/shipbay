@@ -5,16 +5,29 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
 import { num } from '../clientKit';
 import { useAdminBoard } from '../adminKit';
-import Quotes, { dealReturned } from './Quotes';
+import Quotes, { dealReturned, ensureDealOrg } from './Quotes';
 
 const STATUS = { active: ['Live', 'ok'], onboarding: ['Onboarding', 'muted'], paused: ['Paused', 'warn'] };
 
 export default function AdminClients({ me, openClient, go }) {
   const [b, , err] = useAdminBoard();
   const [quotes, setQuotes] = useState(null);   // { quote } or { add: true }: Quotes shown in place of the lists
-  // Brands won through a deal (an accepted, submitted quote) open with the five onboarding pages while they're onboarding.
+  // Deals (Derek, 2026-12-21): a submitted deal's brand opens with the five setup pages (Onboarding, Setup & integrations,
+  // Freight & Transfers, Billing, Settings) from the Deals box, and keeps them while it's onboarding once won. A brand whose
+  // deal isn't decided yet shows only in the Deals box, not in the client list.
   const [dealOrgs, setDealOrgs] = useState(new Set());
-  useEffect(() => { supabase.from('quotes').select('org_id, inputs').eq('status', 'accepted').not('org_id', 'is', null).not('inputs->>deal_submitted_at', 'is', null).then(({ data }) => setDealOrgs(new Set((data || []).map((q) => q.org_id)))); }, []);
+  const [openDeals, setOpenDeals] = useState(new Set());
+  const [dealErr, setDealErr] = useState(null);
+  useEffect(() => { supabase.from('quotes').select('org_id, decided_at, inputs').not('org_id', 'is', null).not('inputs->>deal_submitted_at', 'is', null).then(({ data }) => {
+    setDealOrgs(new Set((data || []).map((q) => q.org_id)));
+    setOpenDeals(new Set((data || []).filter((q) => !q.decided_at).map((q) => q.org_id)));
+  }); }, []);
+  const openDeal = async (q) => {
+    setDealErr(null);
+    const org = await ensureDealOrg(q);
+    if (org.error) return setDealErr(`Couldn’t set up ${q.company}: ${org.error}`);
+    openClient({ id: org.id, name: q.company, deal: true }, 'onboarding');
+  };
   const openOrg = (o) => (o.status === 'onboarding' && dealOrgs.has(o.id) ? openClient({ ...o, deal: true }, 'onboarding') : openClient(o, 'home'));
   if (quotes) return (
     <>
@@ -23,20 +36,21 @@ export default function AdminClients({ me, openClient, go }) {
     </>
   );
   if (!b) return <div className="card"><div className="empty">Loading…</div></div>;
+  const orgs = b.orgs.filter((o) => !openDeals.has(o.id));
   return (
     <>
       <div className="cv-head">
         <div><h1>My Clients<span className="dot">.</span></h1></div>
         <div className="cv-ticker">
-          <div><b>{num(b.orgs.length)}</b><small>Clients</small></div>
+          <div><b>{num(orgs.length)}</b><small>Clients</small></div>
           <div><b>{num(b.total.confirm)}</b><small>To confirm</small></div>
           <div><b>{num(b.total.open)}</b><small>Open orders</small></div>
           <div><b>{num(b.total.units)}</b><small>Units on hand</small></div>
         </div>
       </div>
       {err && <div className="msg err">{err}</div>}
-      {b.orgs.length === 0 ? <div className="card"><div className="empty">No clients yet.</div></div> : (
-        <div className="ad-clients">{b.orgs.map((o) => { const p = b.per[o.id]; const st = STATUS[o.status] || [o.status || 'Client', 'muted']; return (
+      {orgs.length === 0 ? <div className="card"><div className="empty">No clients yet.</div></div> : (
+        <div className="ad-clients">{orgs.map((o) => { const p = b.per[o.id]; const st = STATUS[o.status] || [o.status || 'Client', 'muted']; return (
           <button key={o.id} className="ad-client" onClick={() => openOrg(o)}>
             <span className="top"><b>{o.name}</b><span className={`statuspill ${st[1]}`}>{st[0]}</span></span>
             <span className="cv-strip">
@@ -48,7 +62,8 @@ export default function AdminClients({ me, openClient, go }) {
           </button>); })}
         </div>)}
       <Prospects open={setQuotes} />
-      <DealsWaiting me={me} open={(id, q) => (openClient ? openClient({ id, name: q?.company || 'Deal', dealQuote: true }, 'd_quote') : setQuotes({ quote: id }))} />
+      {dealErr && <div className="msg err">{dealErr}</div>}
+      <DealsWaiting me={me} open={(id, q) => (openClient ? openDeal(q) : setQuotes({ quote: id }))} />
     </>
   );
 }
@@ -99,7 +114,7 @@ function Prospects({ open }) {
 function DealsWaiting({ me, open }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
-    supabase.from('quotes').select('id, company, label, status, inputs, updated_at').not('inputs->>deal_submitted_at', 'is', null)
+    supabase.from('quotes').select('id, company, label, status, inputs, updated_at, org_id, lead_id, contact_name, contact_email, contact_phone, rates').not('inputs->>deal_submitted_at', 'is', null)
       .is('decided_at', null).order('updated_at', { ascending: false }).then(({ data }) => setRows(data || []));
   }, []);
   return (
