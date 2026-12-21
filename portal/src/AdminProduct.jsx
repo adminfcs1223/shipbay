@@ -1,4 +1,4 @@
-// The parts of a product only ShipBay changes: the count on hand, units per case, product or packaging, what it ships in,
+// The parts of a product only ShipBay changes: SKU and name (pushed to ShipHero), the count on hand, units per case, product or packaging, what it ships in,
 // whether it is on the client's list at all, and adding a new one. Shown on a client's Products page when an admin has the
 // client open. The client corrects its own product details (name, item number, barcode, weight, size, value) on Settings.
 import { useState } from 'react';
@@ -14,7 +14,24 @@ export function AdminProductPanel({ me, s, onSaved, onRemoved }) {
   const [count, setCount] = useState(''); const [note, setNote] = useState('');
   const [f, setF] = useState({ units_per_case: s.units_per_case ?? '', kind: s.kind || 'product', packaging: s.packaging || '' });
   const [busy, setBusy] = useState(null); const [msg, setMsg] = useState(null); const [asking, setAsking] = useState(false);
+  const [names, setNames] = useState({ sku: s.sku || '', name: s.name || '' });
   const say = (kind, text) => setMsg({ kind, text });
+
+  // SKU code and product name; ShipHero gets the change on the next sync (every 5 minutes).
+  const saveNames = async (e) => {
+    e.preventDefault(); if (busy) return;
+    const patch = { sku: names.sku.trim(), name: names.name.trim() };
+    if (!patch.sku || !patch.name) return say('err', 'SKU and product name are both required.');
+    if (patch.sku === s.sku && patch.name === s.name) return say('ok', 'Nothing changed.');
+    setBusy('names');
+    const { data, error } = await supabase.from('skus').update(patch).eq('id', s.sku_id).eq('org_id', org).select('id');
+    setBusy(null);
+    if (error || !data?.length) return say('err', error?.message?.includes('skus_org_id_sku_key') ? `SKU ${patch.sku} is already used on this account.` : (error?.message || 'That product could not be updated.'));
+    say('ok', patch.sku !== s.sku
+      ? `Saved. ShipHero gets the new SKU within 5 minutes. ShipHero can't rename a SKU, so ${patch.sku} becomes its own product there; stock still on ${s.sku} has to be moved to it in ShipHero.`
+      : 'Saved. ShipHero gets the new name within 5 minutes.');
+    onSaved(patch);
+  };
 
   const saveCount = async (e) => {
     e.preventDefault(); if (busy) return;
@@ -51,6 +68,11 @@ export function AdminProductPanel({ me, s, onSaved, onRemoved }) {
     <div className="ad-panel">
       <div className="ad-panelhead"><b>ShipBay only</b><small>The client sees these but cannot change them</small></div>
       {msg && <div className={`msg ${msg.kind}`} style={{ margin: 0 }}>{msg.text}</div>}
+      <form className="ad-prow" onSubmit={saveNames}>
+        <div className="field"><label>SKU</label><input value={names.sku} onChange={(e) => setNames({ ...names, sku: e.target.value })} maxLength={100} /></div>
+        <div className="field grow"><label>Product name</label><input value={names.name} onChange={(e) => setNames({ ...names, name: e.target.value })} maxLength={200} /></div>
+        <button className="btn-sm" disabled={busy === 'names'}>{busy === 'names' ? 'Saving…' : 'Save name'}</button>
+      </form>
       <form className="ad-prow" onSubmit={saveCount}>
         <div className="field"><label>Set count on hand</label><input type="number" min="0" inputMode="numeric" placeholder={num(s.on_hand)} value={count} onChange={(e) => setCount(e.target.value)} /></div>
         <div className="field grow"><label>Reason (kept in stock activity)</label><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></div>
