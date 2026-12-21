@@ -216,7 +216,7 @@ export function proposalHtml(q, opts = {}) {
     <div><small>Ships same day</small><b>2 pm ET</b><span>orders in by 2 pm leave that afternoon</span></div>
     <div><small>Carriers</small><b>3 carriers</b><span>USPS, UPS and FedEx, every label rate-shopped</span></div>
     <div><small>Your dashboard</small><b>Live 24/7</b><span>every order, unit and pallet, in real time</span></div>
-    <div><small>Terms</small><b>${n(q.rates?.minimum) && !oneTime ? rate(q.rates.minimum, 0) + ' min' : 'No minimum'}</b><span>${oneTime ? 'quoted as one project' : (q.rates?.term_12 ? '12-month term' : 'month-to-month')}</span></div>`;
+    <div><small>Pick & pack</small><b>${rate(q.rates?.pick_first)}</b><span>${modelOf(q) === 'subscription' ? 'per box' : 'per order, first unit'}</span></div>`;
   const page1 = `<section class="page">
     <div class="mast"><div class="logo">${LOGO}</div><div class="ref"><b>${esc(title)}</b><br>${longDate(today)}<br>Ref. ${ref}</div></div>
     <div class="cover-title"><div class="kicker">${generic ? 'E-commerce fulfillment · Hillsborough, New Jersey' : esc(model.label) + ' fulfillment'}</div><h1>${generic ? 'Fulfillment that<br>fits a growing brand<i>.</i>' : `Prepared for<br>${esc(q.company)}<i>.</i>`}</h1></div>
