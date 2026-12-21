@@ -2003,3 +2003,4 @@ table.cv-acctable tr.total td { background: var(--bg); border-top: 1.5px solid v
 .overlay { overflow-y: auto; overscroll-behavior: contain; }
 .modal { max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; }
 body:has(.overlay) { overflow: hidden; }
+.kpis > div > span { display: block; }

@@ -426,12 +426,12 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
       </div>
       {dirty && <div className="sm" style={{ padding: '0 18px 6px', color: 'var(--muted)' }}>Unsaved changes — the proposal prints from what’s on screen, but save before you send it.</div>}
 
-      {/* headline (Derek, 2026-12-21): services, shipping, fees tacked on, then total revenue and profit */}
+      {/* headline (Derek, 2026-12-21): services (+ shipping subtotal), shipping, fees tacked on, then the client's total cost (profit in Deals only) */}
       <div className="kpis">
-        <div><small>Services{oneTime ? '' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.servicesOnly, 0)}</b><span>{money(m.servicesOnly / (vol || 1))} per {unitWord}{full && vasTotal ? ` · ${money(vasTotal, 0)} added services` : ''}</span></div>
+        <div><small>Services{oneTime ? '' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.servicesOnly, 0)}</b><span>{money(m.servicesOnly / (vol || 1))} per {unitWord}{full && vasTotal ? ` · ${money(vasTotal, 0)} added services` : ''}</span><span>+ shipping {money(m.postage, 0)} = <b>{money(m.servicesOnly + m.postage, 0)}</b></span></div>
         <div><small>Shipping{oneTime ? '' : ' / month'}</small><b>{money(m.postage, 0)}</b><span>{parcel ? `${vol.toLocaleString()} parcels × ${money(Number(d.rates.postage_guarantee_avg) || Number(d.inputs.avg_postage) || 0)}${Number(d.rates.postage_markup_pct) ? ` + ${d.rates.postage_markup_pct}%` : ''}` : 'none on this model'}</span></div>
         <div><small>Fees{oneTime ? '' : ' / month'}</small><b>{money(m.fees, 0)}</b><span>{[...m.lines.filter((l) => ['account_fee', 'minimum', 'intl', 'storage_min'].includes(l.key) && l.amount).map((l) => `${l.label.replace(/ top-up$/, '')} ${money(l.amount, 0)}`), ...(m.setupTotal ? [`+ ${money(m.setupTotal, 0)} one-time`] : [])].join(' · ') || 'none'}</span></div>
-        <div><small>Total revenue{oneTime ? '' : ' / month'}</small><b>{money(m.allIn, 0)}</b><span>{showProfit && <>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}</>}{m.setupTotal ? `${showProfit ? ' · ' : ''}+ ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
+        <div><small>Total cost{oneTime ? '' : ' / month'}</small><b>{money(m.allIn, 0)}</b><span>{showProfit && <>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}</>}{m.setupTotal ? `${showProfit ? ' · ' : ''}+ ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
       </div>
       <div className="qtabs">
         {hasIntro && <div className="seg">{phs.map((p) => <button key={p.key} className={ph === p.key ? 'on' : ''} onClick={() => setPhase(p.key)}>{p.label}{p.key === 'waived' ? ' · waivers' : p.key === 'intro' ? ' · founding rates' : ' · standard'}</button>)}</div>}
