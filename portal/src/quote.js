@@ -28,8 +28,9 @@ export const DEFAULT_INPUTS = {
   // rate card v2 (2026-10-30): storage by pallet size, receiving per SKU, labeling
   pallets_60: 0, pallets_72: 0, half_pallets: 0, inbound_addl_skus: 0, inbound_mixed_pallets: 0, label_units: 0, skus: 0,
 };
+// Labor cost $17/hr all-in (Derek, 2026-12-21; was $22.40 burdened from a $19 wage).
 export const DEFAULT_COSTS = {
-  labor_rate: 22.40, min_per_order: 3.5, min_per_addl_unit: 0.5, min_per_pallet_in: 30, min_per_carton_in: 3, min_per_return: 6,
+  labor_rate: 17, min_per_order: 3.5, min_per_addl_unit: 0.5, min_per_pallet_in: 30, min_per_carton_in: 3, min_per_return: 6,
   min_per_b2b_order: 12, min_per_b2b_unit: 0.15, min_assembly_per_box: 1.5, min_per_pallet_build: 20, min_per_fba_unit: 0.6, min_per_carton_out: 4, min_per_pallet_move: 10, min_per_kit: 3,
   pack_cost_mailer: 0.12, pack_cost_box_single: 0.62, pack_cost_box_double: 0.90, dunnage_per_order: 0.06, pallet_wrap_cost: 2.5, fba_material: 0.06,
   space_cost_pallet: 26, space_cost_shelf: 5, space_cost_bin: 1.25, overhead_per_month: 60, postage_cost_avg: 7.5,
