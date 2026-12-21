@@ -11,6 +11,7 @@ import ClientOrdersNew from './pages/ClientOrdersNew';
 import ClientProductsNew from './pages/ClientProductsNew';
 import ClientWarehouseNew from './pages/ClientWarehouseNew';
 import ClientFreight from './pages/ClientFreight';
+import ClientReturns from './pages/ClientReturns';
 import ClientAccuracy from './pages/ClientAccuracy';
 import ClientAlerts from './pages/ClientAlerts';
 import AdminHome from './pages/AdminHome';
@@ -261,6 +262,7 @@ const ADMIN_CLIENT_NAV = [
   { key: 'products', label: 'Products', icon: Ico.skus, page: ClientProductsNew },
   { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: ClientWarehouseNew },
   { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight },
+  { key: 'returns', label: 'Returns', icon: Ico.receiving, page: ClientReturns },
   { key: 'accuracy', label: 'Accuracy', icon: Ico.compliance, page: ClientAccuracy },
   { key: 'documents', label: 'Documents', icon: Ico.documents, page: AdminClientDocuments },
   { key: 'billing', label: 'Billing', icon: Ico.quotes, page: AdminClientBilling },
@@ -286,6 +288,7 @@ const CLIENT_NAV = [
   { key: 'products', label: 'Products', icon: Ico.skus, page: reviewed(ClientProducts, ClientProductsNew) },
   { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: reviewed(ClientWarehouse, ClientWarehouseNew) },
   { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight, viewOnly: true },
+  { key: 'returns', label: 'Returns', icon: Ico.receiving, page: ClientReturns },
   { key: 'accuracy', label: 'Accuracy', icon: Ico.compliance, page: ClientAccuracy, viewOnly: true },
   { key: 'documents', label: 'Documents', icon: Ico.documents, page: ClientDocuments },
   { key: 'csettings', label: 'Settings', icon: Ico.settings, page: ClientAlerts, viewOnly: true },

@@ -1,0 +1,153 @@
+// Returns (Derek, 2026-12-21): every return ShipBay receives for a brand. ShipBay logs it here (order, customer, what came
+// back and in what condition); the brand decides what happens to it (restock, dispose, hold, send back to them). A received
+// return with no decision is on the brand's Needs attention until they choose. Same page in the client's portal and in
+// ShipBay's view of the client; only ShipBay can log a return or mark it done.
+import { useEffect, useMemo, useState } from 'react';
+import { supabase } from '../lib';
+import { num, dayLong, Modal } from '../clientKit';
+
+export const CHOICES = [['restock', 'Restock it'], ['dispose', 'Dispose of it'], ['hold', 'Hold it'], ['send_back', 'Send it back to us']];
+const CHOICE = Object.fromEntries(CHOICES);
+const CONDITION = [['like_new', 'Like new'], ['opened', 'Opened'], ['damaged', 'Damaged']];
+const COND = Object.fromEntries(CONDITION);
+const REASONS = ['Customer changed their mind', 'Wrong size or item', 'Damaged in transit', 'Defective', 'Undeliverable / returned to sender', 'Other'];
+const DONE = { restock: 'restocked', dispose: 'disposed', hold: 'closed', send_back: 'closed' };
+export const needsDecision = (r) => ['received', 'inspected'].includes(r.status) && !r.disposition;
+const units = (r) => (r.items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
+const pill = (r, admin) => (needsDecision(r) ? [admin ? 'Waiting on the client' : 'Needs your decision', 'warn']
+  : ['restocked', 'disposed', 'closed'].includes(r.status) ? [r.status === 'restocked' ? 'Restocked' : r.status === 'disposed' ? 'Disposed' : r.disposition === 'send_back' ? 'Sent back' : 'Closed', 'ok']
+  : r.disposition ? [`${CHOICE[r.disposition]} · ShipBay to do`, 'navy'] : [r.status, 'muted']);
+
+export default function ClientReturns({ me }) {
+  const org = me?.org_id; const admin = !!me?.admin;
+  const [rows, setRows] = useState(null); const [err, setErr] = useState(null); const [msg, setMsg] = useState(null);
+  const [adding, setAdding] = useState(false); const [deciding, setDeciding] = useState(null);
+  const load = () => supabase.from('returns').select('*').eq('org_id', org).order('received_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }).limit(300)
+    .then(({ data, error }) => { setErr(error ? error.message : null); setRows(data || []); });
+  useEffect(() => { if (org) load(); }, [org]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const list = rows || [];
+  const waiting = list.filter(needsDecision);
+  const thisMonth = useMemo(() => { const m = new Date().toISOString().slice(0, 7); return list.filter((r) => (r.received_at || r.created_at || '').slice(0, 7) === m); }, [rows]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const finish = async (r) => {
+    const { error } = await supabase.from('returns').update({ status: DONE[r.disposition] || 'closed' }).eq('id', r.id);
+    if (error) return setMsg({ kind: 'err', text: error.message });
+    setMsg({ kind: 'ok', text: `Return ${r.order_number || r.rma || ''} marked done.` }); load();
+  };
+  if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
+  return (
+    <>
+      <div className="cv-head">
+        <div><h1>Returns<span className="dot">.</span></h1></div>
+        <div className="cv-ticker">
+          <div><b>{num(waiting.length)}</b><small>{admin ? 'Waiting on client' : 'Need your decision'}</small></div>
+          <div><b>{num(thisMonth.length)}</b><small>This month</small></div>
+          <div><b>{num(thisMonth.reduce((s, r) => s + units(r), 0))}</b><small>Units this month</small></div>
+        </div>
+      </div>
+      {err && <div className="msg err">{err}</div>}
+      {msg && <div className={`msg ${msg.kind}`}>{msg.text}</div>}
+      {admin && <div style={{ marginBottom: 16 }}><button className="btn-sm primary" onClick={() => setAdding(true)}>+ Log a return</button></div>}
+
+      <div className="card">
+        {rows === null ? <div className="empty">Loading…</div> : list.length === 0 ? <div className="empty">No returns yet.</div> : (
+          <div className="tablewrap"><table className="ordertable cv-table">
+            <thead><tr><th>Received</th><th>Order</th><th>Customer</th><th>What came back</th><th>Reason</th><th>Status</th>{admin && <th className="n">Fee</th>}<th /></tr></thead>
+            <tbody>{list.map((r) => { const [label, tone] = pill(r, admin); return (
+              <tr key={r.id}>
+                <td>{dayLong(r.received_at || r.created_at)}</td>
+                <td><b>{r.order_number || r.rma || '—'}</b></td>
+                <td>{r.customer_name || '—'}</td>
+                <td>{(r.items || []).map((i, k) => <div key={k}><b>{num(i.qty)}</b> × {i.name || i.sku}{i.condition ? <span className="sm" style={{ color: 'var(--muted)' }}> · {COND[i.condition] || i.condition}</span> : null}</div>)}
+                  {r.notes && <div className="sm" style={{ color: 'var(--muted)' }}>{r.notes}</div>}
+                  {r.decision_note && <div className="sm">Your note: {r.decision_note}</div>}</td>
+                <td>{r.reason || '—'}</td>
+                <td><span className={`statuspill ${tone}`}>{label}</span></td>
+                {admin && <td className="n">{r.fee != null ? `$${Number(r.fee).toFixed(2)}` : '—'}</td>}
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  {needsDecision(r) && <button className={`btn-xs${admin ? '' : ' primary'}`} onClick={() => setDeciding(r)}>{admin ? 'Decide for them' : 'Decide'}</button>}
+                  {admin && r.disposition && !['restocked', 'disposed', 'closed'].includes(r.status) && <button className="btn-xs" onClick={() => finish(r)}>Mark done</button>}
+                </td>
+              </tr>); })}</tbody>
+          </table></div>)}
+      </div>
+
+      {adding && <LogReturn org={org} me={me} onClose={() => setAdding(false)} onDone={() => { setAdding(false); setMsg({ kind: 'ok', text: 'Return logged. It’s on the client’s Needs attention until they decide.' }); load(); }} />}
+      {deciding && <Decide r={deciding} onClose={() => setDeciding(null)} onDone={(c) => { setDeciding(null); setMsg({ kind: 'ok', text: `Saved: ${CHOICE[c].toLowerCase()}.` }); load(); }} />}
+    </>
+  );
+}
+
+function Decide({ r, onClose, onDone }) {
+  const [c, setC] = useState(''); const [note, setNote] = useState(''); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!c) return setErr('Pick what we should do with it.');
+    setBusy(true); const { error } = await supabase.rpc('client_return_decision', { p_id: r.id, p_disposition: c, p_note: note }); setBusy(false);
+    if (error) return setErr(error.message); onDone(c);
+  };
+  return (
+    <Modal onClose={onClose}>
+      <h3>What should we do with this return?</h3>
+      <p className="sm" style={{ color: 'var(--muted)' }}>{r.order_number ? `Order ${r.order_number}` : 'Return'}{r.customer_name ? ` · ${r.customer_name}` : ''} · {(r.items || []).map((i) => `${i.qty} × ${i.name || i.sku}${i.condition ? ` (${COND[i.condition] || i.condition})` : ''}`).join(', ')}</p>
+      <div className="modelrow" style={{ flexWrap: 'wrap', margin: '12px 0' }}>{CHOICES.map(([k, l]) => <button type="button" key={k} className={c === k ? 'on' : ''} onClick={() => setC(k)}>{l}</button>)}</div>
+      <div className="field"><label>Note for ShipBay <span className="sm" style={{ color: 'var(--muted)' }}>· optional</span></label><textarea rows={2} style={{ width: '100%' }} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+      {err && <div className="msg err">{err}</div>}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></div>
+    </Modal>);
+}
+
+// ShipBay logs a return it received. The fee prefills from the client's current rate card (first unit + each additional).
+function LogReturn({ org, me, onClose, onDone }) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const [f, setF] = useState({ received_at: today, order_number: '', customer_name: '', reason: REASONS[0], notes: '', fee: '' });
+  const [items, setItems] = useState([{ sku_id: '', qty: 1, condition: 'like_new' }]);
+  const [skus, setSkus] = useState([]); const [card, setCard] = useState(null); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false); const [feeTouched, setFeeTouched] = useState(false);
+  useEffect(() => {
+    supabase.from('skus').select('id, sku, name').eq('org_id', org).order('name').then(({ data }) => setSkus(data || []));
+    supabase.from('rate_cards').select('returns_fee, extras').eq('org_id', org).eq('scope', 'org').eq('status', 'current').order('effective_from', { ascending: false }).limit(1).then(({ data }) => setCard(data?.[0] || null));
+  }, [org]);
+  const totalUnits = items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+  const autoFee = card ? (Number(card.returns_fee) || 0) + Math.max(0, totalUnits - 1) * (Number(card.extras?.returns_addl) || 0) : null;
+  useEffect(() => { if (!feeTouched && autoFee != null) setF((x) => ({ ...x, fee: autoFee.toFixed(2) })); }, [autoFee, feeTouched]);
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const setItem = (i, k, v) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const save = async () => {
+    const good = items.filter((i) => i.sku_id && Number(i.qty) > 0);
+    if (!good.length) return setErr('Add at least one product and quantity.');
+    setBusy(true); setErr(null);
+    let order_id = null;
+    if (f.order_number.trim()) {
+      const { data } = await supabase.from('orders').select('id').eq('org_id', org).eq('order_number', f.order_number.trim()).limit(1);
+      order_id = data?.[0]?.id || null;
+    }
+    const lines = good.map((i) => { const s = skus.find((x) => x.id === i.sku_id) || {}; return { sku_id: i.sku_id, sku: s.sku, name: s.name, qty: Number(i.qty), condition: i.condition }; });
+    const { error } = await supabase.from('returns').insert({ org_id: org, order_id, order_number: f.order_number.trim() || null, customer_name: f.customer_name.trim() || null, reason: f.reason, notes: f.notes.trim() || null,
+      items: lines, status: 'received', received_at: new Date(`${f.received_at}T12:00:00`).toISOString(), fee: f.fee === '' ? null : Number(f.fee), created_by: me.id });
+    setBusy(false); if (error) return setErr(error.message); onDone();
+  };
+  return (
+    <Modal wide onClose={onClose}>
+      <h3>Log a return</h3>
+      <div className="grid2">
+        <div className="field"><label>Received</label><input type="date" value={f.received_at} onChange={(e) => set('received_at', e.target.value)} /></div>
+        <div className="field"><label>Order number</label><input value={f.order_number} onChange={(e) => set('order_number', e.target.value)} placeholder="e.g. #1042" /></div>
+        <div className="field"><label>Customer</label><input value={f.customer_name} onChange={(e) => set('customer_name', e.target.value)} /></div>
+        <div className="field"><label>Reason</label><select value={f.reason} onChange={(e) => set('reason', e.target.value)}>{REASONS.map((x) => <option key={x}>{x}</option>)}</select></div>
+      </div>
+      <div className="grouplabel" style={{ marginTop: 8 }}>What came back</div>
+      {items.map((it, i) => (
+        <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,3fr) 90px minmax(0,1.3fr) 32px', gap: 8, marginBottom: 6 }}>
+          <select value={it.sku_id} onChange={(e) => setItem(i, 'sku_id', e.target.value)}><option value="">Product…</option>{skus.map((s) => <option key={s.id} value={s.id}>{s.name}{s.sku ? ` (${s.sku})` : ''}</option>)}</select>
+          <input type="number" min="1" value={it.qty} onChange={(e) => setItem(i, 'qty', e.target.value)} />
+          <select value={it.condition} onChange={(e) => setItem(i, 'condition', e.target.value)}>{CONDITION.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <button className="btn-xs" type="button" disabled={items.length === 1} onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}>×</button>
+        </div>))}
+      <button className="btn-xs" type="button" onClick={() => setItems((xs) => [...xs, { sku_id: '', qty: 1, condition: 'like_new' }])}>+ Another product</button>
+      <div className="grid2" style={{ marginTop: 10 }}>
+        <div className="field"><label>Notes the client sees</label><textarea rows={2} style={{ width: '100%' }} value={f.notes} onChange={(e) => set('notes', e.target.value)} placeholder="e.g. Box crushed, product intact" /></div>
+        <div className="field"><label>Return fee ($){card ? '' : <span className="sm" style={{ color: 'var(--muted)' }}> · no rate card</span>}</label><input type="number" step="0.01" value={f.fee} onChange={(e) => { setFeeTouched(true); set('fee', e.target.value); }} /></div>
+      </div>
+      {err && <div className="msg err">{err}</div>}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><button className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Log return'}</button></div>
+    </Modal>);
+}

@@ -39,12 +39,13 @@ const HELP = {
 };
 const initials = (n) => (n || 'S').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
-export default function ClientHome({ me }) {
+export default function ClientHome({ me, go }) {
   const [org, setOrg] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [docs, setDocs] = useState([]);
   const [conns, setConns] = useState([]);
   const [skuCount, setSkuCount] = useState(0);
+  const [returnsWaiting, setReturnsWaiting] = useState(0);   // returns waiting on the client's decision (Derek, 2026-12-21)
   const [openPhase, setOpenPhase] = useState(null);
   const [connectOpen, setConnectOpen] = useState(null);
   const [busyId, setBusyId] = useState(null);
@@ -64,6 +65,7 @@ export default function ClientHome({ me }) {
       supabase.from('skus').select('id', { count: 'exact', head: true }).eq('org_id', me.org_id).eq('active', true),
     ]);
     setOrg(o); setTasks(t || []); setDocs(d || []); setConns(c || []); setSkuCount(n || 0);
+    supabase.from('returns').select('id', { count: 'exact', head: true }).eq('org_id', me.org_id).in('status', ['received', 'inspected']).is('disposition', null).then(({ count }) => setReturnsWaiting(count || 0));
   };
   useEffect(() => { load(); }, [me?.org_id]);
 
@@ -152,6 +154,7 @@ export default function ClientHome({ me }) {
           <div><small>Timeline</small><span className={`statuspill ${gl[1]}`}>{gl[0]}</span></div>
         </div>
       </div>
+      {returnsWaiting > 0 && <div className="msg warn" style={{ cursor: go ? 'pointer' : 'default' }} onClick={() => go?.('returns')}><b>Needs attention:</b> {returnsWaiting} return{returnsWaiting === 1 ? '' : 's'} waiting on your decision. Open Returns to choose what we do with {returnsWaiting === 1 ? 'it' : 'them'}.</div>}
 
       {msg && <div className={`msg ${msg.kind} flash`}>{msg.text}<button onClick={() => setMsg(null)} aria-label="Dismiss">×</button></div>}
 

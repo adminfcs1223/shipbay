@@ -15,7 +15,7 @@ export default function ClientDash({ me, go }) {
   const [d, setD] = useState(null); const [err, setErr] = useState(null); const [adding, setAdding] = useState(null); const [msg, setMsg] = useState(null); const [moveOpen, setMoveOpen] = useState(null);
   const load = async () => {
     if (!org) return;
-    const [o, q, lv, sk, inb, mv, pr] = await Promise.all([
+    const [o, q, lv, sk, inb, mv, pr, rt] = await Promise.all([
       supabase.from('orgs').select('id, name, status, contact_name, sales_rep, ops_manager, warehouse_manager').eq('id', org).maybeSingle(),
       supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
@@ -23,10 +23,11 @@ export default function ClientDash({ me, go }) {
       supabase.from('inbound_shipments').select(`id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at${me.admin ? ', org_id, notes, created_by, inbound_lines(qty_expected, skus(sku, name))' : ''}`).eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
       supabase.from('inventory_moves').select('id, sku_id, qty, reason, created_at').eq('org_id', org).order('created_at', { ascending: false }).limit(8),
       supabase.from('wms_pick_problems').select('id').eq('org_id', org).is('resolved_at', null).limit(100),
+      supabase.from('returns').select('id').eq('org_id', org).in('status', ['received', 'inspected']).is('disposition', null).limit(500),
     ]);
     const e = o.error || q.error || lv.error || sk.error || inb.error || mv.error;
     setErr(e ? e.message : null);
-    setD({ org: o.data || {}, orders: q.data || [], stock: joinStock(lv.data, sk.data), inbound: inb.data || [], moves: mv.data || [], problems: (pr.data || []).length });
+    setD({ org: o.data || {}, orders: q.data || [], stock: joinStock(lv.data, sk.data), inbound: inb.data || [], moves: mv.data || [], problems: (pr.data || []).length, returns: (rt.data || []).length });
   };
   useEffect(() => { load(); }, [org]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -55,7 +56,7 @@ export default function ClientDash({ me, go }) {
   const waiting = coming.filter((r) => !r.approved_at);
   const inStock = products.filter((s) => s.on_hand > 0);
   const nameOf = (id) => d.stock.find((s) => s.sku_id === id)?.name || 'A product';
-  const attn = [[hold.length, 'Orders on hold'], [t.low, 'Products low on stock'], [waiting.length, me.admin ? 'Deliveries to confirm' : 'Deliveries waiting for ShipBay to confirm'], [d.problems, 'Problems found while picking']];
+  const attn = [[hold.length, 'Orders on hold'], [t.low, 'Products low on stock'], [waiting.length, me.admin ? 'Deliveries to confirm' : 'Deliveries waiting for ShipBay to confirm'], [d.problems, 'Problems found while picking'], [d.returns, me.admin ? 'Returns waiting on the client' : 'Returns waiting on your decision', 'returns']];
 
   return (
     <>
@@ -149,7 +150,7 @@ export default function ClientDash({ me, go }) {
         <aside className="cv-stack">
           <div className="card">
             <div className="cardhead"><h3>Needs attention</h3></div>
-            <ul className="cv-attn">{attn.map(([n, label]) => <li key={label} className={n ? '' : 'zero'}><b>{num(n)}</b><span>{label}</span></li>)}</ul>
+            <ul className="cv-attn">{attn.map(([n, label, to]) => <li key={label} className={n ? '' : 'zero'} style={to && go ? { cursor: 'pointer' } : null} onClick={to && go ? () => go(to) : undefined}><b>{num(n)}</b><span>{label}</span></li>)}</ul>
           </div>
           {team.length > 0 && (
             <div className="card">
