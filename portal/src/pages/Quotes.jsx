@@ -378,13 +378,13 @@ function Txt({ label, value, onChange, rows, help, placeholder }) {
 const norm = (q) => ({ model: modelOf(q), inputs: { ...DEFAULT_INPUTS, ...(q.inputs || {}) }, rates: { intro: { months: 0 }, ...(q.rates || {}) }, costs: { ...DEFAULT_COSTS, ...(q.costs || {}) }, services: q.services || {}, proposal: { ...DEFAULT_PROPOSAL, standardCard, ...(q.proposal || {}) }, scenarios: q.scenarios?.length ? q.scenarios : [q.inputs?.orders || 500], notes: q.notes, label: q.label, status: q.status, internal_only: q.internal_only, contact_name: q.contact_name, contact_email: q.contact_email, contact_phone: q.contact_phone });
 
 /* ---------- Quote detail ---------- */
-function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
+function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me, fixedTab = null }) {
   const full = mode === 'deals';
   // Reps see profit only once the manager sends the deal back (status Sent or Accepted). Derek, 2026-12-21.
   const [d, setD] = useState(() => ({ ...q, ...norm(q) }));
   const showProfit = full || dealReturned(d) || ['sent', 'accepted'].includes(d.status);
   const [phase, setPhase] = useState(null);
-  const [tab, setTab] = useState('quote');
+  const [tab, setTab] = useState(fixedTab || 'quote');
   const [busy, setBusy] = useState(false);
   const [showCosts, setShowCosts] = useState(true);
   const setI = (k, v) => setD((x) => ({ ...x, inputs: { ...x.inputs, [k]: v } }));
@@ -502,7 +502,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
       <div className="qtabs">
         {hasIntro && <div className="seg">{phs.map((p) => <button key={p.key} className={ph === p.key ? 'on' : ''} onClick={() => setPhase(p.key)}>{p.label}{p.key === 'waived' ? ' · waivers' : p.key === 'intro' ? ' · founding rates' : ' · standard'}</button>)}</div>}
         <div className="spacer" />
-        <div className="tabs">{(full ? [['quote', 'Quote'], ['shipping', 'Shipping'], ['pricing', 'Advanced quote'], ['storage', 'Storage plan'], ['transfer', 'Transfer plan'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']] : [['quote', 'Quote'], ['shipping', 'Shipping']]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+        {!fixedTab && <div className="tabs">{(full ? [['quote', 'Quote'], ['shipping', 'Shipping'], ['pricing', 'Advanced quote'], ['storage', 'Storage plan'], ['transfer', 'Transfer plan'], ['services', `Value-added services${svc.filter((s) => s.on).length ? ` · ${svc.filter((s) => s.on).length}` : ''}`], ['proposal', 'Proposal']] : [['quote', 'Quote'], ['shipping', 'Shipping']]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>}
       </div>
 
       {tab === 'quote' && (
@@ -763,3 +763,24 @@ function RateCard({ card, onSaved, onErr, me }) {
     </div>
   );
 }
+
+// A deal opened from My Clients (Derek, 2026-12-21) looks like a client's portal: each side-menu page is one part of the deal.
+export const dealPage = (tab, title) => function DealPage({ me }) {
+  const [q, setQ] = useState(null); const [card, setCard] = useState(null); const [msg, setMsg] = useState(null);
+  const load = async () => {
+    const [{ data: d }, { data: c }] = await Promise.all([
+      supabase.from('quotes').select('*').eq('id', me.dealQuoteId).maybeSingle(),
+      supabase.from('rate_cards').select('*').eq('scope', 'standard').eq('status', 'current').maybeSingle(),
+    ]);
+    setQ(d || false); setCard(c || null);
+  };
+  useEffect(() => { load(); }, [me.dealQuoteId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <div className="pagehead"><div><h1>{title}<span className="dot">.</span></h1></div></div>
+      {msg && <div className={`msg ${msg.kind}`}>{msg.text}</div>}
+      {q === null ? <div className="card"><div className="empty">Loading…</div></div> : !q ? <div className="card"><div className="empty">This deal is gone.</div></div>
+        : <QuoteDetail key={`${q.id}${q.updated_at || ''}${tab}`} q={q} card={card} mode="deals" me={me} fixedTab={tab} onSaved={(t) => { load(); setMsg({ kind: 'ok', text: t || 'Saved.' }); }} onErr={(t) => setMsg({ kind: 'err', text: t })} />}
+    </>
+  );
+};

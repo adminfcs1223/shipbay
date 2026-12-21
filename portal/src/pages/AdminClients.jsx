@@ -48,7 +48,7 @@ export default function AdminClients({ me, openClient, go }) {
           </button>); })}
         </div>)}
       <Prospects open={setQuotes} />
-      <DealsWaiting me={me} open={(id) => (me?.is_owner && go ? go('deals', { quote: id }) : setQuotes({ quote: id }))} />
+      <DealsWaiting me={me} open={(id, q) => (openClient ? openClient({ id, name: q?.company || 'Deal', dealQuote: true }, 'd_quote') : setQuotes({ quote: id }))} />
     </>
   );
 }
@@ -110,7 +110,7 @@ function DealsWaiting({ me, open }) {
       </div>
       {rows === null ? <div className="card"><div className="empty">Loading…</div></div> : rows.length === 0 ? <div className="card"><div className="empty">No deals yet. A quote shows here once sales presses Submit Deal.</div></div> : (
         <div className="ad-clients">{rows.map((q) => (
-          <button key={q.id} className="ad-client" onClick={() => open(q.id)}>
+          <button key={q.id} className="ad-client" onClick={() => open(q.id, q)}>
             <span className="top"><b>{q.company}</b>{dealReturned(q) ? <span className="statuspill ok">Returned to sales</span> : <span className="statuspill warn">{me?.is_owner ? 'To finish' : 'With manager'}</span>}</span>
             <span className="cv-strip">
               <span><b>{num(q.inputs?.orders)}</b><small>Orders / mo</small></span>
