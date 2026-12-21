@@ -4,13 +4,14 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
 import { num } from '../clientKit';
-import { useAdminBoard } from '../adminKit';
+import { useAdminBoard, isRepOf } from '../adminKit';
 import Quotes, { dealReturned, ensureDealOrg } from './Quotes';
 
 const STATUS = { active: ['Live', 'ok'], onboarding: ['Onboarding', 'muted'], paused: ['Paused', 'warn'] };
 
 export default function AdminClients({ me, openClient, go }) {
-  const [b, , err] = useAdminBoard();
+  const [b, , err] = useAdminBoard(me.isSalesOnly ? me : null);
+  const rep = me.isSalesOnly ? me : null;
   const [quotes, setQuotes] = useState(null);   // { quote } or { add: true }: Quotes shown in place of the lists
   // Deals (Derek, 2026-12-21): a submitted deal's brand opens with the five setup pages (Onboarding, Setup & integrations,
   // Freight & Transfers, Billing, Settings), behind Contracts, from the Deals box. A deal stays in the Deals box, and its brand
@@ -19,7 +20,7 @@ export default function AdminClients({ me, openClient, go }) {
   const [dealOrgs, setDealOrgs] = useState(new Set());
   const [openDeals, setOpenDeals] = useState(new Set());
   const [dealErr, setDealErr] = useState(null);
-  useEffect(() => { supabase.from('quotes').select('org_id, decided_at, inputs').not('org_id', 'is', null).not('inputs->>deal_submitted_at', 'is', null).then(({ data }) => {
+  useEffect(() => { supabase.from('quotes').select('org_id, decided_at, inputs, created_by').not('org_id', 'is', null).not('inputs->>deal_submitted_at', 'is', null).then(({ data }) => {
     setDealOrgs(new Set((data || []).map((q) => q.org_id)));
     setOpenDeals(new Set((data || []).filter((q) => !q.inputs?.contract?.signed_at).map((q) => q.org_id)));
   }); }, []);
@@ -62,9 +63,10 @@ export default function AdminClients({ me, openClient, go }) {
             </span>
           </button>); })}
         </div>)}
-      <Prospects open={setQuotes} />
+      <Prospects open={setQuotes} rep={rep} />
       {dealErr && <div className="msg err">{dealErr}</div>}
-      <DealsWaiting me={me} open={(id, q) => (openClient ? openDeal(q) : setQuotes({ quote: id }))} />
+      {/* A rep opens their deal's brand portal once the manager has sent it back (returned or accepted); until then, the quote. */}
+      <DealsWaiting me={me} rep={rep} open={(id, q) => (openClient && (!rep || q.decided_at || dealReturned(q)) ? openDeal(q) : setQuotes({ quote: id }))} />
     </>
   );
 }
@@ -73,12 +75,13 @@ const QSTATUS = { draft: ['Draft', 'muted'], sent: ['Sent', 'navy'], accepted: [
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—');
 
 // One card per company that has an open quote (draft, sent or accepted, not closed) and no client account yet. The newest leads.
-function Prospects({ open }) {
+function Prospects({ open, rep }) {
   const [rows, setRows] = useState(null); const [err, setErr] = useState(null);
   useEffect(() => {
-    supabase.from('quotes').select('id, company, label, status, inputs, updated_at, created_at').is('org_id', null).is('decided_at', null).eq('internal_only', false)
+    supabase.from('quotes').select('id, company, label, status, inputs, updated_at, created_at, created_by').is('org_id', null).is('decided_at', null).eq('internal_only', false)
       .in('status', ['draft', 'sent', 'accepted']).order('updated_at', { ascending: false }).then(({ data, error }) => {
         if (error) { setErr(error.message); setRows([]); return; }
+        if (rep) data = (data || []).filter((q) => isRepOf(rep, q));
         const by = new Map();
         const inDeal = new Set((data || []).filter((q) => q.inputs?.deal_submitted_at).map((q) => (q.company || '').trim().toLowerCase()));
         for (const q of data || []) { if (inDeal.has((q.company || '').trim().toLowerCase())) continue; const k = (q.company || '').trim().toLowerCase(); if (!by.has(k)) by.set(k, { latest: q, count: 0 }); by.get(k).count++; }
@@ -112,11 +115,11 @@ function Prospects({ open }) {
 
 // Deals waiting on managers (Derek, 2026-12-21): quotes a rep has submitted with "Submit Deal" that a manager hasn't finished
 // (advanced quote, VAS, storage plan and proposal happen under Deals). The owner opens them in Deals.
-function DealsWaiting({ me, open }) {
+function DealsWaiting({ me, open, rep }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
-    supabase.from('quotes').select('id, company, label, status, inputs, updated_at, org_id, lead_id, contact_name, contact_email, contact_phone, rates').not('inputs->>deal_submitted_at', 'is', null)
-      .order('updated_at', { ascending: false }).then(({ data }) => setRows((data || []).filter((q) => !q.inputs?.contract?.signed_at && !['declined', 'superseded'].includes(q.status))));
+    supabase.from('quotes').select('id, company, label, status, inputs, updated_at, org_id, lead_id, contact_name, contact_email, contact_phone, rates, created_by, decided_at').not('inputs->>deal_submitted_at', 'is', null)
+      .order('updated_at', { ascending: false }).then(({ data }) => setRows((data || []).filter((q) => (!rep || isRepOf(rep, q)) && !q.inputs?.contract?.signed_at && !['declined', 'superseded'].includes(q.status))));
   }, []);
   return (
     <>

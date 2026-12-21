@@ -14,7 +14,7 @@ import ClientFreight from './pages/ClientFreight';
 import ClientAccuracy from './pages/ClientAccuracy';
 import ClientAlerts from './pages/ClientAlerts';
 import AdminHome from './pages/AdminHome';
-import AdminClients, { SalesProspects } from './pages/AdminClients';
+import AdminClients from './pages/AdminClients';
 import Quotes from './pages/Quotes';
 import { AdminClientSettings, AdminClientDocuments, AdminClientBilling } from './pages/AdminClient';
 import ShipHeroWindow from './pages/ShipHeroWindow';
@@ -268,7 +268,11 @@ const ADMIN_CLIENT_NAV = [
 ];
 // Setter and sales logins (CRM and Appt. Setting were removed 2026-12-19) have no screens left.
 const SETTER_NAV = [];
-const SALES_NAV = [{ key: 'prospects', label: 'My Prospects', icon: Ico.admin, page: SalesProspects }];
+// Sales (Derek, 2026-12-21): Home and My Clients like the owner's, covering only the rep's own prospects, deals and the brands they won.
+const SALES_NAV = [
+  { key: 'ahome', label: 'Home', icon: Ico.home, page: AdminHome },
+  { key: 'clients', label: 'My Clients', icon: Ico.admin, page: AdminClients },
+];
 function DealsPage(props) { return <Quotes {...props} mode="deals" />; }
 // New client pages (2026-12-16): the dashboard, Orders, Products, Warehouse, Freight, Accuracy and Settings pages show when an admin opens a brand
 // with "View as client" (me.viewOnly), and for a client login whose brand has orgs.client_portal_v2 switched on (me.newPortal). Vinyl Moon is on;
@@ -317,7 +321,7 @@ function Shell({ me, viewAs, viewAsSales }) {
   const allowed = (n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales) && (!n.viewOnly || newPages(me));
   // staff only: the client that is open, { id, name }. While one is open the menu is that client's pages.
   const [client, setClient] = useState(null);
-  const inClient = !!(me?.isStaff && client);
+  const inClient = !!((me?.isStaff || me?.isSalesOnly) && client);
   const clientNav = client?.deal ? DEAL_CLIENT_NAV : ADMIN_CLIENT_NAV;
   const nav = (!me ? [] : inClient ? clientNav : me.isStaff ? STAFF_NAV : me.isSetter ? SETTER_NAV : me.isSalesOnly ? SALES_NAV : CLIENT_NAV).filter(allowed);
   const more = me?.isStaff && !inClient ? STAFF_MORE.filter(allowed) : [];

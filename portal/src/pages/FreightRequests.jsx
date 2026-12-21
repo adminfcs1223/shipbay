@@ -4,19 +4,36 @@
 import { useEffect, useState } from 'react';
 import { supabase, fn } from '../lib';
 
-const SHIPBAY = { to_name: 'ShipBay', to_address: '115 Stryker Ln, Building 4', to_city: 'Hillsborough', to_state: 'NJ', to_zip: '08844', to_dock: 'yes' };
+const SHIPBAY = { to_name: 'ShipBay', to_address: '115 Stryker Ln, Building 4', to_city: 'Hillsborough', to_state: 'NJ', to_zip: '08844', to_country: 'United States', delivery_location: 'Business with dock' };
 const money = (v) => `$${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const day = (d) => (d ? new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
 const STATUS = { pending: ['Quote pending', 'quiet'], quoted: ['Quote ready', ''], accepted: ['Accepted', ''], booked: ['Booked', ''], cancelled: ['Cancelled', 'quiet'] };
 
-const PICKUP = [['from_name', 'Company or warehouse', 'wide'], ['from_address', 'Street address', 'wide'], ['from_city', 'City'], ['from_state', 'State'], ['from_zip', 'ZIP'],
-  ['from_contact', 'Contact name'], ['from_phone', 'Contact phone'], ['from_email', 'Contact email'], ['from_hours', 'Pickup hours', '', 'e.g. Mon–Fri 8–4'], ['ready_date', 'Ready to ship', '', '', 'date']];
-const DELIVERY = [['to_name', 'Company or warehouse', 'wide'], ['to_address', 'Street address', 'wide'], ['to_city', 'City'], ['to_state', 'State'], ['to_zip', 'ZIP']];
-const FREIGHT = [['pallets', 'Pallets', '', '', 'number'], ['cartons', 'Loose cartons', '', '', 'number'], ['weight_lbs', 'Total weight (lbs)', '', '', 'number'],
-  ['dims', 'Pallet size (L × W × H in)', '', 'e.g. 48 × 40 × 60'], ['contents', 'What is on it', 'wide', 'e.g. leather bags in cartons, 12 SKUs'], ['value', 'Value of the goods ($)', '', '', 'number'], ['freight_class', 'Freight class (if known)']];
-const YESNO = [['from_dock', 'Loading dock at pickup'], ['liftgate', 'Needs a liftgate at pickup'], ['stackable', 'Pallets can be stacked'], ['hazmat', 'Hazardous materials']];
+// Fields follow the carrier LTL quote form Derek uses (2026-12-21): handling units with their commodities, ship date,
+// sender and recipient, insurance, and pickup / delivery / shipment services.
+const UNIT_TYPES = ['Pallet', 'Skid', 'Crate', 'Box', 'Drum', 'Bundle', 'Roll', 'Tote', 'Other'];
+const PALLET_SIZES = [['', 'Pallet size'], ['48x40', '48 × 40 (standard)'], ['48x48', '48 × 48'], ['42x42', '42 × 42'], ['40x40', '40 × 40'], ['48x42', '48 × 42'], ['custom', 'Custom']];
+const CLASSES = ['', '50', '55', '60', '65', '70', '77.5', '85', '92.5', '100', '110', '125', '150', '175', '200', '250', '300', '400', '500'];
+const PIECE_TYPES = ['', 'Box', 'Carton', 'Case', 'Bag', 'Bundle', 'Crate', 'Drum', 'Pail', 'Piece', 'Roll', 'Tote', 'Other'];
+const LOCATION_TYPES = ['', 'Business with dock', 'Business without dock', 'Residence', 'Limited access: storage facility', 'Limited access: school or church', 'Limited access: military base', 'Limited access: construction site', 'Limited access: farm', 'Limited access: other'];
+const PICKUP_SVC = [['inside', 'Inside pickup'], ['liftgate', 'Liftgate pickup'], ['residential', 'Residential pickup'], ['tradeshow', 'Tradeshow pickup'], ['construction', 'Construction site pickup'], ['terminal', 'Drop shipment at terminal'], ['grocery', 'Grocery consolidation pickup']];
+const DELIVERY_SVC = [['inside', 'Inside delivery'], ['liftgate', 'Liftgate delivery'], ['residential', 'Residential delivery'], ['tradeshow', 'Tradeshow delivery'], ['grocery', 'Grocery consolidation delivery'], ['construction', 'Construction site delivery'], ['notify', 'Notify before delivery'], ['hold', 'Hold shipment at terminal'], ['appointment', 'Appointment delivery']];
+const SHIP_SVC = [['sort', 'Sort and segregate'], ['freeze', 'Protect from freeze']];
+const PARTY = [['name', 'Company or name', 'wide'], ['address', 'Street address', 'wide'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP'], ['country', 'Country'],
+  ['contact', 'Contact name'], ['phone', 'Contact phone'], ['email', 'Contact email'], ['hours', 'Dock hours', '', 'e.g. Mon–Fri 8–4']];
+const newCommodity = () => ({ name: '', class: '', weight: '', nmfc: '', piece_type: '', pieces: '', description: '', hazmat: false });
+const newUnit = () => ({ type: 'Pallet', count: 1, stackable: 'yes', pallet_size: '', l: '', w: '', h: '', commodities: [newCommodity()] });
+const unitsOf = (d) => (Array.isArray(d.units) && d.units.length ? d.units : null);
 
 export function freightSummary(d) {
+  const units = unitsOf(d);
+  if (units) {
+    const by = {}; let lbs = 0;
+    for (const u of units) { by[u.type] = (by[u.type] || 0) + (Number(u.count) || 0); for (const c of u.commodities || []) lbs += Number(c.weight) || 0; }
+    const bits = Object.entries(by).filter(([, n]) => n > 0).map(([t, n]) => `${n} ${t.toLowerCase()}${n === 1 ? '' : 's'}`);
+    if (lbs > 0) bits.push(`${lbs.toLocaleString('en-US')} lbs`);
+    return bits.join(' · ');
+  }
   const bits = [];
   if (Number(d.pallets) > 0) bits.push(`${d.pallets} pallet${Number(d.pallets) === 1 ? '' : 's'}`);
   if (Number(d.cartons) > 0) bits.push(`${d.cartons} carton${Number(d.cartons) === 1 ? '' : 's'}`);
@@ -39,8 +56,11 @@ export default function FreightRequests({ me }) {
   };
   const setStatus = async (r, status) => { await supabase.from('freight_requests').update({ status, updated_at: new Date().toISOString() }).eq('id', r.id); load(); };
   const prefill = () => {
-    const d = { ...SHIPBAY, from_dock: 'yes', stackable: 'no', liftgate: 'no', hazmat: 'no' };
-    if (plan) Object.assign(d, { from_name: plan.from_name || '', from_address: plan.from_address || '', from_contact: plan.from_contact || '', ready_date: plan.ready_date || '', pallets: plan.pallets || '', cartons: plan.cartons || '' });
+    const d = { ...SHIPBAY, from_country: 'United States', ship_date: '', insure: 'no', units: [newUnit()], pickup_svc: [], delivery_svc: [], ship_svc: [] };
+    if (plan) {
+      Object.assign(d, { from_name: plan.from_name || '', from_address: plan.from_address || '', from_city: plan.from_city || '', from_contact: plan.from_contact || '', ship_date: plan.ready_date || '' });
+      if (Number(plan.pallets) > 0) d.units = [{ ...newUnit(), count: Number(plan.pallets) }];
+    }
     return d;
   };
 
@@ -54,7 +74,7 @@ export default function FreightRequests({ me }) {
             <div className="fq-main">
               <span className={`cv-kicker${tone ? ` ${tone}` : ''}`}>{label}{r.status === 'quoted' && r.quote_amount != null ? ` · ${money(r.quote_amount)}` : ''}</span>
               <b>{d.from_name || d.from_city || 'Pickup'} → {d.to_name || 'ShipBay'}</b>
-              <small>{[freightSummary(d), d.ready_date ? `ready ${day(d.ready_date)}` : '', `requested ${day(r.created_at)}`].filter(Boolean).join(' · ')}</small>
+              <small>{[freightSummary(d), d.ship_date || d.ready_date ? `ships ${day(d.ship_date || d.ready_date)}` : '', `requested ${day(r.created_at)}`].filter(Boolean).join(' · ')}</small>
               {r.quote_notes && <small className="fq-note">{r.quote_notes}</small>}
               {staff && r.emailed_at && <small>Client emailed {day(r.emailed_at)}</small>}
             </div>
@@ -74,15 +94,29 @@ export default function FreightRequests({ me }) {
 }
 
 function RequestModal({ org, init, readOnly, onClose, onSaved }) {
-  const [v, setV] = useState(init); const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
-  const field = ([k, l, wide, ph, type]) => (
-    <div className={`field${wide ? ' wide' : ''}`} key={k}><label>{l}</label>
-      <input type={type || 'text'} value={v[k] ?? ''} placeholder={ph || ''} readOnly={readOnly} onChange={(e) => setV({ ...v, [k]: e.target.value })} /></div>);
+  const [v, setV] = useState(() => (unitsOf(init) ? init : { ...init, units: init._view ? [] : [newUnit()] }));
+  const [err, setErr] = useState(null); const [busy, setBusy] = useState(false);
+  const up = (k, x) => setV((o) => ({ ...o, [k]: x }));
+  const setUnit = (i, k, x) => setV((o) => ({ ...o, units: o.units.map((u, j) => (j === i ? { ...u, [k]: x } : u)) }));
+  const setCom = (i, ci, k, x) => setV((o) => ({ ...o, units: o.units.map((u, j) => (j === i ? { ...u, commodities: u.commodities.map((c, cj) => (cj === ci ? { ...c, [k]: x } : c)) } : u)) }));
+  const toggle = (k, key) => setV((o) => { const cur = o[k] || []; return { ...o, [k]: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] }; });
+  const inp = (val, on, props = {}) => <input value={val ?? ''} readOnly={readOnly} onChange={(e) => on(e.target.value)} {...props} />;
+  const sel = (val, on, opts) => <select value={val ?? ''} disabled={readOnly} onChange={(e) => on(e.target.value)}>{opts.map((o) => { const [k, l] = Array.isArray(o) ? o : [o, o || '—']; return <option key={k} value={k}>{l}</option>; })}</select>;
+  const party = (side) => PARTY.map(([k, l, wide, ph]) => (
+    <div className={`field${wide ? ' wide' : ''}`} key={k}><label>{l}</label>{inp(v[`${side}_${k}`], (x) => up(`${side}_${k}`, x), { placeholder: ph || '' })}</div>));
+  const checks = (k, list) => <div className="fr-checks">{list.map(([key, l]) => <label key={key} className="checkline"><input type="checkbox" disabled={readOnly} checked={(v[k] || []).includes(key)} onChange={() => toggle(k, key)} /> {l}</label>)}</div>;
+  const legacy = readOnly && !unitsOf(v);
   const save = async () => {
-    const need = [['from_address', 'the pickup address'], ['from_city', 'the pickup city'], ['from_zip', 'the pickup ZIP'], ['from_contact', 'a pickup contact'], ['from_phone', 'a pickup phone'], ['ready_date', 'when it is ready'], ['contents', 'what is on it']];
-    const miss = need.filter(([k]) => !String(v[k] || '').trim()).map(([, l]) => l);
-    if (!(Number(v.pallets) > 0 || Number(v.cartons) > 0)) miss.push('how many pallets or cartons');
-    if (!(Number(v.weight_lbs) > 0)) miss.push('the total weight');
+    const miss = [];
+    for (const [k, l] of [['from_address', 'the pickup address'], ['from_city', 'the pickup city'], ['from_state', 'the pickup state'], ['from_zip', 'the pickup ZIP'], ['from_contact', 'a pickup contact'], ['from_phone', 'a pickup phone'], ['to_city', 'the delivery city'], ['to_state', 'the delivery state'], ['to_zip', 'the delivery ZIP'], ['ship_date', 'the ship date']])
+      if (!String(v[k] || '').trim()) miss.push(l);
+    v.units.forEach((u, i) => {
+      const n = v.units.length > 1 ? ` on handling unit ${i + 1}` : '';
+      if (!(Number(u.count) > 0)) miss.push(`the number of units${n}`);
+      if (!(Number(u.l) > 0 && Number(u.w) > 0 && Number(u.h) > 0)) miss.push(`length, width and height${n}`);
+      if (!u.commodities.every((c) => Number(c.weight) > 0)) miss.push(`the weight of every commodity${n}`);
+    });
+    if (v.insure === 'yes' && !(Number(v.insured_value) > 0)) miss.push('the value to insure');
     if (miss.length) return setErr(`Add ${miss.join(', ')}.`);
     setBusy(true);
     const details = Object.fromEntries(Object.entries(v).filter(([k]) => !k.startsWith('_')).map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x]));
@@ -92,23 +126,74 @@ function RequestModal({ org, init, readOnly, onClose, onSaved }) {
   };
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal wide">
+      <div className="modal xwide">
         <h3>{readOnly ? 'Freight request' : 'Request a freight quote'}<span className="dot">.</span></h3>
-        <div className="lbl">Pick up from</div>
-        <div className="invitegrid">{PICKUP.map(field)}</div>
-        <div className="lbl">Deliver to</div>
-        <div className="invitegrid">{DELIVERY.map(field)}</div>
-        <div className="lbl">The freight</div>
-        <div className="invitegrid">{FREIGHT.map(field)}</div>
-        <div className="invitegrid">{YESNO.map(([k, l]) => (
-          <div className="field" key={k}><label>{l}</label>
-            <div className="modelrow">{['yes', 'no'].map((o) => <button key={o} type="button" disabled={readOnly} className={v[k] === o ? 'on' : ''} onClick={() => setV({ ...v, [k]: o })}>{o === 'yes' ? 'Yes' : 'No'}</button>)}</div></div>))}</div>
-        <div className="field"><label>Anything else we should know</label><textarea rows={2} value={v.notes || ''} readOnly={readOnly} onChange={(e) => setV({ ...v, notes: e.target.value })} /></div>
+        {legacy ? <LegacyDetails d={v} /> : <>
+          <div className="lbl">What are you shipping?</div>
+          {v.units.map((u, i) => (
+            <div className="fr-unit" key={i}>
+              <div className="fr-unithead"><b>Handling unit {i + 1}</b>{!readOnly && <span>
+                <button type="button" className="btn-xs" onClick={() => setV((o) => ({ ...o, units: [...o.units.slice(0, i + 1), JSON.parse(JSON.stringify(u)), ...o.units.slice(i + 1)] }))}>Copy</button>
+                {v.units.length > 1 && <button type="button" className="btn-xs" onClick={() => setV((o) => ({ ...o, units: o.units.filter((_, j) => j !== i) }))}>Remove</button>}</span>}</div>
+              <div className="fr-row u">
+                <div className="field"><label>Type</label>{sel(u.type, (x) => setUnit(i, 'type', x), UNIT_TYPES)}</div>
+                <div className="field"><label># of units</label>{inp(u.count, (x) => setUnit(i, 'count', x), { type: 'number', min: 1 })}</div>
+                <div className="field"><label>Stackable</label>{sel(u.stackable, (x) => setUnit(i, 'stackable', x), [['yes', 'Yes'], ['no', 'No']])}</div>
+                <div className="field"><label>Pallet size · optional</label>{sel(u.pallet_size, (x) => { setUnit(i, 'pallet_size', x); const m = /^(\d+)x(\d+)$/.exec(x); if (m) { setUnit(i, 'l', m[1]); setUnit(i, 'w', m[2]); } }, PALLET_SIZES)}</div>
+                <div className="field"><label>Length (in)</label>{inp(u.l, (x) => setUnit(i, 'l', x), { type: 'number', min: 0 })}</div>
+                <div className="field"><label>Width (in)</label>{inp(u.w, (x) => setUnit(i, 'w', x), { type: 'number', min: 0 })}</div>
+                <div className="field"><label>Height (in)</label>{inp(u.h, (x) => setUnit(i, 'h', x), { type: 'number', min: 0 })}</div>
+              </div>
+              {u.commodities.map((c, ci) => (
+                <div key={ci}>
+                  <div className="fr-comhead"><span>Commodity {ci + 1}</span><span>
+                    <label className="checkline"><input type="checkbox" disabled={readOnly} checked={!!c.hazmat} onChange={(e) => setCom(i, ci, 'hazmat', e.target.checked)} /> Hazmat</label>
+                    {!readOnly && u.commodities.length > 1 && <button type="button" className="btn-xs" onClick={() => setUnit(i, 'commodities', u.commodities.filter((_, cj) => cj !== ci))}>Remove</button>}</span></div>
+                  <div className="fr-row c">
+                    <div className="field"><label>Commodity name · optional</label>{inp(c.name, (x) => setCom(i, ci, 'name', x))}</div>
+                    <div className="field"><label>Class · optional</label>{sel(c.class, (x) => setCom(i, ci, 'class', x), CLASSES)}</div>
+                    <div className="field"><label>Total weight (lbs)</label>{inp(c.weight, (x) => setCom(i, ci, 'weight', x), { type: 'number', min: 0 })}</div>
+                    <div className="field"><label>NMFC code · optional</label>{inp(c.nmfc, (x) => setCom(i, ci, 'nmfc', x))}</div>
+                    <div className="field"><label>Piece type · optional</label>{sel(c.piece_type, (x) => setCom(i, ci, 'piece_type', x), PIECE_TYPES)}</div>
+                    <div className="field"><label># of pieces · optional</label>{inp(c.pieces, (x) => setCom(i, ci, 'pieces', x), { type: 'number', min: 0 })}</div>
+                    <div className="field"><label>Description · optional</label>{inp(c.description, (x) => setCom(i, ci, 'description', x))}</div>
+                  </div>
+                </div>))}
+              {!readOnly && <button type="button" className="btn-xs" onClick={() => setUnit(i, 'commodities', [...u.commodities, newCommodity()])}>+ Commodity</button>}
+            </div>))}
+          {!readOnly && <button type="button" className="btn-sm" onClick={() => setV((o) => ({ ...o, units: [...o.units, newUnit()] }))}>+ Handling unit</button>}
+
+          <div className="lbl">Where is your shipment going?</div>
+          <div className="field" style={{ maxWidth: 220 }}><label>Ship date</label>{inp(v.ship_date, (x) => up('ship_date', x), { type: 'date' })}</div>
+          <div className="fr-parties">
+            <div><div className="sm"><b>Sender (pick up from)</b></div><div className="invitegrid">{party('from')}</div></div>
+            <div><div className="sm"><b>Recipient (deliver to)</b></div><div className="invitegrid">{party('to')}</div></div>
+          </div>
+
+          <div className="lbl">Do you need any additional services?</div>
+          <div className="field"><label>Would you like to insure your shipment?</label>
+            <div className="modelrow">{[['no', 'No, I accept the carrier’s limited liability'], ['yes', 'Yes, insure my shipment']].map(([k, l]) => <button key={k} type="button" disabled={readOnly} className={v.insure === k ? 'on' : ''} onClick={() => up('insure', k)}>{l}</button>)}</div></div>
+          {v.insure === 'yes' && <div className="field" style={{ maxWidth: 260 }}><label>Value to insure ($)</label>{inp(v.insured_value, (x) => up('insured_value', x), { type: 'number', min: 0 })}</div>}
+          <div className="fr-parties">
+            <div><div className="sm"><b>Pickup services</b></div>
+              <div className="field"><label>Pickup location type · optional</label>{sel(v.pickup_location, (x) => up('pickup_location', x), LOCATION_TYPES)}</div>{checks('pickup_svc', PICKUP_SVC)}</div>
+            <div><div className="sm"><b>Delivery services</b></div>
+              <div className="field"><label>Delivery location type · optional</label>{sel(v.delivery_location, (x) => up('delivery_location', x), LOCATION_TYPES)}</div>{checks('delivery_svc', DELIVERY_SVC)}</div>
+          </div>
+          <div className="sm"><b>Shipment services</b></div>{checks('ship_svc', SHIP_SVC)}
+        </>}
+        <div className="field"><label>Anything else we should know</label><textarea rows={2} value={v.notes || ''} readOnly={readOnly} onChange={(e) => up('notes', e.target.value)} /></div>
         {err && <div className="msg err">{err}</div>}
         <div className="row"><button className="btn-sm" onClick={onClose}>{readOnly ? 'Close' : 'Cancel'}</button>{!readOnly && <button className="btn-sm primary" disabled={busy} onClick={save}>{busy ? 'Sending…' : 'Send request'}</button>}</div>
       </div>
     </div>
   );
+}
+
+// Requests sent before the LTL form (flat fields).
+function LegacyDetails({ d }) {
+  const rows = Object.entries(d).filter(([k, x]) => !k.startsWith('_') && k !== 'notes' && x !== '' && x != null && typeof x !== 'object');
+  return <div className="invitegrid">{rows.map(([k, x]) => <div className="field" key={k}><label>{k.replace(/_/g, ' ')}</label><input readOnly value={String(x)} /></div>)}</div>;
 }
 
 function QuoteModal({ r, onClose, onDone }) {

@@ -71,7 +71,13 @@ async function allRows(build) {
 
 // Everything the admin Home and Clients pages count, across every client that has not left, read from the same rows the
 // client pages and the warehouse floor work on. One load feeds both pages so their numbers always agree.
-export function useAdminBoard() {
+// A sales rep's board (Derek, 2026-12-21) covers only the brands that came from their own deals.
+export async function repOrgIds(rep) {
+  const { data } = await supabase.from('quotes').select('org_id, created_by, inputs').not('org_id', 'is', null);
+  return new Set((data || []).filter((q) => q.created_by === rep.id || (rep.full_name && q.inputs?.deal_submitted_by === rep.full_name)).map((q) => q.org_id));
+}
+export const isRepOf = (rep, q) => q.created_by === rep.id || (!!rep.full_name && q.inputs?.deal_submitted_by === rep.full_name);
+export function useAdminBoard(rep = null) {
   const [b, setB] = useState(null); const [err, setErr] = useState(null);
   const load = useCallback(async () => {
     const [o, w, inb, docs, lists, ord, lv, sk, pr, pf] = await Promise.all([
@@ -88,7 +94,8 @@ export function useAdminBoard() {
     ]);
     const e = o.error || w.error || inb.error || docs.error || lists.error || ord.error || lv.error;
     setErr(e ? e.message : null);
-    const orgs = o.data || []; const live = new Set(orgs.map((x) => x.id));
+    const repOrgs = rep ? await repOrgIds(rep) : null;
+    const orgs = (o.data || []).filter((x) => !repOrgs || repOrgs.has(x.id)); const live = new Set(orgs.map((x) => x.id));
     const mine = (rows) => (rows || []).filter((r) => live.has(r.org_id));
     const people = pf.data || [];
     const clientIds = new Set(people.filter((p) => String(p.role || '').startsWith('client_')).map((p) => p.id));
@@ -106,7 +113,7 @@ export function useAdminBoard() {
     setB({ orgs, per, waiting, recentInbound: mine(inb.data), docs: allDocs, lists: allLists, docsToReview, listsToReview, clientIds,
       names: Object.fromEntries(orgs.map((x) => [x.id, x.name])), who: Object.fromEntries(people.map((p) => [p.id, p.full_name || p.email])),
       total: { confirm: waiting.length, open: sum('open'), hold: sum('hold'), units: sum('units'), low: sum('low'), docs: docsToReview.length, lists: listsToReview.length, problems: problems.length } });
-  }, []);
+  }, [rep?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
   return [b, load, err];
 }

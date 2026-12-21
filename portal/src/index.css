@@ -2036,3 +2036,15 @@ body:has(.overlay) { overflow: hidden; }
 .invlines input { width: 100%; border: 1px solid #DDD9D0; border-radius: 8px; padding: 9px 10px; font: inherit; background: #fff; }
 /* Derek 2026-12-21: no summary numbers in page headers, anywhere. */
 .cv-head .cv-ticker, .pagehead > .glance { display: none !important; }
+/* Freight quote form (LTL fields, 2026-12-21) */
+.fr-unit { border: 1px solid var(--line, #e5e3de); border-radius: 10px; padding: 14px 16px; margin: 10px 0; }
+.fr-unithead, .fr-comhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.fr-unithead span, .fr-comhead span { display: flex; gap: 8px; align-items: center; }
+.fr-comhead { margin-top: 10px; font-weight: 600; font-size: 13px; }
+.fr-row { display: grid; gap: 10px; }
+.fr-row.u { grid-template-columns: 1.4fr .8fr .8fr 1.4fr 1fr 1fr 1fr; }
+.fr-row.c { grid-template-columns: 1.4fr .9fr 1fr 1fr 1fr .8fr 1.6fr; }
+.fr-row .field input, .fr-row .field select { width: 100%; }
+.fr-parties { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 8px 0; }
+.fr-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin: 6px 0 12px; }
+@media (max-width: 900px) { .fr-row.u, .fr-row.c, .fr-parties { grid-template-columns: 1fr 1fr; } }

@@ -10,7 +10,7 @@ const DOC = { pending: ['To review', 'warn'], approved: ['Approved', 'ok'], reje
 const LIST = { pending: ['To review', 'warn'], approved: ['Approved', 'ok'], rejected: ['Sent back', 'muted'] };
 
 export default function AdminHome({ me, openClient }) {
-  const [b, reload, err] = useAdminBoard();
+  const [b, reload, err] = useAdminBoard(me.isSalesOnly ? me : null);
   const [msg, setMsg] = useState(null); const [reviewing, setReviewing] = useState(null);
   if (!b) return <div className="card"><div className="empty">Loading…</div></div>;
   const first = (me.full_name || '').trim().split(/\s+/)[0];
