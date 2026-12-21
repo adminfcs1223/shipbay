@@ -310,9 +310,11 @@ export function BillCard({ m, model, tier, title, profit = false }) {
       </tbody><tfoot>
         <tr className="tot"><td>Services{m.oneTime ? '' : ' / month'}</td><td></td><td className="n">{money(m.services, 0)}</td></tr>
         <tr><td className="sm">Per {unitWord}</td><td></td><td className="n sm">{money(m.servicesPerOrder)}</td></tr>
+        {m.postage ? <tr><td>Shipping</td><td></td><td className="n">{money(m.postage, 0)}</td></tr> : null}
+        {m.postage ? <tr className="tot"><td>Total{m.oneTime ? '' : ' / month'}</td><td></td><td className="n">{money(m.services + m.postage, 0)}</td></tr> : null}
         {m.setupTotal ? <tr><td className="sm">One-time</td><td></td><td className="n sm">{money(m.setupTotal, 0)}</td></tr> : null}
       </tfoot></table>
-      <div className="sm billnote">Postage goes on their own carrier account — never on our invoice. $300 monthly minimum; the $125 account fee is on top.</div>
+      <div className="sm billnote">$300 monthly minimum; the $125 account fee is on top.</div>
       {profit && <div className="billmargin"><span>ShipBay keeps</span><b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b><span>{pct(m.margin)} · {m.laborHours} labor hrs</span></div>}
     </div>
   );
@@ -428,7 +430,7 @@ function QuoteDetail({ q, card, onSaved, onErr, mode = 'quotes', me }) {
 
       {/* headline (Derek, 2026-12-21): services (+ shipping subtotal), shipping, fees tacked on, then the client's total cost (profit in Deals only) */}
       <div className="kpis">
-        <div><small>Services{oneTime ? '' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.servicesOnly, 0)}</b><span>{money(m.servicesOnly / (vol || 1))} per {unitWord}{full && vasTotal ? ` · ${money(vasTotal, 0)} added services` : ''}</span><span>+ shipping {money(m.postage, 0)} = <b>{money(m.servicesOnly + m.postage, 0)}</b></span></div>
+        <div><small>Services{oneTime ? '' : ' / month'}{hasIntro ? ` · ${cur.label}` : ''}</small><b>{money(m.servicesOnly, 0)}</b><span>{money(m.servicesOnly / (vol || 1))} per {unitWord}{full && vasTotal ? ` · ${money(vasTotal, 0)} added services` : ''}</span></div>
         <div><small>Shipping{oneTime ? '' : ' / month'}</small><b>{money(m.postage, 0)}</b><span>{parcel ? `${vol.toLocaleString()} parcels × ${money(Number(d.rates.postage_guarantee_avg) || Number(d.inputs.avg_postage) || 0)}${Number(d.rates.postage_markup_pct) ? ` + ${d.rates.postage_markup_pct}%` : ''}` : 'none on this model'}</span></div>
         <div><small>Fees{oneTime ? '' : ' / month'}</small><b>{money(m.fees, 0)}</b><span>{[...m.lines.filter((l) => ['account_fee', 'minimum', 'intl', 'storage_min'].includes(l.key) && l.amount).map((l) => `${l.label.replace(/ top-up$/, '')} ${money(l.amount, 0)}`), ...(m.setupTotal ? [`+ ${money(m.setupTotal, 0)} one-time`] : [])].join(' · ') || 'none'}</span></div>
         <div><small>Total cost{oneTime ? '' : ' / month'}</small><b>{money(m.allIn, 0)}</b><span>{showProfit && <>Profit <b className={m.contribution < 0 ? 'neg' : 'pos'}>{money(m.contribution, 0)}</b> · {pct(m.allIn ? m.contribution / m.allIn : 0)}</>}{m.setupTotal ? `${showProfit ? ' · ' : ''}+ ${money(m.setupTotal, 0)} one-time` : ''}</span></div>
