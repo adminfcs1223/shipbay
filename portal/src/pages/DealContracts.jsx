@@ -15,7 +15,8 @@ const fmt = (d) => new Date(d).toLocaleDateString('en-US', { month: 'short', day
 
 export default function DealContracts({ me }) {
   const [q, setQ] = useState(null); const [f, setF] = useState(null); const [docs, setDocs] = useState([]);
-  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false); const [rep, setRep] = useState(null);
+  useEffect(() => { supabase.from('orgs').select('sales_rep').eq('id', me.org_id).maybeSingle().then(({ data }) => setRep(data?.sales_rep || null)); }, [me.org_id]);
   const load = async () => {
     const [{ data: qs }, { data: d }] = await Promise.all([
       supabase.from('quotes').select('*').eq('org_id', me.org_id).not('inputs->>deal_submitted_at', 'is', null).order('updated_at', { ascending: false }).limit(1),
@@ -26,7 +27,7 @@ export default function DealContracts({ me }) {
   };
   useEffect(() => { load(); }, [me.org_id]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (q === null) return <div className="card"><div className="empty">Loading…</div></div>;
-  if (!q) return <><Head /><div className="card"><div className="empty">There’s no deal behind this brand.</div></div></>;
+  if (!q) return <><Head rep={rep} /><div className="card"><div className="empty">There’s no deal behind this brand.</div></div></>;
   const accepted = !!q.decided_at && q.status === 'accepted';
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const missing = CONTRACT_REQUIRED.filter(([k]) => !String(f[k] ?? '').trim());
@@ -81,7 +82,7 @@ export default function DealContracts({ me }) {
 
   return (
     <>
-      <Head signed={signedAt} />
+      <Head signed={signedAt} rep={rep} />
       {msg && <div className={`msg ${msg.kind}`}>{msg.text}</div>}
       <QuoteCard q={q} onErr={(text) => setMsg({ kind: 'err', text })} />
       {!accepted ? <div className="card"><div className="empty">Accept the deal in the Deals tab first. The agreements are generated from the accepted deal.</div></div> : (
@@ -148,8 +149,8 @@ export default function DealContracts({ me }) {
   );
 }
 
-function Head({ signed }) {
-  return <div className="pagehead"><div><h1>Contracts<span className="dot">.</span></h1></div>{signed && <span className="statuspill ok">Signed {fmt(signed)}</span>}</div>;
+function Head({ signed, rep }) {
+  return <div className="pagehead"><div>{rep && <div className="eyebrow">Sales rep <b>{rep}</b></div>}<h1>Contracts<span className="dot">.</span></h1></div>{signed && <span className="statuspill ok">Signed {fmt(signed)}</span>}</div>;
 }
 
 // The accepted deal's quote, shown above the contract details (Derek, 2026-12-21).

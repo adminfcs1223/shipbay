@@ -30,7 +30,9 @@ export default function AdminClients({ me, openClient, go }) {
     if (org.error) return setDealErr(`Couldn’t set up ${q.company}: ${org.error}`);
     openClient({ id: org.id, name: q.company, deal: true, signed: !!q.inputs?.contract?.signed_at }, 'contracts');
   };
-  const openOrg = (o) => (o.status === 'onboarding' && dealOrgs.has(o.id) ? openClient({ ...o, deal: true, signed: true }, 'onboarding') : openClient(o, 'home'));
+  // a brand whose deal isn't finished (contracts + onboarding payment) only opens on its Contracts page
+  const openOrg = (o) => (openDeals.has(o.id) ? openClient({ ...o, deal: true, signed: false }, 'contracts')
+    : o.status === 'onboarding' && dealOrgs.has(o.id) ? openClient({ ...o, deal: true, signed: true }, 'onboarding') : openClient(o, 'home'));
   if (quotes) return (
     <>
       <button className="btn-xs" style={{ marginBottom: 16 }} onClick={() => setQuotes(null)}>← My Clients</button>
@@ -126,6 +128,15 @@ function DealsWaiting({ me, open, rep }) {
         && !(q.decided_at && q.status !== 'accepted'))));
     });
   }, []);
+  // what each deal's brand has uploaded on its Contracts page, for the progress bar
+  const [docs, setDocs] = useState({});
+  useEffect(() => {
+    const ids = [...new Set((rows || []).map((q) => q.org_id).filter(Boolean))];
+    if (!ids.length) return;
+    supabase.from('documents').select('org_id, task_key').in('org_id', ids).in('task_key', ['contract_msa', 'contract_so', 'onboarding_payment']).then(({ data }) => {
+      const m = {}; (data || []).forEach((d) => { (m[d.org_id] ||= new Set()).add(d.task_key); }); setDocs(m);
+    });
+  }, [rows]);
   return (
     <>
       <div className="cv-head" style={{ marginTop: 40 }}>
@@ -141,6 +152,7 @@ function DealsWaiting({ me, open, rep }) {
               <span><b>{num((q.inputs?.vas_interest || []).length)}</b><small>VAS of interest</small></span>
               <span><b>{day(q.inputs?.deal_submitted_at)}</b><small>{q.inputs?.deal_submitted_by ? `Sent by ${q.inputs.deal_submitted_by.split(' ')[0]}` : 'Submitted'}</small></span>
             </span>
+            <DealProgress q={q} docs={docs[q.org_id]} />
           </button>))}
         </div>)}
     </>
@@ -157,4 +169,25 @@ export function SalesProspects({ me }) {
     </>
   );
   return <><Prospects open={setQuotes} /><DealsWaiting me={me} open={(id) => setQuotes({ quote: id })} /></>;
+}
+
+// Where a deal is (Derek, 2026-12-21): submitted → accepted → agreement details → MSA signed → Service Order signed →
+// onboarding fee paid (only when the deal has one) → client.
+function DealProgress({ q, docs }) {
+  const has = (k) => !!docs?.has(k); const fee = Number(q.rates?.setup) > 0; const c = q.inputs?.contract || {};
+  const steps = [
+    ['Submitted', !!q.inputs?.deal_submitted_at],
+    ['Accepted', !!q.decided_at && q.status === 'accepted'],
+    ['Details', !!c.generated_at],
+    ['MSA signed', has('contract_msa')],
+    ['Service Order signed', has('contract_so')],
+    ...(fee ? [['Onboarding paid', has('onboarding_payment')]] : []),
+    ['Client', !!c.signed_at],
+  ];
+  const done = steps.filter((x) => x[1]).length; const next = steps.find((x) => !x[1]);
+  return (
+    <span className="deal-progress" style={{ display: 'block', marginTop: 12 }}>
+      <span style={{ display: 'flex', gap: 3 }}>{steps.map(([label, ok]) => <span key={label} title={label} style={{ flex: 1, height: 6, borderRadius: 3, background: ok ? '#FF6B15' : '#E6E3DC' }} />)}</span>
+      <small style={{ display: 'block', marginTop: 6, color: 'var(--muted)' }}>{next ? <>Step {done + 1} of {steps.length} · next: <b style={{ color: 'var(--ink, #0F1B2A)' }}>{next[0]}</b></> : 'Complete'}</small>
+    </span>);
 }

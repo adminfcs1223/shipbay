@@ -32,8 +32,17 @@ export async function writeQuoteRateCard(d, orgId) {
 // A submitted deal opened from My Clients (Derek, 2026-12-21) is set up like a client right away: the brand gets its account
 // (status onboarding) with the quoted rates as its rate card. Creating an account marks the sales lead signed, so the lead's
 // stage is put back; it becomes signed when the deal is accepted.
-export async function ensureDealOrg(q) {
-  if (q.org_id) return { id: q.org_id };
+// One account per deal (fix 2026-12-21): opening the same deal twice at once made two PRIVATES accounts. Calls for the same
+// quote share one run, and the quote's account is re-read from the database before a new one is made.
+const dealOrgRuns = new Map();
+export function ensureDealOrg(q) {
+  if (q.org_id) return Promise.resolve({ id: q.org_id });
+  if (!dealOrgRuns.has(q.id)) dealOrgRuns.set(q.id, makeDealOrg(q).finally(() => setTimeout(() => dealOrgRuns.delete(q.id), 5000)));
+  return dealOrgRuns.get(q.id);
+}
+async function makeDealOrg(q) {
+  const { data: fresh } = await supabase.from('quotes').select('org_id').eq('id', q.id).maybeSingle();
+  if (fresh?.org_id) return { id: fresh.org_id };
   const name = (q.company || '').trim() || 'New client';
   let prior = null;
   if (q.lead_id) prior = (await supabase.from('sales_leads').select('id, stage, won_at').eq('id', q.lead_id).maybeSingle()).data;

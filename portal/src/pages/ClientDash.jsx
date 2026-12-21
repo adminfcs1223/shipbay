@@ -16,7 +16,7 @@ export default function ClientDash({ me, go }) {
   const load = async () => {
     if (!org) return;
     const [o, q, lv, sk, inb, mv, pr, rt] = await Promise.all([
-      supabase.from('orgs').select('id, name, status, contact_name, sales_rep, ops_manager, warehouse_manager').eq('id', org).maybeSingle(),
+      supabase.from('orgs').select('id, name, status, contact_name, sales_rep, sales_rep_email, ops_manager, warehouse_manager').eq('id', org).maybeSingle(),
       supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
       supabase.from('skus').select('id, image_url, units_per_case, kind').eq('org_id', org),
@@ -62,7 +62,7 @@ export default function ClientDash({ me, go }) {
     <>
       <div className="cv-head">
         {me.admin
-          ? <div><div className="cv-eyebrow">Client</div><h1>{d.org.name || me.orgName}<span className="dot">.</span></h1></div>
+          ? <div><div className="cv-eyebrow">Client{d.org.sales_rep ? <> · Sales rep <b>{d.org.sales_rep}</b></> : null}</div><h1>{d.org.name || me.orgName}<span className="dot">.</span></h1></div>
           : <div><div className="cv-eyebrow">{d.org.name || me.orgName}</div><h1>Welcome, {first}<span className="dot">.</span></h1></div>}
         <div className="cv-ticker">
           <button onClick={() => go('accuracy')}><b>{ACCURACY_AUDIT ? '---' : acc ? pct(acc.accuracy) : '—'}</b><small>Accuracy</small></button>
