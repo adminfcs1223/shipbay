@@ -149,7 +149,7 @@ tr.zero td { color: #8A93A0; }
 .phase span { font-size: 8.5pt; color: #5A6473; }
 .shot { margin: 0; } .shot img { width: 100%; display: block; border: 0.75pt solid #E4E2DC; border-radius: 6pt; box-shadow: 0 6pt 18pt rgba(15,27,42,.08); }
 .shot figcaption { font-size: 8.5pt; color: #5B6573; margin-top: 7pt; line-height: 1.45; } .shot figcaption b { color: #0F1B2A; }
-.shot.big { margin-bottom: 18pt; } .shots2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16pt; }
+.shot.big { margin-bottom: 18pt; } .shots2 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12pt; }
 .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14pt; }
 .steps div { border-top: 2px solid #141C26; padding-top: 8pt; }
 .steps small { display: block; font-family: 'Archivo', sans-serif; font-size: 9pt; font-weight: 700; color: #FF6B15; letter-spacing: .08em; margin-bottom: 4pt; }
@@ -250,8 +250,9 @@ export function proposalHtml(q, opts = {}) {
     ${sec('Your dashboard', 'Sign in any time and see exactly where every order, unit and pallet is. Shown here with a demo brand.')}
     <figure class="shot big"><img src="${IMG('dash-overview.jpg')}" alt="Overview"><figcaption><b>Overview.</b> Stock on hand, open orders, deliveries on the way and anything that needs you, on one screen.</figcaption></figure>
     <div class="shots2">
-      <figure class="shot"><img src="${IMG('dash-orders.jpg')}" alt="Orders"><figcaption><b>Orders.</b> Every order from received to shipped, with tracking.</figcaption></figure>
-      <figure class="shot"><img src="${IMG('dash-warehouse.jpg')}" alt="Warehouse"><figcaption><b>Warehouse.</b> Your pallets, what's on each and where it is.</figcaption></figure>
+      <figure class="shot"><img src="${IMG('dash-orders.jpg')}" alt="Orders"><figcaption><b>Orders.</b> Received to shipped, with tracking.</figcaption></figure>
+      <figure class="shot"><img src="${IMG('dash-products.jpg')}" alt="Products"><figcaption><b>Products.</b> Every SKU with live on-hand counts.</figcaption></figure>
+      <figure class="shot"><img src="${IMG('dash-warehouse.jpg')}" alt="Warehouse"><figcaption><b>Warehouse.</b> Your pallets and what's on each.</figcaption></figure>
     </div>
   </section>`;
 
