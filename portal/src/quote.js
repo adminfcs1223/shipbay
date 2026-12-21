@@ -148,7 +148,7 @@ export const DEFAULT_INCLUDED = ['portal', 'integrations', 'rate_shopping', 'sam
 
 export const DEFAULT_PROPOSAL = {
   title: 'Fulfillment proposal',
-  intro: 'Thanks for walking us through {company}. Below is exactly what it would cost to run your fulfillment from our Hillsborough, New Jersey warehouse at around {volume} — every rate, what’s included, and a worked example of a typical month so there are no surprises on the first invoice.\n\nWe built ShipBay for brands your size. You get the same integrations and carrier rates the big 3PLs offer, without the minimums, the surcharges or the ticket queue. If something below doesn’t fit the way you operate, tell us and we’ll change it.',
+  intro: 'Thanks for walking us through {company}. Below is how we’d run your fulfillment from our Hillsborough, New Jersey warehouse at around {volume} — how we’d run it, what’s included, every rate, and how we move your inventory here and get you live fast.\n\nWe built ShipBay for brands your size. You get the same integrations and carrier rates the big 3PLs offer, without the minimums, the surcharges or the ticket queue. If something below doesn’t fit the way you operate, tell us and we’ll change it.',
   highlights: [],
   valid_days: 30,
   payment_terms: 'Fulfillment and storage are invoiced monthly in arrears, due net 15. Postage is invoiced weekly.',
