@@ -49,3 +49,20 @@ do $$ begin
 end $$;
 
 insert into platform_secrets (key, value) values ('SHIPMENT_EMAILS', 'on') on conflict (key) do update set value = 'on';
+
+-- Returns (Derek, 2026-12-21): the client gets an email when a return is logged and needs their decision; Derek gets one
+-- when they decide. Each return gets an RMA number automatically (the column was required but never filled).
+alter table returns alter column rma set default ('RMA-' || to_char(now() at time zone 'America/New_York', 'YYMMDD') || '-' || upper(substr(md5(random()::text), 1, 4)));
+create or replace function public.notify_team_return() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' and new.disposition is null and new.status in ('received', 'inspected') then
+    perform notify_team_post(jsonb_build_object('event', 'return_logged', 'return_id', new.id));
+  elsif tg_op = 'UPDATE' and new.disposition is not null and new.decided_at is distinct from old.decided_at then
+    perform notify_team_post(jsonb_build_object('event', 'return_decided', 'return_id', new.id, 'stamp', new.decided_at));
+  end if;
+  return new;
+end $$;
+revoke execute on function public.notify_team_return() from public, anon, authenticated;
+do $$ begin if not exists (select 1 from pg_trigger where tgname='notify_team_return') then
+  create trigger notify_team_return after insert or update on public.returns for each row execute function public.notify_team_return(); end if; end $$;

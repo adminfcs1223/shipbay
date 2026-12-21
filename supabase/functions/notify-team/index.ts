@@ -3,6 +3,8 @@
 //   { event: 'deal_returned',  quote_id }  → the rep: the deal came back to them from Deals
 //   { event: 'deal_accepted',  quote_id }  → the rep: the deal was accepted
 //   { event: 'client_inbound', shipment_id } → Derek: a client booked a delivery to the warehouse (waiting to be confirmed)
+//   { event: 'return_logged', return_id }   → the client: a return arrived and needs their decision (link to Returns)
+//   { event: 'return_decided', return_id }  → Derek: the client chose what to do with a return
 // Called by the Postgres triggers notify_team_quote / notify_team_inbound. Guard: x-webhook-secret = WEBHOOK_SECRET.
 // Each event is sent once per record (logged in `events` as notify_<event>). Secrets: RESEND_API_KEY.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -10,6 +12,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const json = (b: unknown, status = 200) => Response.json(b, { status });
 const OWNER = 'derekh@shipbay3pl.com';
+const LOGIN_URL = 'https://auth.shipbay3pl.com';
+const CHOICE: Record<string, string> = { restock: 'Restock it', dispose: 'Dispose of it', hold: 'Hold it', send_back: 'Send it back to them', resend: 'Resend it with the postage due' };
+const COND: Record<string, string> = { like_new: 'Like new', opened: 'Opened', damaged: 'Damaged' };
 const FROM = 'shipbay <derekh@shipbay3pl.com>';
 const APP = 'https://dashboard.shipbay3pl.com';
 const TZ = 'America/New_York';
@@ -23,11 +28,11 @@ const when = (ts: string) => new Date(ts).toLocaleString('en-US', { weekday: 'sh
 const day = (d: string) => new Date(d.length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: d.length === 10 ? 'UTC' : TZ });
 const money = (v: unknown) => (v == null || v === '' ? '—' : `$${Number(v).toFixed(2)}`);
 
-const wrap = (kicker: string, title: string, inner: string, btn: string) => `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#101C2B;line-height:1.6">
+const wrap = (kicker: string, title: string, inner: string, btn: string, href = APP) => `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#101C2B;line-height:1.6">
   <div style="height:5px;background:#FF6B15;border-radius:3px;margin-bottom:22px"></div>
   <p style="font-size:12px;letter-spacing:.14em;color:#D14E00;margin:0 0 6px"><b>${kicker}</b></p>
   <h1 style="font-size:22px;margin:0 0 14px">${title}<span style="color:#FF6B15">.</span></h1>${inner}
-  <p style="margin:22px 0"><a href="${APP}" style="background:#FF6B15;color:#fff;text-decoration:none;padding:12px 22px;border-radius:9px;font-weight:bold;display:inline-block">${btn} →</a></p>
+  <p style="margin:22px 0"><a href="${href}" style="background:#FF6B15;color:#fff;text-decoration:none;padding:12px 22px;border-radius:9px;font-weight:bold;display:inline-block">${btn} →</a></p>
   <p style="margin:26px 0 0;color:#5A6473;font-size:13px">shipbay.dashboard · automatic notice</p></div>`;
 const row = (k: string, v: string) => `<tr><td style="padding:7px 10px;color:#5A6473;font-size:13px;border-top:1px solid #E6E8EC;white-space:nowrap">${k}</td><td style="padding:7px 10px;font-size:14px;border-top:1px solid #E6E8EC">${v}</td></tr>`;
 const table = (rows: string) => `<table style="border-collapse:collapse;width:100%;background:#F7F6F3;border-radius:10px">${rows}</table>`;
@@ -52,7 +57,7 @@ Deno.serve(async (req) => {
   if (!given || !want.includes(given)) return json({ error: 'forbidden' }, 403);
   const b = await req.json().catch(() => ({}));
   const event = String(b.event ?? ''); const test = b.test === true;
-  const id = String(b.quote_id ?? b.shipment_id ?? '');
+  const id = String(b.quote_id ?? b.shipment_id ?? b.return_id ?? '');
   if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad request' }, 400);
 
   let to: string[] = []; let subject = ''; let html = ''; let orgId: string | null = null; let entity = 'quote';
@@ -94,11 +99,38 @@ Deno.serve(async (req) => {
       row('Reference', `<b>${esc(s.reference || '—')}</b>`) + row('Expected', s.expected_at ? day(s.expected_at) : 'Date to confirm')
       + row('Pallets · cartons', `${s.pallets ?? '—'} · ${s.cartons ?? '—'}`) + row('Carrier · tracking', esc([s.carrier, s.tracking].filter(Boolean).join(' · ') || '—'))
       + row('Products', lines) + (s.notes ? row('Notes', esc(s.notes)) : ''))}`, 'Confirm it');
+  } else if (event === 'return_logged' || event === 'return_decided') {
+    entity = 'return';
+    const { data: r } = await admin.from('returns').select('*').eq('id', id).maybeSingle();
+    if (!r) return json({ ok: false, reason: 'return not found' });
+    orgId = r.org_id;
+    const { data: org } = await admin.from('orgs').select('name, contact_email, ops_email').eq('id', r.org_id).maybeSingle();
+    const items = ((r.items ?? []) as any[]).map((i) => `${Number(i.qty || 0).toLocaleString('en-US')} × ${esc(i.name || i.sku)}${i.condition ? ` (${COND[i.condition] || esc(i.condition)})` : ''}${i.kit_parts?.length ? `<br><span style="color:#5A6473;font-size:12.5px">includes ${i.kit_parts.map((c: any) => `${c.qty} × ${esc(c.name || c.sku)}`).join(', ')}</span>` : ''}`).join('<br>') || '—';
+    const facts = table(row('Order', `<b>${esc(r.order_number || r.rma || '—')}</b>`) + row('Customer', esc(r.customer_name || '—')) + row('Received', r.received_at ? day(r.received_at) : '—')
+      + row('Reason', esc(r.reason || '—') + (r.postage_due != null ? ` · $${Number(r.postage_due).toFixed(2)} due` : '')) + row('What came back', items) + (r.notes ? row('Notes', esc(r.notes)) : ''));
+    if (event === 'return_logged') {
+      if (r.disposition || !['received', 'inspected'].includes(r.status)) return json({ ok: false, reason: 'no decision needed' });
+      if (test) to = [OWNER];
+      else {
+        const { data: logins } = await admin.from('profiles').select('email, active').eq('org_id', r.org_id).in('role', ['client_admin', 'client_user']);
+        const clean = (list: Array<string | null | undefined>) => [...new Set(list.map((e) => String(e ?? '').trim().toLowerCase()).filter((e) => EMAIL_RE.test(e) && !e.endsWith('@shipbay3pl.com')))];
+        to = clean([...(logins ?? []).filter((p: any) => p.active !== false).map((p: any) => p.email), org?.ops_email]);
+        if (!to.length) to = clean([org?.contact_email]);
+        if (!to.length) return json({ ok: false, reason: 'no client email on file' });
+      }
+      const opts = (r.reason === 'Postage due' ? ['resend', 'restock', 'dispose', 'hold', 'send_back'] : ['restock', 'dispose', 'hold', 'send_back']).map((k) => `<li>${CHOICE[k]}</li>`).join('');
+      subject = `A return needs your decision: ${r.order_number || r.rma}`;
+      html = wrap('RETURN RECEIVED', 'A return needs your decision', `<p>We received a return for ${esc(org?.name || 'your brand')}. We’re holding it until you tell us what to do with it.</p>${facts}<p style="margin-top:16px">Your options:</p><ul style="margin:0;padding-left:18px">${opts}</ul>${r.reason === 'Postage due' ? '<p style="font-size:13.5px;color:#5A6473">If you choose to resend it, we pay the postage due, send it on to your customer and add the postage to your next invoice.</p>' : ''}`, 'Decide in your dashboard', LOGIN_URL);
+    } else {
+      if (!r.disposition) return json({ ok: false, reason: 'no decision yet' });
+      to = [OWNER]; subject = `${org?.name || 'Client'} decided on return ${r.order_number || r.rma}: ${CHOICE[r.disposition] || r.disposition}`;
+      html = wrap('RETURN DECISION', `${esc(org?.name || 'The client')}: ${esc(CHOICE[r.disposition] || r.disposition)}`, `<p>Decided ${r.decided_at ? when(r.decided_at) : ''}.${r.decision_note ? ` Their note: “${esc(r.decision_note)}”` : ''}</p>${facts}<p>Do what they chose, then press <b>Mark done</b> on their Returns page.</p>`, 'Open Returns');
+    }
   } else return json({ error: 'unknown event' }, 400);
 
   const action = `notify_${event}`;
   if (!test) {
-    const stamp = event === 'deal_submitted' ? 'deal_submitted_at' : event === 'deal_returned' ? 'deal_returned_at' : null;
+    const stamp = ['deal_submitted', 'deal_returned', 'return_decided'].includes(event);
     const { data: prior } = await admin.from('events').select('id, meta').eq('entity', entity).eq('entity_id', id).eq('action', action).order('created_at', { ascending: false }).limit(1);
     // a deal can be submitted or returned more than once; send again only for a new submission / return
     if (prior?.length && (!stamp || prior[0].meta?.stamp === b.stamp)) return json({ ok: false, reason: 'already sent' });
