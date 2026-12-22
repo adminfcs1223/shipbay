@@ -1,11 +1,12 @@
 // Two-way ShipHero sync (Derek, 2026-12-21).
 // 1. Push: shiphero_outbox rows (queued by triggers on skus / orders / inbound_shipments) go to ShipHero:
-//    product create / name update / new SKU code, order_create for manual orders, purchase_order_create for incoming deliveries.
+//    product create / name update / new SKU code / Assembled tag / dashboard picture, order_create for manual orders, purchase_order_create for incoming deliveries.
 // 2. Pull: warehouse counts and pictures -> shiphero_inventory -> shiphero_apply() (new products, names, counts);
 //    orders and purchase orders updated in ShipHero -> orders / inbound_shipments.
 //   POST { action:'sync' }                     cron (x-cron-key) or staff -> push, then pull every mapped client
 //   POST { action:'status' }                   staff -> token saved?, last runs, row counts
 //   POST { action:'set_token', refresh_token } staff -> verify with ShipHero, then save
+//   GET  .../shiphero-sync/photo/<product id>.jpg  no sign-in -> that product's dashboard picture (the link ShipHero is given)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -148,14 +149,28 @@ function mutationError(res: Record<string, unknown> | null | undefined, key: str
   return null;
 }
 
+const photoLink = (skuId: string) => `${SUPABASE_URL}/functions/v1/shiphero-sync/photo/${skuId}.jpg`;
+
+// Public: one product's dashboard picture, by the product's id. Nothing else is served.
+async function photo(req: Request): Promise<Response> {
+  const m = new URL(req.url).pathname.match(/\/photo\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.\w+)?$/i);
+  if (!m) return new Response('Not found', { status: 404 });
+  const { data: s } = await admin.from('skus').select('image_url').eq('id', m[1]).maybeSingle();
+  const path = (s?.image_url as string | null) ?? '';
+  if (!path || /^https?:\/\//i.test(path)) return new Response('Not found', { status: 404 });
+  const { data: file, error } = await admin.storage.from('product-photos').download(path);
+  if (error || !file) return new Response('Not found', { status: 404 });
+  return new Response(file, { headers: { 'Content-Type': file.type || 'image/jpeg', 'Cache-Control': 'public, max-age=300' } });
+}
+
 async function shipheroProduct(token: string, c: string, sku: string) {
-  const d = await gql(token, { c, sku }, `query($c: String, $sku: String!) { product(sku: $sku, customer_account_id: $c) { data { id sku name } } }`)
+  const d = await gql(token, { c, sku }, `query($c: String, $sku: String!) { product(sku: $sku, customer_account_id: $c) { data { id sku name tags images { src } } } }`)
     .catch((e) => { if (/not found|does not exist|no product/i.test(String(e.message))) return null; throw e; });
   return d?.product?.data ?? null;
 }
 
 async function pushProduct(token: string, c: string, skuId: string): Promise<{ id?: string; note?: string; skip?: string }> {
-  const { data: s } = await admin.from('skus').select('id, org_id, sku, name, barcode, kind, shiphero_sku, shiphero_name, weight_oz, dims_in').eq('id', skuId).maybeSingle();
+  const { data: s } = await admin.from('skus').select('id, org_id, sku, name, barcode, kind, shiphero_sku, shiphero_name, weight_oz, dims_in, assembled, image_url').eq('id', skuId).maybeSingle();
   if (!s) return { skip: 'item deleted' };
   if (s.kind !== 'product') return { skip: 'packaging item' };
   const renamed = s.shiphero_sku && s.shiphero_sku.toLowerCase() !== s.sku.toLowerCase();
@@ -177,6 +192,20 @@ async function pushProduct(token: string, c: string, skuId: string): Promise<{ i
     const d = await gql(token, { data: input }, `mutation($data: CreateProductInput!) { product_create(data: $data) { request_id product { id sku } } }`);
     const err = mutationError(d, 'product_create'); if (err) throw new Error(err);
     id = d.product_create.product?.id;
+  }
+  // The dashboard's Assembled tick is the "Assembled" tag in ShipHero. A picture added on the dashboard goes over as a link
+  // to this function (ShipHero keeps picture links as given and cuts long ones, so a signed storage link cannot be used);
+  // ShipHero's own pictures are left alone.
+  const tags = ((existing?.tags ?? []) as string[]).filter(Boolean);
+  const tagged = tags.some((t) => String(t).toLowerCase() === 'assembled');
+  const more: Record<string, unknown> = {};
+  if (!!s.assembled !== tagged) more.tags = [...tags.filter((t) => String(t).toLowerCase() !== 'assembled'), ...(s.assembled ? ['Assembled'] : [])];
+  const ownPhoto = !!s.image_url && !/^https?:\/\//i.test(s.image_url);
+  if (ownPhoto && !((existing?.images ?? []) as unknown[]).length) more.images = [{ src: photoLink(s.id), position: 1 }];
+  if (Object.keys(more).length) {
+    const d = await gql(token, { data: { customer_account_id: c, sku: existing?.sku ?? s.sku, ...more } },
+      `mutation($data: UpdateProductInput!) { product_update(data: $data) { request_id product { id } } }`);
+    const err = mutationError(d, 'product_update'); if (err) throw new Error(err);
   }
   if (renamed) {
     // ShipHero can't change a product's SKU code: the new code is its own product there. Stock stays on the old code
@@ -495,6 +524,7 @@ async function runSync(source: string, full = false) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method === 'GET') return photo(req);
   const body = await req.json().catch(() => ({}));
   const action = body.action ?? 'sync';
 
