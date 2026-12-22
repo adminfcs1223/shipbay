@@ -164,33 +164,23 @@ function Receive({ ctx, start }) {
   const acct = ctx.client.id;
   const [pos, setPos] = useState(null); const [po, setPo] = useState(null); const [shelf, setShelf] = useState(null);
   const [flash, setFlash] = useState(null); const [qty, setQty] = useState(''); const [over, setOver] = useState(null); const [closing, setClosing] = useState(null);
-  const [looking, setLooking] = useState(false); const c = useCommit();
+  const c = useCommit();
   const load = useCallback(async () => { try { const r = await call('pos', { account: acct }); setPos(r.pos); return r.pos; } catch (e) { setFlash({ kind: 'bad', title: e.message }); setPos([]); return []; } }, [acct]);
   useEffect(() => { setPo(null); setShelf(null); setFlash(null); load().then((list) => { if (start?.po) { const p = list.find((x) => x.id === start.po); if (p) setPo(p); } }); }, [acct, load, start?.po]);
 
-  const receive = async (sku, n, code, force) => {
-    try {
-      const r = await c.run('receive', { account: acct, po_id: po.id, sku, qty: n, location_id: shelf.id, location: shelf.name, code, force: !!force });
-      setPo(r.po); setQty(''); beep(true);
-      const line = r.po.lines.find((l) => l.sku.toLowerCase() === sku.toLowerCase());
-      setFlash({ kind: 'ok', big: `+${num(n)}`, image: r.product?.image || null, title: `${line?.name || sku} onto ${shelf.name}`, text: `${num(line?.received)} of ${num(line?.expected)} received on this delivery`, logId: r.log?.id });
-    } catch (e) {
-      beep(false);
-      if (e.data?.over) setOver({ sku, n, code, ...e.data });
-      else setFlash({ kind: 'bad', title: e.message, text: e.data?.offline ? 'Press Try again. It will not count twice.' : undefined });
-    }
+  const applied = (r) => {
+    if (r.kind === 'location') { setShelf(r.location); beep(true); setFlash({ kind: 'ok', title: `Shelf ${r.location.name}`, text: 'Now scan the cartons going onto it.' }); return; }
+    setPo(r.po); setQty(''); beep(true);
+    setFlash({ kind: 'ok', big: `+${num(r.qty)}`, title: `${r.name || r.sku} onto ${r.location.name}`, text: `${num(r.received)} of ${num(r.expected)} received on this delivery`, logId: r.log?.id });
   };
-  const onScan = async (code) => {
-    setLooking(true);
-    try {
-      const r = await call('scan', { account: acct, code });
-      if (r.kind === 'location') { setShelf(r.location); beep(true); setFlash({ kind: 'ok', title: `Shelf ${r.location.name}`, text: 'Now scan the cartons going onto it.' }); return; }
-      if (!shelf) { beep(false); setFlash({ kind: 'warn', title: 'Scan the shelf first', text: 'Scan the shelf label, or tap the shelf button, then scan this carton again.' }); return; }
-      if (!po.lines.some((l) => l.sku.toLowerCase() === r.product.sku.toLowerCase())) { beep(false); setFlash({ kind: 'bad', image: r.product.image, title: `${r.product.name} is not on this delivery`, text: `${po.number} expects: ${po.lines.map((l) => l.sku).join(', ')}` }); return; }
-      const n = Number(qty) > 0 ? Math.round(Number(qty)) : r.qty;
-      setLooking(false); await receive(r.product.sku, n, code);
-    } catch (e) { beep(false); setFlash({ kind: 'bad', title: e.message, text: e.data?.unknown ? 'Set the carton code on the product in Products, then scan again.' : undefined }); }
-    finally { setLooking(false); }
+  const onScan = async (code, force, typed) => {
+    try { applied(await c.run('quick', { account: acct, mode: 'receive', code, qty: (typed ?? qty) || undefined, shelf, po_id: po.id, force: !!force })); }
+    catch (e) {
+      beep(false);
+      if (e.data?.need_shelf) setFlash({ kind: 'warn', title: 'Scan the shelf first', text: 'Scan the shelf label, or tap the shelf button, then scan this carton again.' });
+      else if (e.data?.over) setOver({ code, typed: typed ?? qty, sku: e.data.sku, n: e.data.qty, expected: e.data.expected, received: e.data.received });
+      else setFlash({ kind: 'bad', title: e.message, text: e.data?.offline ? 'Press Try again. It will not count twice.' : e.data?.unknown ? 'Set the carton code on the product in Products, then scan again.' : undefined });
+    }
   };
   const undo = async (id) => { try { await call('undo', { account: acct, log_id: id }); const list = await load(); setPo(list.find((x) => x.id === po.id) || po); setFlash({ kind: 'warn', title: 'Undone', text: 'That scan was taken back off the delivery and off the shelf.' }); } catch (e) { setFlash({ kind: 'bad', title: e.message }); } };
   const close = async () => {
@@ -219,9 +209,9 @@ function Receive({ ctx, start }) {
         <div className="row wrap"><ShelfChip shelf={shelf} locations={ctx.locations} onPick={setShelf} need />
           <button className="btn dark" onClick={() => setClosing({ cartons: '', pallets: '', bill: !ctx.client.test })} data-testid="close-po">Close delivery</button></div>
       </div>
-      <ScanBox onScan={onScan} busy={looking || c.busy} disabled={!!c.stuck} placeholder={shelf ? 'Scan a carton' : 'Scan the shelf label first'} hint="Each carton scan counts its full carton" />
+      <ScanBox onScan={(code) => onScan(code)} busy={c.busy} disabled={!!c.stuck} placeholder={shelf ? 'Scan a carton' : 'Scan the shelf label first'} hint="Each carton scan counts its full carton" />
       <div className="row wrap"><label className="field" style={{ width: 240 }}>Part carton? Type its count, then scan it<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} placeholder="Full carton" data-testid="qty" /></label></div>
-      {c.stuck && <div className="flash warn"><div className="grow"><div className="t">No connection</div><div className="muted">The last scan may not have gone through.</div></div><button className="btn primary" onClick={() => c.retry().then((r) => { setPo(r.po); setFlash({ kind: 'ok', title: 'Sent', logId: r.log?.id }); }).catch((e) => setFlash({ kind: 'bad', title: e.message }))}>Try again</button></div>}
+      {c.stuck && <div className="flash warn"><div className="grow"><div className="t">No connection</div><div className="muted">The last scan may not have gone through.</div></div><button className="btn primary" onClick={() => c.retry().then(applied).catch((e) => setFlash({ kind: 'bad', title: e.message }))}>Try again</button></div>}
       <Flash f={flash} onUndo={undo} />
       <div className="card">
         <table><thead><tr><th>Product</th><th className="n">Expected</th><th className="n">Received</th><th className="n">Left</th><th /></tr></thead>
@@ -229,7 +219,7 @@ function Receive({ ctx, start }) {
             <tr key={l.id}><td><div className="strong">{l.name || l.sku}</div><div className="muted small">{l.sku}</div></td><td className="n">{num(l.expected)}</td><td className="n strong">{num(l.received)}</td><td className="n">{num(Math.max(0, l.expected - l.received))}</td>
               <td style={{ width: 180 }}><div className={`bar${l.received > l.expected ? ' over' : ''}`}><i style={{ width: `${Math.min(100, l.expected ? (l.received / l.expected) * 100 : 0)}%` }} /></div></td></tr>))}</tbody></table>
       </div>
-      {over && <Modal title="More than expected" onClose={() => setOver(null)} foot={<><button className="btn" onClick={() => setOver(null)} data-testid="over-cancel">Do not count it</button><button className="btn primary" onClick={() => { const o = over; setOver(null); receive(o.sku, o.n, o.code, true); }}>Count it anyway</button></>}>
+      {over && <Modal title="More than expected" onClose={() => setOver(null)} foot={<><button className="btn" onClick={() => setOver(null)} data-testid="over-cancel">Do not count it</button><button className="btn primary" onClick={() => { const o = over; setOver(null); onScan(o.code, true, o.typed); }}>Count it anyway</button></>}>
         <div>This delivery expects <b>{num(over.expected)}</b> of {over.sku} and already has <b>{num(over.received)}</b>. This scan of {num(over.n)} would make <b>{num(over.received + over.n)}</b>.</div>
         <div className="muted">If this carton was already scanned, do not count it.</div></Modal>}
       {closing && <Modal title={`Close ${po.number}`} onClose={() => setClosing(null)} foot={<><button className="btn" onClick={() => setClosing(null)}>Not yet</button><button className="btn primary" onClick={close} disabled={c.busy} data-testid="close-confirm">Close delivery</button></>}>
@@ -245,39 +235,28 @@ function Receive({ ctx, start }) {
 function ScanOut({ ctx }) {
   const acct = ctx.client.id;
   const [mode, setMode] = useState('scan_out'); const [shelf, setShelf] = useState(null); const [flash, setFlash] = useState(null); const [qty, setQty] = useState('');
-  const [pick, setPick] = useState(null); const [looking, setLooking] = useState(false); const [recent, setRecent] = useState([]); const c = useCommit();
+  const [pick, setPick] = useState(null); const [recent, setRecent] = useState([]); const c = useCommit();
   useEffect(() => { setShelf(null); setFlash(null); setRecent([]); }, [acct]);
   const out = mode === 'scan_out';
-  const commit = async (p, n, loc, code) => {
-    try {
-      const r = await c.run(mode, { account: acct, sku: p.sku, qty: n, location_id: loc.id, location: loc.name, code });
-      beep(true); setQty('');
-      const left = r.product?.locations.find((l) => l.id === loc.id)?.qty ?? 0;
-      setFlash({ kind: 'ok', big: `${out ? '−' : '+'}${num(n)}`, image: p.image || null, title: `${p.name} ${out ? 'off' : 'back onto'} ${loc.name}`, text: `${num(left)} left on ${loc.name} · ${num(r.product?.on_hand)} in the building`, logId: r.log?.id });
-      setRecent((x) => [{ id: r.log?.id, at: new Date().toISOString(), action: mode, sku: p.sku, qty: n, location: loc.name, user_name: ctx.user, status: 'done' }, ...x].slice(0, 12));
-    } catch (e) { beep(false); setFlash({ kind: 'bad', title: e.message, text: e.data?.offline ? 'Press Try again. It will not count twice.' : undefined }); }
+  const applied = (r) => {
+    if (r.kind === 'location') { setShelf(r.location); beep(true); setFlash({ kind: 'ok', title: `Shelf ${r.location.name}`, text: out ? 'Now scan the carton you are opening.' : 'Now scan what is going back.' }); return; }
+    beep(true); setQty(''); const p = r.product; const left = p.locations.find((l) => l.id === r.location.id)?.qty ?? 0;
+    setFlash({ kind: 'ok', big: `${out ? '−' : '+'}${num(r.qty)}`, image: p.image || null, title: `${p.name} ${out ? 'off' : 'back onto'} ${r.location.name}`, text: `${num(left)} left on ${r.location.name} · ${num(p.on_hand)} in the building`, logId: r.log?.id });
+    setRecent((x) => [{ id: r.log?.id, at: new Date().toISOString(), action: mode, sku: p.sku, qty: r.qty, location: r.location.name, user_name: ctx.user, status: 'done' }, ...x].slice(0, 12));
   };
-  const onScan = async (code) => {
-    setLooking(true);
+  const onScan = async (code, useShelf, typed) => {
     try {
-      const r = await call('scan', { account: acct, code });
-      if (r.kind === 'location') { setShelf(r.location); beep(true); setFlash({ kind: 'ok', title: `Shelf ${r.location.name}`, text: out ? 'Now scan the carton you are opening.' : 'Now scan what is going back.' }); return; }
-      const p = r.product; const n = Number(qty) > 0 ? Math.round(Number(qty)) : r.qty;
-      const here = p.locations.filter((l) => l.qty > 0);
-      setLooking(false);
-      if (out) {
-        if (!here.length) { beep(false); setFlash({ kind: 'bad', image: p.image, title: `No ${p.name} in stock`, text: 'ShipHero shows none on any shelf, so there is nothing to take off.' }); return; }
-        const onShelf = shelf && here.find((l) => l.id === shelf.id);
-        if (onShelf) return commit(p, n, onShelf, code);
-        if (here.length === 1) return commit(p, n, here[0], code);
-        beep(true); setPick({ p, n, code, list: here, note: shelf ? `None of it is on ${shelf.name}.` : undefined });
-      } else {
-        if (shelf) return commit(p, n, shelf, code);
-        if (here.length === 1) return commit(p, n, here[0], code);
-        setPick({ p, n, code, list: here.length ? here : ctx.locations });
+      const r = await c.run('quick', { account: acct, mode, code, qty: (typed ?? qty) || undefined, shelf: useShelf || shelf });
+      if (r.kind === 'location' && pick) { // a shelf scanned while "which shelf?" is open answers it
+        const x = pick; setPick(null);
+        if (!out || x.list.some((l) => l.id === r.location.id)) return onScan(x.code, r.location, x.typed);
+        beep(false); setFlash({ kind: 'bad', title: `None of it is on ${r.location.name}` }); return;
       }
-    } catch (e) { beep(false); setFlash({ kind: 'bad', title: e.message, text: e.data?.unknown ? 'Set the carton code on the product in Products, then scan again.' : undefined }); }
-    finally { setLooking(false); }
+      applied(r);
+    } catch (e) {
+      if (e.data && 'choose' in e.data) { beep(true); setPick({ code, typed: typed ?? qty, n: e.data.qty, p: e.data.product, list: e.data.choose || ctx.locations, note: e.data.error !== 'Which shelf?' ? e.data.error : undefined }); return; }
+      beep(false); setFlash({ kind: 'bad', title: e.message, text: e.data?.offline ? 'Press Try again. It will not count twice.' : e.data?.unknown ? 'Set the carton code on the product in Products, then scan again.' : undefined });
+    }
   };
   const undo = async (id) => { try { await call('undo', { account: acct, log_id: id }); setRecent((x) => x.map((l) => (l.id === id ? { ...l, undone_at: new Date().toISOString() } : l))); setFlash({ kind: 'warn', title: 'Undone', text: 'Stock is back where it was.' }); } catch (e) { setFlash({ kind: 'bad', title: e.message }); } };
   return (
@@ -286,12 +265,12 @@ function ScanOut({ ctx }) {
         <div className="seg"><button className={out ? 'on' : ''} onClick={() => { setMode('scan_out'); setFlash(null); }}>Scan out</button><button className={!out ? 'on' : ''} onClick={() => { setMode('put_back'); setFlash(null); }} data-testid="mode-back">Put back</button></div>
         <ShelfChip shelf={shelf} locations={ctx.locations} onPick={setShelf} />
       </div>
-      <ScanBox onScan={onScan} busy={looking || c.busy} disabled={!!c.stuck} placeholder={out ? 'Scan the carton you are opening' : 'Scan what is going back'} hint={out ? 'One scan takes the whole carton off stock' : 'One scan puts a whole carton back'} />
+      <ScanBox onScan={(code) => onScan(code)} busy={c.busy} disabled={!!c.stuck} placeholder={out ? 'Scan the carton you are opening' : 'Scan what is going back'} hint={out ? 'One scan takes the whole carton off stock' : 'One scan puts a whole carton back'} />
       <div className="row wrap"><label className="field" style={{ width: 240 }}>Not a full carton? Type the count, then scan<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} placeholder="Full carton" data-testid="qty" /></label></div>
-      {c.stuck && <div className="flash warn"><div className="grow"><div className="t">No connection</div><div className="muted">The last scan may not have gone through.</div></div><button className="btn primary" onClick={() => c.retry().then((r) => setFlash({ kind: 'ok', title: 'Sent', logId: r.log?.id })).catch((e) => setFlash({ kind: 'bad', title: e.message }))}>Try again</button></div>}
+      {c.stuck && <div className="flash warn"><div className="grow"><div className="t">No connection</div><div className="muted">The last scan may not have gone through.</div></div><button className="btn primary" onClick={() => c.retry().then(applied).catch((e) => setFlash({ kind: 'bad', title: e.message }))}>Try again</button></div>}
       <Flash f={flash} onUndo={undo} />
       {recent.length > 0 && <div className="card"><div className="head"><h3>This session</h3></div><LogTable rows={recent} onUndo={undo} /></div>}
-      {pick && <LocPicker title={`${out ? 'Take' : 'Put'} ${num(pick.n)} ${pick.p.name} ${out ? 'off' : 'onto'} which shelf?`} note={pick.note} locations={pick.list} onPick={(l) => { const x = pick; setPick(null); commit(x.p, x.n, l, x.code); }} onClose={() => setPick(null)} />}
+      {pick && <LocPicker title={`${out ? 'Take' : 'Put'} ${num(pick.n)} ${pick.p.name} ${out ? 'off' : 'onto'} which shelf?`} note={pick.note} locations={pick.list} onPick={(l) => { const x = pick; setPick(null); onScan(x.code, l, x.typed); }} onClose={() => setPick(null)} />}
     </div>
   );
 }

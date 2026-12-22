@@ -175,8 +175,7 @@ async function drops(account: string) {
   const out = [];
   for (const d of ds || []) {
     const kit = await product(account, d.sku);
-    const parts = [];
-    for (const k of kit?.parts || []) { const p = await product(account, k.sku); parts.push({ sku: k.sku, name: p?.name || k.sku, per: k.qty, on_hand: p?.on_hand ?? 0, image: p?.image || null }); }
+    const parts = await Promise.all((kit?.parts || []).map(async (k: any) => { const p = await product(account, k.sku); return { sku: k.sku, name: p?.name || k.sku, per: k.qty, on_hand: p?.on_hand ?? 0, image: p?.image || null }; }));
     out.push({ id: d.id, label: d.label, order_number: d.order_number, sku: d.sku, qty: d.qty, packed: packed[d.id] || 0, parts });
   }
   return out;
@@ -219,10 +218,62 @@ async function handle(req: Request): Promise<Response> {
       if (loc) return json({ ok: true, kind: 'location', location: loc });
       throw new Stop(`"${code}" is not a carton, a product or a shelf for ${a.name}.`, { unknown: true });
     }
+    case 'quick': {
+      // One scan, one call: work out what the code is and, when nothing is unclear, make the change straight away.
+      const a = need(); const code = String(b.code || '').trim(); const mode = String(b.mode || ''); if (!code) throw new Stop('Nothing scanned.');
+      if (!['receive', 'scan_out', 'put_back'].includes(mode)) throw new Stop('Unknown scan mode.');
+      const { data: hit } = await admin.from('wms_codes').select('sku, qty, kind').eq('account', a.id).eq('code', norm(code)).maybeSingle();
+      let p: any = null; let sku = hit?.sku as string; let n = (hit?.qty as number) || 1; let kind = (hit?.kind as string) || 'unit';
+      if (!hit) {
+        const [pp, loc] = await Promise.all([product(a.id, code), locationByName(code)]);
+        if (!pp && loc) return json({ ok: true, kind: 'location', location: loc });
+        if (!pp) throw new Stop(`"${code}" is not a carton, a product or a shelf for ${a.name}.`, { unknown: true });
+        p = pp; sku = pp.sku; const c = pp.cases.find((x: any) => norm(x.barcode) === norm(code)); n = c ? c.qty : 1; kind = c ? 'case' : 'unit';
+      }
+      const typed = Number(b.qty) > 0; if (typed) n = posInt(b.qty);
+      const shelf = b.shelf?.id ? { id: String(b.shelf.id), name: String(b.shelf.name || '') } : null;
+      if (mode === 'receive') {
+        if (!b.po_id) throw new Stop('Pick the delivery first.');
+        if (!shelf) return json({ ok: false, need_shelf: true, error: 'Scan the shelf first.' });
+        const po = await poGet(b.po_id); const line = po.lines.find((l: any) => norm(l.sku) === norm(sku));
+        if (po.status !== 'pending') throw new Stop(`${po.number} is ${po.status}. Reopen it in ShipHero to receive more.`);
+        if (!line) throw new Stop(`${sku} is not on ${po.number}. It expects: ${po.lines.map((l: any) => l.sku).join(', ')}.`, { wrong_po: true });
+        if (line.received + n > line.expected && !b.force) return json({ ok: false, over: true, sku: line.sku, expected: line.expected, received: line.received, qty: n, error: `That would make ${line.received + n} of ${line.expected}.` });
+        let after = po;
+        const r = await run(who, b.key, { account: a.id, action: 'receive', sku: line.sku, qty: n, location: shelf.name, location_id: shelf.id, po_id: b.po_id, ref: po.number, code }, async () => {
+          after = await poBump(b.po_id, line.sku, n);
+          try { await invChange('inventory_add', a.id, line.sku, n, shelf.id, `Received on ${po.number} (WMS, ${who.name})`); }
+          catch (e) { await poBump(b.po_id, line.sku, -n); throw e; }
+          const l2 = after.lines.find((l: any) => norm(l.sku) === norm(sku));
+          return { received: l2?.received, expected: l2?.expected };
+        });
+        if (r.repeat) after = await poGet(b.po_id);
+        return json({ ok: true, kind, qty: n, sku: line.sku, name: line.name, location: shelf, ...r, po: after });
+      }
+      p ||= await product(a.id, sku);
+      const live = p?.cases.find((x: any) => norm(x.barcode) === norm(code));
+      if (!p || (kind === 'case' && !live)) { await admin.from('wms_codes').delete().eq('account', a.id).eq('code', norm(code)); throw new Stop(`"${code}" is no longer a carton code${p ? ` for ${p.sku}` : ''}.`, { unknown: true }); }
+      if (live && !typed) n = live.qty; // the live carton quantity wins over a saved one
+      const here = p.locations.filter((l: any) => l.qty > 0); const out = mode === 'scan_out'; let loc: any = null;
+      if (out) {
+        if (!here.length) throw new Stop(`No ${p.name} in stock. ShipHero shows none on any shelf.`, { empty: true });
+        loc = (shelf && here.find((l: any) => l.id === shelf.id)) || (here.length === 1 && !shelf ? here[0] : null);
+        if (!loc) return json({ ok: false, choose: here, qty: n, product: p, error: shelf ? `None of it is on ${shelf.name}.` : 'Which shelf?' });
+        if (loc.qty < n) throw new Stop(`${loc.name} only has ${loc.qty} of ${p.name}. It cannot give ${n}.`, { short: true });
+      } else {
+        loc = shelf || (here.length === 1 ? here[0] : null);
+        if (!loc) return json({ ok: false, choose: here.length ? here : null, qty: n, product: p, error: 'Which shelf?' });
+      }
+      const r = await run(who, b.key, { account: a.id, action: mode, sku: p.sku, qty: n, location: loc.name, location_id: loc.id, code }, async () => { await invChange(out ? 'inventory_remove' : 'inventory_add', a.id, p.sku, n, loc.id, `${out ? 'Carton scanned out' : 'Put back'} (WMS, ${who.name})`); return {}; });
+      if (!r.repeat) { const d = out ? -n : n; const locs = p.locations.map((l: any) => (l.id === loc.id ? { ...l, qty: l.qty + d } : l)); if (!locs.some((l: any) => l.id === loc.id)) locs.push({ id: loc.id, name: loc.name, qty: n }); p = { ...p, locations: locs.filter((l: any) => l.qty !== 0), on_hand: p.on_hand + d }; }
+      return json({ ok: true, kind, qty: n, location: { id: loc.id, name: loc.name }, product: p, ...r });
+    }
     case 'pos': {
       const a = need();
       const d = await sh(`query($c: String, $s: String) { purchase_orders(customer_account_id: $c, fulfillment_status: $s) { data(first: 40) { edges { node { ${PO_FIELDS} } } } } }`, { c: a.id, s: b.closed ? 'closed' : 'pending' });
-      return json({ ok: true, pos: d.purchase_orders.data.edges.map((e: any) => poShape(e.node)).sort((x: any, y: any) => String(y.date || '').localeCompare(String(x.date || ''))) });
+      const pos = d.purchase_orders.data.edges.map((e: any) => poShape(e.node)).sort((x: any, y: any) => String(y.date || '').localeCompare(String(x.date || '')));
+      if (!b.closed) { const skus = [...new Set(pos.flatMap((p: any) => p.lines.map((l: any) => l.sku as string)))].slice(0, 15); await Promise.all(skus.map((s) => product(a.id, s as string).catch(() => null))); } // fresh carton codes for what is about to be received
+      return json({ ok: true, pos });
     }
     case 'receive': {
       const a = need(); const qty = posInt(b.qty); const sku = String(b.sku || '');
