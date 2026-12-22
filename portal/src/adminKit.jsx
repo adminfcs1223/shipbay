@@ -8,6 +8,9 @@ export const isWaiting = (r) => !r.approved_at && ['expected', 'in_transit'].inc
 export const many = (n, word) => `${num(n)} ${word}${Number(n) === 1 ? '' : 's'}`;
 
 // Both only touch a delivery that is still waiting, so a second tap or a second admin cannot confirm or decline it twice.
+// A delivery still open with some of it already counted in: part of it has arrived.
+export const partlyIn = (r) => ['expected', 'in_transit'].includes(r.status) && (r.inbound_lines || []).some((l) => Number(l.qty_received) > 0);
+
 export const confirmDelivery = (me, id) => supabase.from('inbound_shipments')
   .update({ approved_at: new Date().toISOString(), approved_by: me.id, approved_by_name: me.full_name || me.email })
   .eq('id', id).is('approved_at', null).in('status', ['expected', 'in_transit']).select('id');
@@ -89,7 +92,7 @@ export function useAdminBoard(rep = null) {
     const [o, w, inb, docs, lists, ord, lv, sk, pr, pf] = await Promise.all([
       supabase.from('orgs').select('id, name, status, client_portal_v2').neq('status', 'churned').order('name'),
       supabase.from('inbound_shipments').select(WAITING_COLS).is('approved_at', null).in('status', ['expected', 'in_transit']).order('expected_at').limit(200),
-      supabase.from('inbound_shipments').select('id, org_id, reference, status, expected_at, pallets, cartons, approved_at, created_at, created_by').order('created_at', { ascending: false }).limit(40),
+      supabase.from('inbound_shipments').select('id, org_id, reference, status, expected_at, pallets, cartons, approved_at, created_at, created_by, inbound_lines(qty_received)').order('created_at', { ascending: false }).limit(40),
       supabase.from('documents').select('id, org_id, kind, title, status, for_signature, uploaded_by, created_at').order('created_at', { ascending: false }).limit(80),
       supabase.from('inventory_lists').select('*').neq('status', 'replaced').order('submitted_at', { ascending: false }).limit(40),
       allRows(() => supabase.from('v_orders_queue').select('id, org_id, status, source').in('status', ['new', 'picked', 'packed', 'on_hold', 'backordered']).order('id')),

@@ -2,7 +2,7 @@
 // deliveries to confirm, because nothing a client sends reaches the warehouse schedule until ShipBay confirms it.
 import { useState } from 'react';
 import { num, dayLong } from '../clientKit';
-import { useAdminBoard, ToConfirm, isWaiting, many } from '../adminKit';
+import { useAdminBoard, ToConfirm, isWaiting, many, partlyIn } from '../adminKit';
 import { ListReviewModal } from '../InventoryList';
 
 const INBOUND = { expected: ['Confirmed', 'ok'], in_transit: ['On its way', 'ok'], received: ['Delivered', 'ok'], discrepancy: ['Delivered with a difference', 'bad'], cancelled: ['Declined or cancelled', 'muted'] };
@@ -20,7 +20,7 @@ export default function AdminHome({ me, openClient }) {
   // What clients sent in themselves, newest first: deliveries and purchase orders, documents, inventory lists.
   const sent = [
     ...b.recentInbound.filter((r) => b.clientIds.has(r.created_by)).map((r) => ({ key: `i${r.id}`, at: r.created_at, org: r.org_id, by: r.created_by, kind: /^PO /.test(r.reference || '') ? 'Purchase order' : 'Shipment',
-      what: [r.reference, r.expected_at && `arrives ${dayLong(r.expected_at)}`, r.pallets && many(r.pallets, 'pallet'), r.cartons && many(r.cartons, 'carton')].filter(Boolean).join(' · '), pill: isWaiting(r) ? ['To confirm', 'warn'] : INBOUND[r.status] || [r.status, 'muted'], page: 'home' })),
+      what: [r.reference, r.expected_at && `arrives ${dayLong(r.expected_at)}`, r.pallets && many(r.pallets, 'pallet'), r.cartons && many(r.cartons, 'carton')].filter(Boolean).join(' · '), pill: isWaiting(r) ? ['To confirm', 'warn'] : partlyIn(r) ? ['Partially delivered', 'warn'] : INBOUND[r.status] || [r.status, 'muted'], page: 'home' })),
     ...b.docs.filter((d) => b.clientIds.has(d.uploaded_by) && d.kind !== 'sku_catalog').map((d) => ({ key: `d${d.id}`, at: d.created_at, org: d.org_id, by: d.uploaded_by, kind: 'Document', what: String(d.title || '').replace(/ — .*$/, ''), pill: DOC[d.status] || ['On file', 'ok'], page: 'documents' })),
     ...b.lists.map((l) => ({ key: `l${l.id}`, at: l.submitted_at, org: l.org_id, byName: l.submitted_by_name, kind: 'Inventory list', what: `${many(l.products, 'product')} · ${many(l.units, 'unit')}`, pill: LIST[l.status] || [l.status, 'muted'], page: 'products', list: l.status === 'pending' ? l : null })),
   ].sort((x, y) => (new Date(y.at).getTime() || 0) - (new Date(x.at).getTime() || 0)).slice(0, 20);

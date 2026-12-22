@@ -7,7 +7,7 @@ import { pct, ACCURACY_AUDIT } from '../accuracy';
 import { ToConfirm, isWaiting } from '../adminKit';
 
 const INBOUND = { expected: ['Confirmed', 'muted'], in_transit: ['On its way', 'warn'], received: ['Delivered', 'ok'], discrepancy: ['Delivered with a difference', 'bad'], cancelled: ['Cancelled', 'muted'] };
-const inboundPill = (r) => (!r.approved_at && ['expected', 'in_transit'].includes(r.status) ? ['Waiting for ShipBay to confirm', 'warn'] : INBOUND[r.status] || [r.status, 'muted']);
+const inboundPill = (r) => (!r.approved_at && ['expected', 'in_transit'].includes(r.status) ? ['Waiting for ShipBay to confirm', 'warn'] : ['expected', 'in_transit'].includes(r.status) && (r.inbound_lines || []).some((l) => Number(l.qty_received) > 0) ? ['Partially delivered', 'warn'] : INBOUND[r.status] || [r.status, 'muted']);
 const MOVE = { adjust: 'Count updated', receive: 'Received', pick: 'Picked for an order', transfer: 'Moved in the warehouse' };
 
 export default function ClientDash({ me, go }) {
@@ -20,7 +20,7 @@ export default function ClientDash({ me, go }) {
       supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
       supabase.from('skus').select('id, image_url, units_per_case, kind, is_kit').eq('org_id', org),
-      supabase.from('inbound_shipments').select(`id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at${me.admin ? ', org_id, notes, created_by, inbound_lines(qty_expected, skus(sku, name))' : ''}`).eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
+      supabase.from('inbound_shipments').select(`id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, created_at, inbound_lines(qty_expected, qty_received${me.admin ? ', skus(sku, name)' : ''})${me.admin ? ', org_id, notes, created_by' : ''}`).eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
       supabase.from('inventory_moves').select('id, sku_id, qty, reason, created_at').eq('org_id', org).order('created_at', { ascending: false }).limit(8),
       supabase.from('wms_pick_problems').select('id').eq('org_id', org).is('resolved_at', null).limit(100),
       supabase.from('returns').select('id').eq('org_id', org).in('status', ['received', 'inspected']).is('disposition', null).limit(500),
