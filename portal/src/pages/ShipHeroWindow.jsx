@@ -3,12 +3,12 @@
 // load it in a frame on any other site (checked 2026-12-19). This screen opens it in its own tab instead.
 import { supabase } from '../lib';
 
-export const WMS_URL = import.meta.env.VITE_WMS_URL || 'https://wms.shipbay3pl.com';
+export const WMS_URL = import.meta.env.VITE_WMS_URL || 'https://wmsshipbay.netlify.app' /* wms.shipbay3pl.com has no DNS record yet (2026-12-22) */;
 // Opens the warehouse screens already signed in: the session rides in the address fragment (never the query string), as auth. does for the dashboard.
 async function openWms() {
   const { data: { session } } = await supabase.auth.getSession();
   const p = session ? `#${new URLSearchParams({ sb_at: session.access_token, sb_rt: session.refresh_token })}` : '';
-  window.open(`${WMS_URL}/${p}`, '_blank', 'noopener');
+  window.open(`${WMS_URL}/${p}`, '_blank');
 }
 export const SHIPHERO_URL = import.meta.env.VITE_SHIPHERO_URL || 'https://app.shiphero.com';
 export default function ShipHeroWindow() {
