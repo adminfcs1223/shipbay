@@ -8,7 +8,7 @@ export function useStationLock(supabase, on) {
   const busyAt = useRef(0); const sentAt = useRef(0);
   const check = useCallback(async () => { const { data, error } = await supabase.rpc('station_state'); setState(error || !data ? { open: false, has_pin: true, lock_after_min: 10, offline: true } : data); }, [supabase]);
   const lock = useCallback(async () => { setState((s) => ({ ...(s || {}), open: false })); await supabase.rpc('station_lock'); }, [supabase]);
-  const opened = useCallback((r) => { busyAt.current = sentAt.current = Date.now(); setState((s) => ({ ...(s || {}), has_pin: true, open: true, lock_after_min: r.lock_after_min })); }, []);
+  const opened = useCallback((r) => { busyAt.current = sentAt.current = Date.now(); setState((s) => ({ ...(s || {}), ...r, has_pin: true, open: true })); }, []);
   useEffect(() => { if (on) check(); else setState(null); }, [on, check]);
   const open = !!state?.open; const mins = state?.lock_after_min || 10;
   useEffect(() => {
@@ -45,8 +45,8 @@ export function LockScreen({ supabase, name, logo, state, onOpen, onRetry, onSig
       <form className="lockcard" onSubmit={submit}>
         <img src={logo} alt="ShipBay" />
         <h2>{name}</h2>
-        {state?.has_pin === false ? <p>No PIN has been set for this station yet. An admin sets it under Admin, Staff &amp; access.</p> : <>
-          <p>Enter the PIN to open this screen.</p>
+        {state?.has_pin === false ? <p>Nobody has a PIN for this station yet. An admin adds people under Admin, Prep stations.</p> : <>
+          <p>Enter your PIN to open this screen.</p>
           <input ref={ref} className="lockpin" type="password" inputMode="numeric" autoComplete="off" aria-label="PIN" value={pin} onChange={(e) => { setPin(e.target.value.slice(0, 40)); setErr(''); }} disabled={busy} data-testid="pin" />
           <div className="lockkeys">{['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => <button type="button" key={k} onClick={() => key(k)}>{k}</button>)}
             <button type="button" onClick={() => key('back')} aria-label="Delete the last digit">⌫</button><button type="button" onClick={() => key('0')}>0</button><button className="go" disabled={busy} data-testid="unlock">Open</button></div></>}

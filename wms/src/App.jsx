@@ -127,7 +127,7 @@ function Today({ ctx, go }) {
         {d.pos.length ? (
           <table><thead><tr><th>Delivery</th><th>What</th><th className="n">Received</th><th /></tr></thead>
             <tbody>{d.pos.map((p) => { const e = p.lines.reduce((s, l) => s + l.expected, 0), r = p.lines.reduce((s, l) => s + l.received, 0); return (
-              <tr key={p.id} className="click" onClick={() => go('receive', { po: p.id })}>
+              <tr key={p.id} className={ctx.can('receive') ? 'click' : ''} onClick={() => ctx.can('receive') && go('receive', { po: p.id })}>
                 <td className="strong">{p.number}</td><td className="muted">{p.lines.map((l) => l.name || l.sku).slice(0, 3).join(', ')}{p.lines.length > 3 ? ` +${p.lines.length - 3}` : ''}</td>
                 <td className="n">{num(r)} of {num(e)}</td><td style={{ width: 160 }}><div className="bar"><i style={{ width: `${Math.min(100, e ? (r / e) * 100 : 0)}%` }} /></div></td>
               </tr>); })}</tbody></table>
@@ -135,9 +135,9 @@ function Today({ ctx, go }) {
       </div>
       {d.drops.length > 0 && (
         <div className="card">
-          <div className="head"><h3>Drops being packed</h3><button className="linkbtn" onClick={() => go('pack')}>Open Pack</button></div>
+          <div className="head"><h3>Drops being packed</h3>{ctx.can('pack') && <button className="linkbtn" onClick={() => go('pack')}>Open Pack</button>}</div>
           <table><tbody>{d.drops.map((x) => (
-            <tr key={x.id} className="click" onClick={() => go('pack')}><td className="strong">{x.label}</td><td className="n">{num(x.packed)} of {num(x.qty)} boxes</td>
+            <tr key={x.id} className={ctx.can('pack') ? 'click' : ''} onClick={() => ctx.can('pack') && go('pack')}><td className="strong">{x.label}</td><td className="n">{num(x.packed)} of {num(x.qty)} boxes</td>
               <td style={{ width: 200 }}><div className="bar"><i style={{ width: `${Math.min(100, (x.packed / x.qty) * 100)}%` }} /></div></td></tr>))}</tbody></table>
         </div>
       )}
@@ -155,7 +155,7 @@ function LogTable({ rows, onUndo }) {
         <tr key={l.id} className={l.undone_at ? 'undone' : ''}>
           <td className="muted">{when(l.at)}</td><td className="strong">{ACTION[l.action] || l.action}{l.status === 'failed' && <> <span className="pill bad">did not go through</span></>}</td>
           <td>{l.sku || l.ref}</td><td className="n">{l.qty != null ? num(l.qty) : ''}</td><td>{l.location || l.ref || ''}</td><td className="muted">{l.user_name}</td>
-          {onUndo && <td className="n">{l.status === 'done' && !l.undone_at && l.action !== 'po_close' ? <button className="btn sm" onClick={() => onUndo(l.id)}>Undo</button> : l.undone_at ? <span className="pill muted">undone</span> : null}</td>}
+          {onUndo && <td className="n">{l.status === 'done' && !l.undone_at && l.action !== 'po_close' && l.can_undo !== false ? <button className="btn sm" onClick={() => onUndo(l.id)}>Undo</button> : l.undone_at ? <span className="pill muted">undone</span> : null}</td>}
         </tr>))}</tbody></table>
   );
 }
@@ -208,7 +208,7 @@ function Receive({ ctx, start }) {
       <div className="row wrap between">
         <div className="row wrap"><button className="btn sm" onClick={() => { setPo(null); setFlash(null); load(); }}>All deliveries</button><h2>{po.number}</h2><span className={`pill ${got >= total ? 'ok' : 'warn'}`}>{num(got)} of {num(total)}</span></div>
         <div className="row wrap"><ShelfChip shelf={shelf} locations={ctx.locations} onPick={setShelf} need />
-          {!ctx.station && <button className="btn dark" onClick={() => setClosing({ cartons: '', pallets: '', bill: !ctx.client.test })} data-testid="close-po">Close delivery</button>}</div>
+          {ctx.can('close') && <button className="btn dark" onClick={() => setClosing({ cartons: '', pallets: '', bill: !ctx.client.test })} data-testid="close-po">Close delivery</button>}</div>
       </div>
       <ScanBox onScan={(code) => onScan(code)} busy={c.busy} disabled={!!c.stuck} placeholder={shelf ? 'Scan a carton' : 'Scan the shelf label first'} hint="Each carton scan counts its full carton" />
       <div className="row wrap"><label className="field" style={{ width: 240 }}>Part carton? Type its count, then scan it<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} placeholder="Full carton" data-testid="qty" /></label></div>
@@ -326,7 +326,7 @@ function Products({ ctx }) {
   return (
     <div className="stack">
       <div className="row wrap"><input className="input grow" placeholder="Find a product by name or SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="find" />
-        {!ctx.station && <><button className="btn" onClick={() => setMake('product')} data-testid="new-product">New product</button><button className="btn" onClick={() => setMake('kit')}>New kit</button></>}</div>
+        {ctx.can('products') && <><button className="btn" onClick={() => setMake('product')} data-testid="new-product">New product</button><button className="btn" onClick={() => setMake('kit')}>New kit</button></>}</div>
       {err && <div className="err">{err}</div>}
       <div className="card">
         {!list ? <div className="empty">Loading…</div> : shown.length ? (
@@ -357,13 +357,13 @@ function ProductCard({ ctx, sku, onClose }) {
         {p.kit ? <div><h3>One of these is</h3><div className="muted">{p.parts.map((k) => `${k.qty} × ${k.sku}`).join(' + ') || 'no parts yet'}</div></div> : <>
           <div><h3>Where it is</h3>{p.locations.length ? <div className="locs" style={{ marginTop: 8 }}>{p.locations.map((l) => <div className="loc" key={l.id}>{l.name}<small>{num(l.qty)} here</small></div>)}</div> : <div className="muted">Not on any shelf.</div>}</div>
           <div><h3>Carton codes</h3><div className="muted small" style={{ marginBottom: 8 }}>The barcode on the carton and how many are inside. One scan of it counts that many.</div>
-            {cases.map((c, i) => <div className="row" key={i} style={{ marginBottom: 8 }}><input className="input grow" placeholder="Barcode on the carton" readOnly={ctx.station} value={c.barcode} onChange={(e) => setCases(cases.map((x, j) => (j === i ? { ...x, barcode: e.target.value } : x)))} data-testid={`case-code-${i}`} />
-              <input className="input" style={{ width: 130 }} inputMode="numeric" placeholder="Per carton" readOnly={ctx.station} value={c.qty} onChange={(e) => setCases(cases.map((x, j) => (j === i ? { ...x, qty: e.target.value.replace(/\D/g, '') } : x)))} data-testid={`case-qty-${i}`} />
+            {cases.map((c, i) => <div className="row" key={i} style={{ marginBottom: 8 }}><input className="input grow" placeholder="Barcode on the carton" readOnly={!ctx.can('products')} value={c.barcode} onChange={(e) => setCases(cases.map((x, j) => (j === i ? { ...x, barcode: e.target.value } : x)))} data-testid={`case-code-${i}`} />
+              <input className="input" style={{ width: 130 }} inputMode="numeric" placeholder="Per carton" readOnly={!ctx.can('products')} value={c.qty} onChange={(e) => setCases(cases.map((x, j) => (j === i ? { ...x, qty: e.target.value.replace(/\D/g, '') } : x)))} data-testid={`case-qty-${i}`} />
               {c.barcode && Number(c.qty) > 0 && <button className="btn sm" onClick={() => printLabels(c.barcode.trim(), p.name.slice(0, 34), `${p.sku} · CARTON QTY ${c.qty}`, Number(labels) || 1)}>Print labels</button>}</div>)}
-            <div className="row wrap">{!ctx.station && <button className="linkbtn" onClick={() => setCases([...cases, { barcode: '', qty: '' }])}>Add another carton size</button>}<span className="grow" />
+            <div className="row wrap">{ctx.can('products') && <button className="linkbtn" onClick={() => setCases([...cases, { barcode: '', qty: '' }])}>Add another carton size</button>}<span className="grow" />
               <label className="row small muted">Labels to print<input className="input" style={{ width: 80, height: 36 }} inputMode="numeric" value={labels} onChange={(e) => setLabels(e.target.value.replace(/\D/g, ''))} /></label>
-              {!ctx.station && <button className="btn primary sm" disabled={busy} onClick={saveCases} data-testid="save-cases">Save carton codes</button>}</div></div>
-          {p.locations.length > 0 && <div><h3>Move stock</h3><div className="row wrap" style={{ marginTop: 8 }}>
+              {ctx.can('products') && <button className="btn primary sm" disabled={busy} onClick={saveCases} data-testid="save-cases">Save carton codes</button>}</div></div>
+          {ctx.can('move') && p.locations.length > 0 && <div><h3>Move stock</h3><div className="row wrap" style={{ marginTop: 8 }}>
             <select className="input" style={{ width: 190 }} value={mv.from} onChange={(e) => setMv({ ...mv, from: e.target.value })}>{p.locations.map((l) => <option key={l.id} value={l.id}>{l.name} ({num(l.qty)})</option>)}</select><span className="muted">to</span>
             <select className="input" style={{ width: 170 }} value={mv.to} onChange={(e) => setMv({ ...mv, to: e.target.value })} data-testid="move-to"><option value="">Shelf…</option>{ctx.locations.filter((l) => l.id !== mv.from).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
             <input className="input" style={{ width: 120 }} inputMode="numeric" placeholder="How many" value={mv.qty} onChange={(e) => setMv({ ...mv, qty: e.target.value.replace(/\D/g, '') })} data-testid="move-qty" />
@@ -430,14 +430,15 @@ export default function App() {
   const [session, setSession] = useState(undefined); const [boot, setBoot] = useState(null); const [bootErr, setBootErr] = useState(''); const [clientId, setClientId] = useState(() => localStorage.getItem('wms-client') || '');
   const [page, setPage] = useState(() => (window.location.hash.slice(1).split('?')[0] in TITLES ? window.location.hash.slice(1).split('?')[0] : 'today')); const [start, setStart] = useState(null); const [locations, setLocations] = useState([]);
   useEffect(() => { let sub; (async () => { await takeHandoff(); const { data } = await supabase.auth.getSession(); setSession(data.session); sub = supabase.auth.onAuthStateChange((_e, s) => setSession(s)).data.subscription; })(); return () => sub?.unsubscribe(); }, []);
-  const bootNow = () => { setBootErr(''); call('boot').then((b) => { setBoot(b); call('locations').then((r) => setLocations(r.locations)).catch(() => {}); }).catch((e) => { if (!e.data?.locked || !who?.station) setBootErr(e.message); }); };
+  const bootNow = () => { setBootErr(''); call('boot').then((b) => { setBoot(b); if (!locations.length) call('locations').then((r) => setLocations(r.locations)).catch(() => {}); }).catch((e) => { if (!e.data?.locked || !who?.station) setBootErr(e.message); }); };
   useEffect(() => { if (!session) setBoot(null); }, [session?.user?.id]);
   const [who, setWho] = useState(null);   // { station, name }: a prep station login opens with its PIN (stationLock.jsx)
   useEffect(() => { if (!session) { setWho(null); return; } let on = true; supabase.from('profiles').select('role, full_name, email').eq('id', session.user.id).maybeSingle().then(({ data, error }) => on && setWho(error ? { failed: true } : { station: data?.role === 'prep_station', name: data?.full_name || data?.email })); return () => { on = false; }; }, [session?.user?.id]);
   const lk = useStationLock(supabase, !!who?.station); const { check } = lk; const ready = !!who && lk.ready && lk.open;
   useEffect(() => { const f = () => check(); window.addEventListener('station-locked', f); return () => window.removeEventListener('station-locked', f); }, [check]);
   const go = (p, s) => { setStart(s || null); setPage(p); history.replaceState(null, '', `#${p}`); };
-  useEffect(() => { if (session && ready && !boot) bootNow(); }, [session?.user?.id, ready]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const opener = lk.state?.person_id || 'shared';   // another person's PIN: read who they are and what they may do again
+  useEffect(() => { if (session && ready) bootNow(); }, [session?.user?.id, ready, opener]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (session === undefined) return null;
   if (!session) return <SignIn />;
   const lockUp = who?.station && lk.ready && !lk.open && <LockScreen supabase={supabase} name={who.name} logo={logo} state={lk.state} onOpen={lk.opened} onRetry={lk.check} onSignOut={() => supabase.auth.signOut()} />;
@@ -446,8 +447,12 @@ export default function App() {
   if (!boot) return <div className="signin"><div className="muted">Opening the warehouse…</div></div>;
   const client = boot.clients.find((c) => c.id === clientId) || boot.clients.find((c) => !c.test) || boot.clients[0];
   if (!client) return <div className="signin"><div className="card"><h2>No client is connected to ShipHero yet</h2></div></div>;
-  const ctx = { client, user: boot.user, locations, station: !!boot.station };
-  const Page = { today: Today, receive: Receive, out: ScanOut, pack: Pack, products: Products, activity: Activity }[page];
+  const can = (p) => !boot.can || boot.can.includes(p);
+  const ctx = { client, user: boot.user, locations, can };
+  const stale = who?.station && lk.open && (boot.person || 'shared') !== opener;   // the last person's screen, until the new one is read
+  if (stale) return <div className="signin"><div className="muted">Opening the warehouse…</div></div>;
+  const NEED = { receive: 'receive', out: 'scan', pack: 'pack' }; const shown = PAGES.filter(([k]) => !NEED[k] || can(NEED[k])); const at = shown.some(([k]) => k === page) ? page : 'today';
+  const Page = { today: Today, receive: Receive, out: ScanOut, pack: Pack, products: Products, activity: Activity }[at];
   return (
     <>{lockUp}<div className="shell" inert={lockUp ? true : undefined} style={lockUp ? { visibility: 'hidden' } : undefined}>
       <aside className="rail">
@@ -455,12 +460,12 @@ export default function App() {
         <div className="label">Client</div>
         <select value={client.id} onChange={(e) => { setClientId(e.target.value); localStorage.setItem('wms-client', e.target.value); }} data-testid="client">{boot.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <div className="label">Warehouse</div>
-        {PAGES.map(([k, t]) => <button key={k} className={`nav${page === k ? ' on' : ''}`} onClick={() => go(k)} data-testid={`nav-${k}`}><Icon d={ICONS[k]} />{t}</button>)}
-        <div className="foot"><div style={{ fontWeight: 700 }}>{boot.user}</div>{who?.station && <button className="btn sm" onClick={lk.lock} data-testid="lock-now">Lock</button>} <button className="linkbtn" onClick={() => supabase.auth.signOut()}>Sign out</button></div>
+        {shown.map(([k, t]) => <button key={k} className={`nav${at === k ? ' on' : ''}`} onClick={() => go(k)} data-testid={`nav-${k}`}><Icon d={ICONS[k]} />{t}</button>)}
+        <div className="foot"><div style={{ fontWeight: 700 }}>{boot.user}</div>{boot.station && <div className="muted small">{boot.role === 'manager' ? 'Warehouse manager' : 'Packer'}{boot.person ? ` · ${who?.name || ''}` : ''}</div>}{who?.station && <button className="btn sm" onClick={lk.lock} data-testid="lock-now">Lock</button>} <button className="linkbtn" onClick={() => supabase.auth.signOut()}>Sign out</button></div>
       </aside>
       <main className="main">
-        <div className="pagehead"><div><div className="kicker">{client.name}{client.test ? ' · nothing here touches a client' : ''}</div><h1>{TITLES[page]}<span className="dot">.</span></h1></div></div>
-        <Page key={`${page}-${client.id}`} ctx={ctx} go={go} start={start} />
+        <div className="pagehead"><div><div className="kicker">{client.name}{client.test ? ' · nothing here touches a client' : ''}</div><h1>{TITLES[at]}<span className="dot">.</span></h1></div></div>
+        <Page key={`${at}-${client.id}-${boot.person || ''}`} ctx={ctx} go={go} start={start} />
       </main>
     </div></>
   );

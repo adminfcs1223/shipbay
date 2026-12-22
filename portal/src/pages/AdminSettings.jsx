@@ -5,10 +5,10 @@ import { useBrands } from '../shared';
 import Cameras from './Cameras';
 import BillingSettings from './BillingSettings';
 import ShipHero from '../ShipHero';
+import PrepStations from './PrepStations';
 
-const ROLES = [['shipbay_admin', 'ShipBay admin', 'Everything, including this page'], ['shipbay_staff', 'ShipBay staff', 'Warehouse screens and client accounts'], ['shipbay_sales', 'Sales', 'Their own prospects, deals and clients'], ['prep_station', 'Prep station', 'A shared computer on the floor. Opens with a PIN: warehouse screens and a read-only dashboard, no prices or billing'], ['client_admin', 'Client admin', 'A brand’s portal: orders, documents, settings'], ['client_user', 'Client user', 'A brand’s portal, read-only']];
+const ROLES = [['shipbay_admin', 'ShipBay admin', 'Everything, including this page'], ['shipbay_staff', 'ShipBay staff', 'Warehouse screens and client accounts'], ['shipbay_sales', 'Sales', 'Their own prospects, deals and clients'], ['client_admin', 'Client admin', 'A brand’s portal: orders, documents, settings'], ['client_user', 'Client user', 'A brand’s portal, read-only']];
 const OTHER = { shipbay_setter: 'Appointment setter' };
-const LOCKS = [5, 10, 15, 30, 60, 120];
 const roleLabel = (r) => OTHER[r] || ROLES.find((x) => x[0] === r)?.[1] || r;
 
 export default function AdminSettings({ me }) {
@@ -24,7 +24,7 @@ export default function AdminSettings({ me }) {
   const load = async () => { const { data } = await supabase.from('profiles').select('*').order('role').order('full_name'); setUsers(data || []); };
   useEffect(() => { load(); }, []);
   const orgName = (id) => (orgs || []).find((o) => o.id === id)?.name || '';
-  const list = useMemo(() => (users || []).filter((u) => u.role !== 'wms_employee').filter((u) => !q || [u.full_name, u.email, roleLabel(u.role), orgName(u.org_id)].filter(Boolean).some((s) => s.toLowerCase().includes(q.toLowerCase()))), [users, q, orgs]);
+  const list = useMemo(() => (users || []).filter((u) => u.role !== 'wms_employee' && u.role !== 'prep_station').filter((u) => !q || [u.full_name, u.email, roleLabel(u.role), orgName(u.org_id)].filter(Boolean).some((s) => s.toLowerCase().includes(q.toLowerCase()))), [users, q, orgs]);
 
   const reset = async (u) => {
     if (!window.confirm(`Reset ${u.email}’s password? Their current one stops working immediately.`)) return;
@@ -76,7 +76,7 @@ export default function AdminSettings({ me }) {
                 <td><span className={`statuspill ${u.active === false ? 'bad' : 'ok'}`}>{u.active === false ? 'Inactive' : 'Active'}</span></td>
                 <td className="n" style={{ whiteSpace: 'nowrap' }}>
                   <button className="btn-xs" onClick={() => setEditing(u)}>Edit</button>{' '}
-                  {u.role !== 'prep_station' && <><button className="btn-xs" disabled={busy === u.id} onClick={() => reset(u)}>Reset password</button>{' '}</>}
+                  <button className="btn-xs" disabled={busy === u.id} onClick={() => reset(u)}>Reset password</button>{' '}
                   {u.id !== me.id && (u.active === false ? <button className="btn-xs" disabled={busy === u.id} onClick={() => setActive(u, true)}>Reactivate</button> : <button className="btn-xs" disabled={busy === u.id} onClick={() => setActive(u, false)}>Deactivate</button>)}
                 </td>
               </tr>
@@ -85,10 +85,11 @@ export default function AdminSettings({ me }) {
         )}
       </div>
 
+      <PrepStations say={setMsg} onChange={load} />
       <ShipHero say={setMsg} />
       <Cameras say={setMsg} />
 
-      {adding && <UserModal orgs={orgs || []} onClose={() => setAdding(false)} onDone={(r) => { setAdding(false); load(); if (r.station) setMsg({ kind: 'ok', text: `${r.email} is ready. Sign in once on the prep computer with that email and password, then open it with the PIN.` }); else if (r.password) setCred(r); else setMsg({ kind: 'ok', text: `${r.email} is ready with the password you typed.` }); }} />}
+      {adding && <UserModal orgs={orgs || []} onClose={() => setAdding(false)} onDone={(r) => { setAdding(false); load(); if (r.password) setCred(r); else setMsg({ kind: 'ok', text: `${r.email} is ready with the password you typed.` }); }} />}
       {editing && <UserModal user={editing} orgs={orgs || []} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); setMsg({ kind: 'ok', text: 'Saved.' }); }} />}
       {cred && (
         <div className="overlay" onClick={() => setCred(null)}>
@@ -106,19 +107,17 @@ export default function AdminSettings({ me }) {
 }
 
 function UserModal({ user, orgs, onClose, onDone }) {
-  const [f, setF] = useState({ full_name: user?.full_name || '', email: user?.email || '', phone: user?.phone || '', role: user?.role || 'shipbay_staff', org_id: user?.org_id || '', send_email: true, password: '', pin: '', lock_after_min: user ? '' : '10' });
+  const [f, setF] = useState({ full_name: user?.full_name || '', email: user?.email || '', phone: user?.phone || '', role: user?.role || 'shipbay_staff', org_id: user?.org_id || '', send_email: true, password: '' });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const station = f.role === 'prep_station'; const fresh = station && user?.role !== 'prep_station'; const minPw = station ? 6 : 10;
   const client = f.role.startsWith('client');
   const submit = async (e) => {
     e.preventDefault(); setErr('');
-    if (f.password && f.password.length < minPw) return setErr(`The password needs at least ${minPw} characters.`);
-    if (station && (fresh || f.pin) && !/^\d{6}$/.test(f.pin)) return setErr('The PIN is 6 digits.');
+    if (f.password && f.password.length < 10) return setErr('The password needs at least 10 characters.');
     setBusy(true);
-    const extra = { ...(f.password ? { password: f.password } : {}), ...(station ? { ...(f.pin ? { pin: f.pin } : {}), ...(f.lock_after_min ? { lock_after_min: Number(f.lock_after_min) } : {}) } : {}) };
+    const extra = f.password ? { password: f.password } : {};
     const r = user
       ? await fn('admin-users', { action: 'update', user_id: user.id, full_name: f.full_name, phone: f.phone, role: f.role, org_id: client ? f.org_id : null, ...extra })
-      : await fn('admin-users', { action: 'create', email: f.email, full_name: f.full_name, phone: f.phone, role: f.role, org_id: client ? f.org_id : null, send_email: f.send_email && !station && !f.password, ...extra });
+      : await fn('admin-users', { action: 'create', email: f.email, full_name: f.full_name, phone: f.phone, role: f.role, org_id: client ? f.org_id : null, send_email: f.send_email && !f.password, ...extra });
     setBusy(false);
     if (r.error) return setErr(r.error);
     onDone(r);
@@ -137,13 +136,9 @@ function UserModal({ user, orgs, onClose, onDone }) {
           {ROLES.map(([k, l, d]) => <label key={k} className={f.role === k ? 'on' : ''}><input type="radio" name="role" checked={f.role === k} onChange={() => setF({ ...f, role: k })} /><div><b>{l}</b><div className="d">{d}</div></div></label>)}
         </div>
         {client && <div className="field"><label>Brand</label><select required value={f.org_id} onChange={(e) => setF({ ...f, org_id: e.target.value })}><option value="">— choose —</option>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>}
-        <div className={station ? 'grid2' : ''}>
-          <div className="field"><label>{user ? 'New password' : 'Password'} {!fresh && <span className="sm">{user ? '(leave blank to keep the current one)' : '(leave blank and one is made for you)'}</span>}</label><input type="password" autoComplete="new-password" required={fresh} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder={`At least ${minPw} characters`} /></div>
-          {station && <div className="field"><label>{fresh ? 'PIN' : 'New PIN'} {!fresh && <span className="sm">(leave blank to keep it)</span>}</label><input type="password" inputMode="numeric" autoComplete="off" required={fresh} maxLength={6} value={f.pin} onChange={(e) => setF({ ...f, pin: e.target.value.replace(/\D/g, '') })} placeholder="6 digits" /></div>}
-        </div>
-        {station && <div className="field"><label>Lock the screen after</label><select value={f.lock_after_min} onChange={(e) => setF({ ...f, lock_after_min: e.target.value })}>{user && <option value="">Keep as it is</option>}{LOCKS.map((n) => <option key={n} value={n}>{n} minutes without a touch, key or scan</option>)}</select></div>}
+        <div className="field"><label>{user ? 'New password' : 'Password'} <span className="sm">{user ? '(leave blank to keep the current one)' : '(leave blank and one is made for you)'}</span></label><input type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="At least 10 characters" /></div>
         {err && <div className="msg err">{err}</div>}
-        {!user && !station && !f.password && <label className="chk" style={{ margin: '4px 0 10px' }}><input type="checkbox" checked={f.send_email} onChange={(e) => setF({ ...f, send_email: e.target.checked })} /> Email them their login details (you’ll see the password here too)</label>}
+        {!user && !f.password && <label className="chk" style={{ margin: '4px 0 10px' }}><input type="checkbox" checked={f.send_email} onChange={(e) => setF({ ...f, send_email: e.target.checked })} /> Email them their login details (you’ll see the password here too)</label>}
         <div className="actions"><button type="button" className="btn-sm" onClick={onClose}>Cancel</button><button className="btn-sm primary" disabled={busy}>{busy ? 'Saving…' : user ? 'Save' : 'Create login'}</button></div>
       </form>
     </div>

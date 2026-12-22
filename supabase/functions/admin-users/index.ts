@@ -3,7 +3,7 @@
 //   { action: 'reset', user_id }                      → new generated password, returned once
 //   { action: 'update', user_id, full_name?, role?, org_id?, phone? }   (role shipbay_setter = Appt. Setting only; the closer is set under Admin → Team)
 //   create / update also take { password?, pin?, lock_after_min? }: a password typed by the admin instead of a generated one, and for
-//   role prep_station the 6-digit PIN that opens the screen (stored hashed by wms_set_pin; never returned).
+//   role prep_station an optional shared 6-digit PIN (stored hashed, never returned). People and their own PINs: station_person_save.
 //   { action: 'set_active', user_id, active }         → bans / unbans the login
 // Deploy: supabase functions deploy admin-users
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -21,14 +21,14 @@ function genPassword(len = 14): string {
   return Array.from(buf, (n) => alphabet[n % alphabet.length]).join('');
 }
 
-// A typed password: at least 10 characters, or 6 for a prep station, whose screen also needs its PIN (6 is the lowest Supabase takes).
+// A typed password: at least 10 characters, or 6 for a prep station, whose screen also needs a PIN (6 is the lowest Supabase takes).
 const pwBad = (pw: string, role: string) => { const min = role === 'prep_station' ? 6 : 10; return pw.length < min ? `The password needs at least ${min} characters.` : null; };
 const pinOk = (v: unknown) => /^[0-9]{6}$/.test(String(v ?? ''));
 const BAD_PIN = 'The PIN is 6 digits.';
 const minutes = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 && n <= 240 ? n : 10; };
 async function setPin(id: string, pin: unknown, lock: unknown): Promise<string | null> {
   if (pin) { const { error } = await admin.rpc('wms_set_pin', { p_user: id, p_pin: String(pin) }); if (error) return error.message; }
-  if (lock !== undefined) { const { error } = await admin.from('wms_pins').update({ lock_after_min: minutes(lock) }).eq('user_id', id); if (error) return error.message; }
+  if (lock !== undefined) { const { error } = await admin.from('wms_pins').upsert({ user_id: id, lock_after_min: minutes(lock) }, { onConflict: 'user_id' }); if (error) return error.message; }
   return null;
 }
 
@@ -75,14 +75,14 @@ Deno.serve(async (req) => {
     const typed = String(b.password ?? ''); const station = role === 'prep_station';
     if (typed) { const bad = pwBad(typed, role); if (bad) return json({ error: bad }, 400); }
     if (station && !typed) return json({ error: 'Type the password for this station.' }, 400);
-    if (station && !pinOk(b.pin)) return json({ error: BAD_PIN }, 400);
+    if (station && b.pin && !pinOk(b.pin)) return json({ error: BAD_PIN }, 400);
     const password = typed || genPassword();
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name, role, org_id } });
     if (error) return json({ error: error.message }, 400);
     await admin.from('profiles').upsert({ id: data.user.id, email, full_name, role, org_id, phone: b.phone || null, active: true, ...(role === 'shipbay_sales' ? { is_sales: true } : {}) }, { onConflict: 'id' });
     if (station) {
       const { data: saved } = await admin.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
-      const e = saved?.role !== 'prep_station' ? 'The station role did not save.' : await setPin(data.user.id, b.pin, b.lock_after_min);
+      const e = saved?.role !== 'prep_station' ? 'The station role did not save.' : await setPin(data.user.id, b.pin, b.lock_after_min ?? 10);
       if (e) { await admin.auth.admin.deleteUser(data.user.id); return json({ error: e }, 400); }
       return json({ ok: true, user_id: data.user.id, email, station: true });
     }
@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
     const role = b.role && ROLES.includes(b.role) ? b.role : cur.role;
     if (b.password) { const bad = pwBad(String(b.password), role); if (bad) return json({ error: bad }, 400); }
     if (b.pin && !pinOk(b.pin)) return json({ error: BAD_PIN }, 400);
-    if (role === 'prep_station' && cur.role !== 'prep_station' && !(b.password && b.pin)) return json({ error: 'A prep station needs its own password and PIN.' }, 400);
+    if (role === 'prep_station' && cur.role !== 'prep_station' && !b.password) return json({ error: 'A prep station needs its own password.' }, 400);
     const patch: any = {};
     if (b.full_name !== undefined) patch.full_name = String(b.full_name).trim() || null;
     if (b.phone !== undefined) patch.phone = b.phone || null;

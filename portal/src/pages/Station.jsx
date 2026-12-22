@@ -43,7 +43,7 @@ export default function Station({ me, onSignOut }) {
         <a className="logo" href="/"><img src="/brand/01-horizontal.svg" alt="shipbay." /></a>
         {PAGES.map(([k, l]) => <button key={k} className={`navitem ${page === k ? 'active' : ''}`} onClick={() => setPage(k)} data-testid={`st-${k}`}>{l}</button>)}
         <button className="btn-sm primary" style={{ margin: '16px 8px 0', justifyContent: 'center' }} onClick={warehouse} disabled={opening} data-testid="st-warehouse">{opening ? 'Opening…' : 'Open Warehouse'}</button>
-        <div className="me"><b>{name}</b><span className="role">Prep station</span><br /><button onClick={lk.lock} data-testid="st-lock">Lock</button> <button onClick={onSignOut}>Sign out</button></div>
+        <div className="me"><b>{lk.state?.person || name}</b>{lk.state?.shared === false && name}<br /><span className="role">{lk.state?.role === 'manager' ? 'Warehouse manager' : 'Packer'}</span><br /><button onClick={lk.lock} data-testid="st-lock">Lock</button> <button onClick={onSignOut}>Sign out</button></div>
       </aside>
       <main className="content">
         <div className="pagehead"><div><h1>{PAGES.find((p) => p[0] === page)[1]}<span className="dot">.</span></h1></div></div>

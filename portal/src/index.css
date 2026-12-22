@@ -2086,3 +2086,8 @@ tr.clickrow:hover td { background: rgba(15, 27, 42, .03); }
 .st-pic { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--paper-2); border: 1px solid var(--line); display: block; }
 .st-track { height: 8px; border-radius: 99px; background: var(--paper-2); overflow: hidden; width: 180px; }
 .st-track i { display: block; height: 100%; background: var(--green); }
+
+/* Admin settings, Prep stations (PrepStations.jsx) */
+.ps-stack { display: grid; gap: 16px; margin-bottom: 34px; }
+.ps-roles th:not(:first-child), .ps-roles td:not(:first-child) { text-align: center; width: 180px; }
+.ps-roles input { width: 20px; height: 20px; accent-color: var(--orange); }

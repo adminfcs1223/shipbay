@@ -4,6 +4,7 @@
 // Actions: boot, locations, products, product, scan, codes_refresh, pos, receive, po_close, scan_out, put_back, move,
 //          drops, pack_log, product_save, kit_save, log, undo
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { forkSession, sessionOf } from './fork.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const admin = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -54,10 +55,13 @@ async function sh(query: string, variables: Record<string, unknown> = {}, soft =
   throw new Stop('ShipHero is busy. Try again in a few seconds.');
 }
 
-type Who = { id: string | null; name: string; admin: boolean; station?: boolean; email?: string };
-// A prep station login works only while its browser session is open with the PIN (station_gate), and only for the floor work.
-const STATION_NO: Record<string, string> = { product_save: 'New products and carton codes are set by an admin.', kit_save: 'Kits are set by an admin.', po_close: 'An admin closes the delivery, since closing logs the charge.', codes_refresh: 'An admin does that.' };
-const sessionOf = (jwt: string): string | null => { try { return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).session_id || null; } catch { return null; } };
+type Who = { id: string | null; name: string; admin: boolean; station?: boolean; email?: string; person?: string | null; role?: string; can?: string[] | null };
+// On a prep station the person whose PIN opened the screen is who did it, and their role says what they may do (station_roles, set
+// under Admin settings, Prep stations). Every other login may do everything here.
+const CAN_SAY: Record<string, string> = { receive: 'receive deliveries', scan: 'scan cartons out or put them back', pack: 'log packed boxes', move: 'move stock', close: 'close a delivery', products: 'change products, kits or carton codes' };
+const NEEDS: Record<string, string> = { receive: 'receive', scan_out: 'scan', put_back: 'scan', move: 'move', pack_log: 'pack', po_close: 'close', product_save: 'products', kit_save: 'products', codes_refresh: 'products' };
+const allowed = (who: Who, perm: string) => !who.can || who.can.includes(perm);
+const mine = (who: Who, l: any) => (who.person ? l.person_id === who.person : !l.person_id && l.user_id === who.id);
 async function whoIs(req: Request): Promise<Who> {
   const t = req.headers.get('x-wms-test');
   if (t) { if (t === await secret('WEBHOOK_SECRET')) return { id: null, name: 'System test', admin: true }; throw new Stop('Not allowed.'); }
@@ -68,8 +72,9 @@ async function whoIs(req: Request): Promise<Who> {
   if (!p || p.active === false || !['shipbay_admin', 'shipbay_staff', 'wms_employee', 'prep_station'].includes(p.role)) throw new Stop('This sign-in is not for the warehouse.', { signin: true });
   const station = p.role === 'prep_station';
   if (station) {
-    const { data: open, error } = await admin.rpc('station_gate', { p_user: data.user.id, p_session: sessionOf(jwt) });
-    if (error || open !== true) throw new Stop('The screen is locked. Enter the PIN, then do that again.', { locked: true });
+    const { data: c, error } = await admin.rpc('station_who', { p_user: data.user.id, p_session: sessionOf(jwt) });
+    if (error || !c) throw new Stop('The screen is locked. Enter the PIN, then do that again.', { locked: true });
+    return { id: data.user.id, name: c.person, admin: false, station, email: data.user.email, person: c.person_id, role: c.role, can: c.can || [] };
   }
   return { id: data.user.id, name: p.full_name || p.email || 'Staff', admin: p.role === 'shipbay_admin', station, email: data.user.email };
 }
@@ -161,7 +166,7 @@ async function begin(who: Who, key: string | undefined, row: Record<string, unkn
   if (!key) throw new Stop('Missing request key.');
   const { data: old } = await admin.from('wms_log').select('*').eq('request_key', key).maybeSingle();
   if (old) { if (old.status === 'done') return { repeat: old }; throw new Stop('That scan did not finish last time. Check the count before scanning it again.', { log: old }); }
-  const { data, error } = await admin.from('wms_log').insert({ ...row, request_key: key, user_id: who.id, user_name: who.name, status: 'started' }).select('*').single();
+  const { data, error } = await admin.from('wms_log').insert({ ...row, request_key: key, user_id: who.id, user_name: who.name, person_id: who.person || null, status: 'started' }).select('*').single();
   if (error) throw new Stop(error.message);
   return { row: data };
 }
@@ -189,31 +194,16 @@ async function drops(account: string) {
   return out;
 }
 
-// The dashboard's Open Warehouse button. The warehouse site gets a session of its own for the same login: two sites sharing one
-// refresh token sign each other out. A station's new session starts open, since its PIN was just checked above.
-async function forkSession(who: Who) {
-  if (!who.email) throw new Stop('Sign in again.', { signin: true });
-  const { data: link, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: who.email });
-  const token_hash = link?.properties?.hashed_token; if (error || !token_hash) throw new Stop('Could not open the warehouse. Try again.');
-  const anon = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data: v } = await anon.auth.verifyOtp({ token_hash, type: 'magiclink' });
-  if (!v?.session || v.user?.id !== who.id) throw new Stop('Could not open the warehouse. Try again.');
-  if (who.station) {
-    const { data: w } = await admin.from('wms_pins').select('lock_after_min').eq('user_id', who.id).single();
-    await admin.from('station_sessions').upsert({ session_id: sessionOf(v.session.access_token), user_id: who.id, open_until: new Date(Date.now() + ((w?.lock_after_min || 10) + 1) * 60_000).toISOString() });
-  }
-  return { ok: true, access_token: v.session.access_token, refresh_token: v.session.refresh_token };
-}
-
 async function handle(req: Request): Promise<Response> {
   const who = await whoIs(req);
   const b = await req.json().catch(() => ({}));
-  if (who.station && STATION_NO[b.action]) throw new Stop(STATION_NO[b.action]);
-  if (b.action === 'session_fork') return json(await forkSession(who));
+  const perm = NEEDS[b.action === 'quick' ? String(b.mode) : b.action];
+  if (perm && !allowed(who, perm)) throw new Stop(`${who.role === 'manager' ? 'A warehouse manager' : 'A packer'} cannot ${CAN_SAY[perm]} on this station.`, { not_allowed: true });
+  if (b.action === 'session_fork') return json(await forkSession(admin, who));
   const acts = await accounts(who);
   const need = () => { const a = acts.find((x) => x.id === b.account); if (!a) throw new Stop('Pick a client.'); return a; };
   switch (b.action) {
-    case 'boot': return json({ ok: true, user: who.name, admin: who.admin, station: !!who.station, clients: acts.map(({ id, name, test }) => ({ id, name, test })) });
+    case 'boot': return json({ ok: true, user: who.name, admin: who.admin, station: !!who.station, person: who.person || null, role: who.role || null, can: who.can || null, clients: acts.map(({ id, name, test }) => ({ id, name, test })) });
     case 'locations': return json({ ok: true, locations: await allLocations() });
     case 'products': {
       const a = need();
@@ -368,7 +358,7 @@ async function handle(req: Request): Promise<Response> {
       }
       p = await product(a.id, sku);
       if (a.org_id && p?.cases[0]) await admin.from('skus').update({ units_per_case: p.cases[0].qty }).eq('org_id', a.org_id).ilike('sku', sku);
-      await admin.from('wms_log').insert({ account: a.id, action: 'product_save', sku, user_id: who.id, user_name: who.name, status: 'done', request_key: crypto.randomUUID(), detail: { cases } });
+      await admin.from('wms_log').insert({ account: a.id, action: 'product_save', sku, user_id: who.id, user_name: who.name, person_id: who.person || null, status: 'done', request_key: crypto.randomUUID(), detail: { cases } });
       return json({ ok: true, product: p });
     }
     case 'kit_save': {
@@ -377,18 +367,19 @@ async function handle(req: Request): Promise<Response> {
       for (const c of parts) if (!(await product(a.id, c.sku))) throw new Stop(`No product ${c.sku} to put in the kit.`);
       if (!(await product(a.id, sku))) { if (!b.name) throw new Stop('Give the new kit a name.'); await sh(`mutation($data: CreateProductInput!) { product_create(data: $data) { request_id } }`, { data: { customer_account_id: a.id, sku, name: String(b.name), kit: true, warehouse_products: [{ warehouse_id: WAREHOUSE, on_hand: 0 }] } }); }
       await sh(`mutation($data: BuildKitInput!) { kit_build(data: $data) { request_id } }`, { data: { customer_account_id: a.id, sku, kit_build: false, components: parts } });
-      await admin.from('wms_log').insert({ account: a.id, action: 'kit_save', sku, user_id: who.id, user_name: who.name, status: 'done', request_key: crypto.randomUUID(), detail: { parts } });
+      await admin.from('wms_log').insert({ account: a.id, action: 'kit_save', sku, user_id: who.id, user_name: who.name, person_id: who.person || null, status: 'done', request_key: crypto.randomUUID(), detail: { parts } });
       return json({ ok: true, product: await product(a.id, sku) });
     }
     case 'log': {
       const a = need();
-      const { data } = await admin.from('wms_log').select('id, at, user_name, action, sku, qty, location, ref, status, undone_at, detail').eq('account', a.id).in('action', ['receive', 'scan_out', 'put_back', 'move', 'pack', 'po_close']).order('id', { ascending: false }).limit(Math.min(200, Number(b.limit) || 40));
-      return json({ ok: true, log: data || [] });
+      const { data } = await admin.from('wms_log').select('id, at, user_id, person_id, user_name, action, sku, qty, location, ref, status, undone_at, detail').eq('account', a.id).in('action', ['receive', 'scan_out', 'put_back', 'move', 'pack', 'po_close']).order('id', { ascending: false }).limit(Math.min(200, Number(b.limit) || 40));
+      return json({ ok: true, log: (data || []).map(({ user_id, person_id, ...l }: any) => ({ ...l, can_undo: allowed(who, 'undo_any') || mine(who, { user_id, person_id }) })) });
     }
     case 'undo': {
       const a = need();
       const { data: l } = await admin.from('wms_log').select('*').eq('id', b.log_id).eq('account', a.id).maybeSingle();
       if (!l || l.status !== 'done') throw new Stop('Nothing to undo there.'); if (l.undone_at) throw new Stop('Already undone.');
+      if (!allowed(who, 'undo_any') && !mine(who, l)) throw new Stop(`${l.user_name || 'Someone else'} did that. You can undo your own scans.`);
       const why = `Undo of WMS entry ${l.id} (${who.name})`;
       if (l.action === 'receive') { await invChange('inventory_remove', a.id, l.sku, l.qty, l.location_id, why); await poBump(l.po_id, l.sku, -l.qty); }
       else if (l.action === 'scan_out') await invChange('inventory_add', a.id, l.sku, l.qty, l.location_id, why);
