@@ -272,7 +272,7 @@ async function handle(req: Request): Promise<Response> {
       const a = need();
       const d = await sh(`query($c: String, $s: String) { purchase_orders(customer_account_id: $c, fulfillment_status: $s) { data(first: 40) { edges { node { ${PO_FIELDS} } } } } }`, { c: a.id, s: b.closed ? 'closed' : 'pending' });
       const pos = d.purchase_orders.data.edges.map((e: any) => poShape(e.node)).sort((x: any, y: any) => String(y.date || '').localeCompare(String(x.date || '')));
-      if (!b.closed) { const skus = [...new Set(pos.flatMap((p: any) => p.lines.map((l: any) => l.sku as string)))].slice(0, 15); await Promise.all(skus.map((s) => product(a.id, s as string).catch(() => null))); } // fresh carton codes for what is about to be received
+      if (b.codes) { const skus = [...new Set(pos.flatMap((p: any) => p.lines.map((l: any) => l.sku as string)))].slice(0, 15); await Promise.all(skus.map((s) => product(a.id, s as string).catch(() => null))); } // fresh carton codes for what is about to be received
       return json({ ok: true, pos });
     }
     case 'receive': {

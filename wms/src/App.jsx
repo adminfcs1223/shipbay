@@ -165,7 +165,7 @@ function Receive({ ctx, start }) {
   const [pos, setPos] = useState(null); const [po, setPo] = useState(null); const [shelf, setShelf] = useState(null);
   const [flash, setFlash] = useState(null); const [qty, setQty] = useState(''); const [over, setOver] = useState(null); const [closing, setClosing] = useState(null);
   const c = useCommit();
-  const load = useCallback(async () => { try { const r = await call('pos', { account: acct }); setPos(r.pos); return r.pos; } catch (e) { setFlash({ kind: 'bad', title: e.message }); setPos([]); return []; } }, [acct]);
+  const load = useCallback(async () => { try { const r = await call('pos', { account: acct, codes: true }); setPos(r.pos); return r.pos; } catch (e) { setFlash({ kind: 'bad', title: e.message }); setPos([]); return []; } }, [acct]);
   useEffect(() => { setPo(null); setShelf(null); setFlash(null); load().then((list) => { if (start?.po) { const p = list.find((x) => x.id === start.po); if (p) setPo(p); } }); }, [acct, load, start?.po]);
 
   const applied = (r) => {
