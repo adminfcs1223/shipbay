@@ -2060,3 +2060,29 @@ tr.clickrow:hover td { background: rgba(15, 27, 42, .03); }
 .drop-picks li button span { font-size: 12px; color: var(--muted); grid-column: 1; }
 .drop-picks li button i { font-style: normal; color: var(--orange, #FF6B15); grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; }
 .drop-picks li button:hover { background: #F7F6F3; }
+
+/* Prep station: the PIN screen (stationLock.jsx) */
+.lockscreen { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: grid; place-items: center; padding: 20px; overflow: auto; }
+.lockcard { width: min(360px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 28px; display: grid; gap: 12px; }
+.lockcard img { height: 26px; justify-self: start; margin-bottom: 6px; }
+.lockcard p { color: var(--muted); font-size: 14px; }
+.lockpin { width: 100%; height: 60px; text-align: center; font-size: 30px; letter-spacing: .35em; border: 1.5px solid var(--line-2); border-radius: 12px; background: #fff; color: var(--ink); }
+.lockpin:focus { outline: none; border-color: var(--orange); }
+.lockkeys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lockkeys button { height: 60px; border: 1.5px solid var(--line-2); border-radius: 12px; background: #fff; font-size: 22px; font-weight: 700; cursor: pointer; color: var(--ink); }
+.lockkeys button:hover { border-color: var(--ink); }
+.lockkeys button.go { background: var(--orange); border-color: var(--orange); color: #fff; font-size: 16px; }
+.lockerr { min-height: 20px; color: var(--red); font-size: 14px; font-weight: 600; }
+.lockfoot { display: flex; gap: 16px; }
+.lockfoot button { border: 0; background: none; color: var(--muted); font-weight: 600; font-size: 13.5px; cursor: pointer; padding: 4px 0; text-decoration: underline; }
+
+/* Prep station pages (Station.jsx) */
+.st-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.st-bar select, .st-bar input { height: 42px; border: 1.5px solid var(--line-2); border-radius: 10px; padding: 0 12px; background: #fff; }
+.st-bar input { flex: 1; min-width: 200px; }
+.st-list { display: grid; gap: 16px; }
+.st-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.st-head .sm { margin-top: 3px; }
+.st-pic { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--paper-2); border: 1px solid var(--line); display: block; }
+.st-track { height: 8px; border-radius: 99px; background: var(--paper-2); overflow: hidden; width: 180px; }
+.st-track i { display: block; height: 100%; background: var(--green); }

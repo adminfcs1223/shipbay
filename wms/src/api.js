@@ -23,6 +23,7 @@ export async function call(action, params = {}) {
   try { r = await fetch(`${URL_}/functions/v1/wms`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, apikey: KEY }, body: JSON.stringify({ action, ...params }) }); }
   catch { throw new ApiError('No connection. Nothing was changed; scan it again when the connection is back.', { offline: true }); }
   const j = await r.json().catch(() => ({}));
+  if (j.locked) window.dispatchEvent(new Event('station-locked'));
   if (!j.ok) throw new ApiError(j.error || 'Something went wrong.', j);
   return j;
 }

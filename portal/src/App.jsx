@@ -22,6 +22,7 @@ import ShipHeroWindow from './pages/ShipHeroWindow';
 import { OrgOnboarding, SetupIntegrations } from './pages/Onboarding';
 import DealContracts from './pages/DealContracts';
 import Owner from './pages/owner/Owner';
+import Station from './pages/Station';
 import VersionWatch from './VersionWatch';
 import { PageHelp } from './shared';
 
@@ -82,6 +83,8 @@ export default function App() {
     }
     return <SignIn />;
   }
+  // a prep station login gets its own PIN-locked pages and nothing of the staff or client dashboard
+  if (me?.role === 'prep_station') return <Station me={me} onSignOut={async () => { await supabase.auth.signOut(); if (splitMode) window.location.replace(authUrl()); }} />;
   return <ViewAs me={me} />;
 }
 

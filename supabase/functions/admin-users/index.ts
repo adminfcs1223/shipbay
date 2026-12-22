@@ -2,6 +2,8 @@
 //   { action: 'create', email, full_name?, role, org_id?, phone?, send_email? } → auth user + profile; returns { email, password } ONCE
 //   { action: 'reset', user_id }                      → new generated password, returned once
 //   { action: 'update', user_id, full_name?, role?, org_id?, phone? }   (role shipbay_setter = Appt. Setting only; the closer is set under Admin → Team)
+//   create / update also take { password?, pin?, lock_after_min? }: a password typed by the admin instead of a generated one, and for
+//   role prep_station the 6-digit PIN that opens the screen (stored hashed by wms_set_pin; never returned).
 //   { action: 'set_active', user_id, active }         → bans / unbans the login
 // Deploy: supabase functions deploy admin-users
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -9,7 +11,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type, apikey, x-client-info' };
 const LOGIN_URL = 'https://auth.shipbay3pl.com';
-const ROLES = ['shipbay_admin', 'shipbay_staff', 'shipbay_sales', 'shipbay_setter', 'client_admin', 'client_user'];
+const ROLES = ['shipbay_admin', 'shipbay_staff', 'shipbay_sales', 'shipbay_setter', 'client_admin', 'client_user', 'prep_station'];
 const json = (b: unknown, status = 200) => Response.json(b, { status, headers: cors });
 const esc = (s: string) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
@@ -17,6 +19,17 @@ function genPassword(len = 14): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   const buf = new Uint32Array(len); crypto.getRandomValues(buf);
   return Array.from(buf, (n) => alphabet[n % alphabet.length]).join('');
+}
+
+// A typed password: at least 10 characters, or 6 for a prep station, whose screen also needs its PIN (6 is the lowest Supabase takes).
+const pwBad = (pw: string, role: string) => { const min = role === 'prep_station' ? 6 : 10; return pw.length < min ? `The password needs at least ${min} characters.` : null; };
+const pinOk = (v: unknown) => /^[0-9]{6}$/.test(String(v ?? ''));
+const BAD_PIN = 'The PIN is 6 digits.';
+const minutes = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 && n <= 240 ? n : 10; };
+async function setPin(id: string, pin: unknown, lock: unknown): Promise<string | null> {
+  if (pin) { const { error } = await admin.rpc('wms_set_pin', { p_user: id, p_pin: String(pin) }); if (error) return error.message; }
+  if (lock !== undefined) { const { error } = await admin.from('wms_pins').update({ lock_after_min: minutes(lock) }).eq('user_id', id); if (error) return error.message; }
+  return null;
 }
 
 async function sendWelcome(email: string, password: string, first: string, staff: boolean, brand?: string | null, setter = false) {
@@ -46,8 +59,8 @@ Deno.serve(async (req) => {
   const userClient = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
   const { data: { user: me } } = await userClient.auth.getUser();
   if (!me) return json({ error: 'not signed in' }, 401);
-  const { data: myProfile } = await admin.from('profiles').select('role').eq('id', me.id).single();
-  if (myProfile?.role !== 'shipbay_admin') return json({ error: 'Only shipbay admins can manage users.' }, 403);
+  const { data: myProfile } = await admin.from('profiles').select('role, active').eq('id', me.id).single();
+  if (myProfile?.role !== 'shipbay_admin' || myProfile?.active === false) return json({ error: 'Only shipbay admins can manage users.' }, 403);
   const b = await req.json().catch(() => ({}));
 
   if (b.action === 'create') {
@@ -59,20 +72,31 @@ Deno.serve(async (req) => {
     if (role.startsWith('client') && !org_id) return json({ error: 'Pick the brand this client user belongs to.' }, 400);
     const { data: existing } = await admin.from('profiles').select('id').eq('email', email).maybeSingle();
     if (existing) return json({ error: `${email} already has a login — reset their password instead.` }, 409);
-    const password = genPassword();
+    const typed = String(b.password ?? ''); const station = role === 'prep_station';
+    if (typed) { const bad = pwBad(typed, role); if (bad) return json({ error: bad }, 400); }
+    if (station && !typed) return json({ error: 'Type the password for this station.' }, 400);
+    if (station && !pinOk(b.pin)) return json({ error: BAD_PIN }, 400);
+    const password = typed || genPassword();
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name, role, org_id } });
     if (error) return json({ error: error.message }, 400);
     await admin.from('profiles').upsert({ id: data.user.id, email, full_name, role, org_id, phone: b.phone || null, active: true, ...(role === 'shipbay_sales' ? { is_sales: true } : {}) }, { onConflict: 'id' });
+    if (station) {
+      const { data: saved } = await admin.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
+      const e = saved?.role !== 'prep_station' ? 'The station role did not save.' : await setPin(data.user.id, b.pin, b.lock_after_min);
+      if (e) { await admin.auth.admin.deleteUser(data.user.id); return json({ error: e }, 400); }
+      return json({ ok: true, user_id: data.user.id, email, station: true });
+    }
     let brand: string | null = null;
     if (org_id) { const { data: o } = await admin.from('orgs').select('name').eq('id', org_id).single(); brand = o?.name ?? null; }
     let mail: any = { skipped: true };
-    if (b.send_email) mail = await sendWelcome(email, password, (full_name || '').split(/\s+/)[0] || 'there', role.startsWith('shipbay'), brand, role === 'shipbay_setter' || role === 'shipbay_sales');
-    return json({ ok: true, user_id: data.user.id, email, password, mail });
+    if (b.send_email && !typed) mail = await sendWelcome(email, password, (full_name || '').split(/\s+/)[0] || 'there', role.startsWith('shipbay'), brand, role === 'shipbay_setter' || role === 'shipbay_sales');
+    return json({ ok: true, user_id: data.user.id, email, password: typed ? null : password, mail });
   }
 
   if (b.action === 'reset') {
     const { data: p } = await admin.from('profiles').select('id, email, full_name, role, org_id').eq('id', b.user_id).single();
     if (!p) return json({ error: 'user not found' }, 404);
+    if (p.role === 'prep_station') return json({ error: 'Set a station’s password and PIN under Edit.' }, 400);
     const password = genPassword();
     const { error } = await admin.auth.admin.updateUserById(p.id, { password });
     if (error) return json({ error: error.message }, 400);
@@ -83,6 +107,12 @@ Deno.serve(async (req) => {
 
   if (b.action === 'update') {
     if (b.user_id === me.id && b.role && b.role !== 'shipbay_admin') return json({ error: 'You can’t remove your own admin role.' }, 400);
+    const { data: cur } = await admin.from('profiles').select('role').eq('id', b.user_id).maybeSingle();
+    if (!cur) return json({ error: 'user not found' }, 404);
+    const role = b.role && ROLES.includes(b.role) ? b.role : cur.role;
+    if (b.password) { const bad = pwBad(String(b.password), role); if (bad) return json({ error: bad }, 400); }
+    if (b.pin && !pinOk(b.pin)) return json({ error: BAD_PIN }, 400);
+    if (role === 'prep_station' && cur.role !== 'prep_station' && !(b.password && b.pin)) return json({ error: 'A prep station needs its own password and PIN.' }, 400);
     const patch: any = {};
     if (b.full_name !== undefined) patch.full_name = String(b.full_name).trim() || null;
     if (b.phone !== undefined) patch.phone = b.phone || null;
@@ -90,6 +120,8 @@ Deno.serve(async (req) => {
     else if (b.org_id !== undefined) patch.org_id = b.org_id || null;
     const { error } = await admin.from('profiles').update(patch).eq('id', b.user_id);
     if (error) return json({ error: error.message }, 400);
+    if (role === 'prep_station') { const e = await setPin(b.user_id, b.pin, b.lock_after_min); if (e) return json({ error: e }, 400); }
+    if (b.password) { const { error: e } = await admin.auth.admin.updateUserById(b.user_id, { password: String(b.password) }); if (e) return json({ error: e.message }, 400); }
     await admin.auth.admin.updateUserById(b.user_id, { user_metadata: { ...(patch.role ? { role: patch.role, org_id: patch.org_id } : {}), ...(patch.full_name !== undefined ? { full_name: patch.full_name } : {}) } });
     return json({ ok: true });
   }

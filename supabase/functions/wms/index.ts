@@ -54,7 +54,10 @@ async function sh(query: string, variables: Record<string, unknown> = {}, soft =
   throw new Stop('ShipHero is busy. Try again in a few seconds.');
 }
 
-type Who = { id: string | null; name: string; admin: boolean };
+type Who = { id: string | null; name: string; admin: boolean; station?: boolean; email?: string };
+// A prep station login works only while its browser session is open with the PIN (station_gate), and only for the floor work.
+const STATION_NO: Record<string, string> = { product_save: 'New products and carton codes are set by an admin.', kit_save: 'Kits are set by an admin.', po_close: 'An admin closes the delivery, since closing logs the charge.', codes_refresh: 'An admin does that.' };
+const sessionOf = (jwt: string): string | null => { try { return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).session_id || null; } catch { return null; } };
 async function whoIs(req: Request): Promise<Who> {
   const t = req.headers.get('x-wms-test');
   if (t) { if (t === await secret('WEBHOOK_SECRET')) return { id: null, name: 'System test', admin: true }; throw new Stop('Not allowed.'); }
@@ -62,8 +65,13 @@ async function whoIs(req: Request): Promise<Who> {
   const { data } = await admin.auth.getUser(jwt);
   if (!data?.user) throw new Stop('Sign in again.', { signin: true });
   const { data: p } = await admin.from('profiles').select('role, full_name, email, active').eq('id', data.user.id).maybeSingle();
-  if (!p || p.active === false || !['shipbay_admin', 'shipbay_staff', 'wms_employee'].includes(p.role)) throw new Stop('This sign-in is not for the warehouse.', { signin: true });
-  return { id: data.user.id, name: p.full_name || p.email || 'Staff', admin: p.role === 'shipbay_admin' };
+  if (!p || p.active === false || !['shipbay_admin', 'shipbay_staff', 'wms_employee', 'prep_station'].includes(p.role)) throw new Stop('This sign-in is not for the warehouse.', { signin: true });
+  const station = p.role === 'prep_station';
+  if (station) {
+    const { data: open, error } = await admin.rpc('station_gate', { p_user: data.user.id, p_session: sessionOf(jwt) });
+    if (error || open !== true) throw new Stop('The screen is locked. Enter the PIN, then do that again.', { locked: true });
+  }
+  return { id: data.user.id, name: p.full_name || p.email || 'Staff', admin: p.role === 'shipbay_admin', station, email: data.user.email };
 }
 async function accounts(who: Who) {
   const { data } = await admin.from('shiphero_accounts').select('org_id, customer_account_id, name, active, orgs(name)').eq('active', true);
@@ -181,13 +189,31 @@ async function drops(account: string) {
   return out;
 }
 
+// The dashboard's Open Warehouse button. The warehouse site gets a session of its own for the same login: two sites sharing one
+// refresh token sign each other out. A station's new session starts open, since its PIN was just checked above.
+async function forkSession(who: Who) {
+  if (!who.email) throw new Stop('Sign in again.', { signin: true });
+  const { data: link, error } = await admin.auth.admin.generateLink({ type: 'magiclink', email: who.email });
+  const token_hash = link?.properties?.hashed_token; if (error || !token_hash) throw new Stop('Could not open the warehouse. Try again.');
+  const anon = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_ANON_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: v } = await anon.auth.verifyOtp({ token_hash, type: 'magiclink' });
+  if (!v?.session || v.user?.id !== who.id) throw new Stop('Could not open the warehouse. Try again.');
+  if (who.station) {
+    const { data: w } = await admin.from('wms_pins').select('lock_after_min').eq('user_id', who.id).single();
+    await admin.from('station_sessions').upsert({ session_id: sessionOf(v.session.access_token), user_id: who.id, open_until: new Date(Date.now() + ((w?.lock_after_min || 10) + 1) * 60_000).toISOString() });
+  }
+  return { ok: true, access_token: v.session.access_token, refresh_token: v.session.refresh_token };
+}
+
 async function handle(req: Request): Promise<Response> {
   const who = await whoIs(req);
   const b = await req.json().catch(() => ({}));
+  if (who.station && STATION_NO[b.action]) throw new Stop(STATION_NO[b.action]);
+  if (b.action === 'session_fork') return json(await forkSession(who));
   const acts = await accounts(who);
   const need = () => { const a = acts.find((x) => x.id === b.account); if (!a) throw new Stop('Pick a client.'); return a; };
   switch (b.action) {
-    case 'boot': return json({ ok: true, user: who.name, admin: who.admin, clients: acts.map(({ id, name, test }) => ({ id, name, test })) });
+    case 'boot': return json({ ok: true, user: who.name, admin: who.admin, station: !!who.station, clients: acts.map(({ id, name, test }) => ({ id, name, test })) });
     case 'locations': return json({ ok: true, locations: await allLocations() });
     case 'products': {
       const a = need();
