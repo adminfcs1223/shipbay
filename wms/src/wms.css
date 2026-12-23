@@ -148,3 +148,7 @@ tr.undone td { color: var(--muted-2); text-decoration: line-through; }
 @media (max-width: 760px) { .grid3 { grid-template-columns: 1fr; } }
 .versionbar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 400; display: flex; gap: 14px; align-items: center; background: var(--ink); color: #fff; padding: 10px 12px 10px 18px; border-radius: 12px; font-size: 15px; font-weight: 600; }
 .versionbar button { border: 0; background: var(--orange); color: var(--ink); padding: 9px 16px; border-radius: 8px; font-weight: 700; }
+/* Scanned, not in ShipHero yet */
+.savebar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; border: 2px solid var(--orange); background: var(--orange-tint); border-radius: var(--r-lg); padding: 16px 20px; }
+.savebar .t { font-size: 18px; font-weight: 700; } .savebar ul { list-style: none; margin-top: 8px; max-height: 220px; overflow: auto; } .savebar li { display: flex; gap: 12px; align-items: center; font-weight: 600; padding: 3px 0; }
+.step small { display: block; font-size: 12px; font-weight: 600; } table.tight td { padding: 10px 20px; }

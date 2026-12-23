@@ -20,12 +20,15 @@ const RATES: Record<string, Rate> = {
   default: { pallet: 10, extraSku: 0, carton: 2.5, cartonMin: 10 },
 };
 const rateOf = (id: string) => RATES[id] || RATES.default;
-const KINDS = ['pallet', 'mixed', 'loose'];
-export function chargesFor(account: string, r: { kind: string; pallets: number }, cartons: number, skus: number) {
+// What came in: any mix of one-product pallets, mixed pallets and loose cartons. Every carton is counted under one of them.
+type Came = { pallets: number; mixed_pallets: number; loose: boolean };
+const sources = (r: Came) => [r.pallets > 0 && 'pallet', r.mixed_pallets > 0 && 'mixed', r.loose && 'loose'].filter(Boolean) as string[];
+export function chargesFor(account: string, r: Came, cs: { sku: string; source: string }[]) {
   const x = rateOf(account); const out: { name: string; units: number; rate: number }[] = [];
-  if (r.kind === 'loose') { if (x.carton && cartons) out.push(cartons * x.carton < x.cartonMin ? { name: 'Receiving per carton (shipment minimum)', units: 1, rate: x.cartonMin } : { name: 'Receiving per carton', units: cartons, rate: x.carton }); return out; }
-  if (r.pallets) out.push({ name: 'Receiving per pallet', units: r.pallets, rate: x.pallet });
-  const extra = Math.max(0, skus - r.pallets); if (x.extraSku && r.kind === 'mixed' && extra) out.push({ name: 'Receiving, additional SKU', units: extra, rate: x.extraSku });
+  const all = r.pallets + r.mixed_pallets; if (all) out.push({ name: 'Receiving per pallet', units: all, rate: x.pallet });
+  const extra = Math.max(0, new Set(cs.filter((c) => c.source === 'mixed').map((c) => c.sku.toLowerCase())).size - r.mixed_pallets); if (x.extraSku && r.mixed_pallets && extra) out.push({ name: 'Receiving, additional SKU', units: extra, rate: x.extraSku });
+  const loose = cs.filter((c) => c.source === 'loose').length;
+  if (x.carton && loose) { const other = out.reduce((t, c) => t + c.units * c.rate, 0); const mine = loose * x.carton; out.push(other + mine < x.cartonMin ? { name: 'Receiving per carton (shipment minimum)', units: 1, rate: x.cartonMin - other } : { name: 'Receiving per carton', units: loose, rate: x.carton }); }
   return out;
 }
 
@@ -33,11 +36,12 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
   const { admin, who, a, b, norm, stop } = k;
   const row = async (id = b.id) => { const { data } = await admin.from('wms_receivals').select('*').eq('id', id).eq('account', a.id).maybeSingle(); if (!data) throw stop('That receival is gone. Go back to the list.'); return data; };
   const cartonsOf = async (id: string) => { const all: any[] = []; for (let i = 0; i < 20; i++) { const { data, error } = await admin.from('wms_receival_cartons').select('*').eq('receival_id', id).order('id').range(i * 1000, i * 1000 + 999); if (error) throw stop(error.message); all.push(...(data || [])); if ((data || []).length < 1000) break; } return all; };
-  const view = (r: any, cs: any[]) => ({ id: r.id, po_id: r.po_id, number: r.po_number, kind: r.kind, pallets: r.pallets, damaged: r.damaged, damage_note: r.damage_note, damaged_cartons: r.damaged_cartons, lines: r.lines, step: r.step, status: r.status, final: r.final, bill: r.bill, bill_default: !a.test && !rateOf(a.id).ask, started_by: r.started_by, started_at: r.started_at, completed_at: r.completed_at, emailed_to: r.emailed_to, problems: r.finish?.problems || [],
+  const view = (r: any, cs: any[]) => ({ id: r.id, po_id: r.po_id, number: r.po_number, pallets: r.pallets, mixed_pallets: r.mixed_pallets, loose: r.loose, sources: sources(r), note: r.note, damaged: r.damaged, damage_note: r.damage_note, damaged_cartons: r.damaged_cartons, lines: r.lines, step: r.step, status: r.status, final: r.final, bill: r.bill, bill_default: !a.test && !rateOf(a.id).ask, started_by: r.started_by, started_at: r.started_at, completed_at: r.completed_at, emailed_to: r.emailed_to, problems: r.finish?.problems || [],
     cartons: cs.length, units: cs.reduce((t, c) => t + c.qty, 0), waiting: cs.filter((c) => !c.stored_at).length,
     counts: Object.values(cs.reduce((m: any, c) => { const id = `${c.sku}|${c.qty}`; const x = (m[id] ||= { sku: c.sku, qty: c.qty, cartons: 0, waiting: 0 }); x.cartons++; if (!c.stored_at) x.waiting++; return m; }, {})),
+    by_source: cs.reduce((m: any, c) => { m[c.source] = (m[c.source] || 0) + 1; return m; }, {}),
     put: Object.values(cs.filter((c) => c.stored_at).reduce((m: any, c) => { const id = `${c.location}|${c.sku}`; const x = (m[id] ||= { location: c.location, sku: c.sku, cartons: 0, units: 0 }); x.cartons++; x.units += c.qty; return m; }, {})),
-    last: cs.slice(-8).reverse().map((c) => ({ id: c.id, sku: c.sku, qty: c.qty, at: c.at, user_name: c.user_name, stored: !!c.stored_at })) });
+    last: cs.slice(-8).reverse().map((c) => ({ id: c.id, sku: c.sku, qty: c.qty, source: c.source, at: c.at, user_name: c.user_name, stored: !!c.stored_at })) });
   const full = async (r: any, extra = {}) => ({ ok: true, ...extra, receival: view(r, await cartonsOf(r.id)) });
   const patch = async (id: string, p: Record<string, unknown>) => { const { data, error } = await admin.from('wms_receivals').update(p).eq('id', id).select('*').single(); if (error) throw stop(error.message); return data; };
   const open = (r: any, s = 'counting') => { if (r.status !== s) throw stop(r.status === 'done' ? 'This receival is already complete.' : r.status === 'cancelled' ? 'This receival was cancelled.' : r.status === 'counted' ? 'The count is already complete. Go back to counting to change it.' : 'Complete the count first.'); return r; };
@@ -52,6 +56,8 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
     return k.product(a.id, p.sku);
   };
 
+  const came = (): Came => { const n = (v: unknown) => { const x = Math.round(Number(v) || 0); if (x < 0 || x > 200) throw stop('Check the number of pallets.'); return x; }; const t = { pallets: n(b.pallets), mixed_pallets: n(b.mixed_pallets), loose: !!b.loose }; if (!sources(t).length) throw stop('Pick pallet, mixed pallet, loose cartons, or more than one.'); return t; };
+
   switch (b.action) {
     case 'rcv_list': {
       const { data } = await admin.from('wms_receivals').select('*').eq('account', a.id).in('status', ['counting', 'counted', 'done']).order('started_at', { ascending: false }).limit(60);
@@ -60,7 +66,7 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
     }
     case 'rcv_get': return full(await row());
     case 'rcv_start': {
-      if (!KINDS.includes(b.kind)) throw stop('Pick pallet, mixed pallet or loose cartons.');
+      const type = came();
       let lines: Line[] = []; let po: any = null; let inbound_id = null;
       if (b.po_id) {
         const { data: was } = await admin.from('wms_receivals').select('*').eq('account', a.id).eq('po_id', b.po_id).in('status', ['counting', 'counted']).limit(1); if (was?.[0]) return full(was[0], { resumed: true });
@@ -69,13 +75,12 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
         lines = po.lines.map((l: any, i: number) => ({ sku: l.sku, name: l.name || l.sku, expected: l.expected, already: l.received, units: u[l.sku], on: po.lines.length === 1, image: pics[i]?.image || null }));
         if (a.org_id) { const { data: s } = await admin.from('inbound_shipments').select('id').eq('org_id', a.org_id).eq('shiphero_po_id', po.id).maybeSingle(); inbound_id = s?.id || null; }
       }
-      const pallets = b.kind === 'loose' ? 0 : k.posInt(b.pallets || 1, 'Pallets');
-      const { data, error } = await admin.from('wms_receivals').insert({ account: a.id, org_id: a.org_id, po_id: po?.id || null, po_number: po?.number || null, inbound_id, kind: b.kind, pallets, lines, started_by: who.name }).select('*').single();
+      const { data, error } = await admin.from('wms_receivals').insert({ account: a.id, org_id: a.org_id, po_id: po?.id || null, po_number: po?.number || null, inbound_id, ...type, note: [po?.tracking && `Tracking ${po.tracking}`, po?.note].filter(Boolean).join(' · ').slice(0, 600) || null, lines, started_by: who.name }).select('*').single();
       if (error) throw stop(error.message); return full(data);
     }
     case 'rcv_save': {
       let r = open(await row()); const p: Record<string, unknown> = {};
-      if (KINDS.includes(b.kind)) { p.kind = b.kind; p.pallets = b.kind === 'loose' ? 0 : k.posInt(b.pallets || r.pallets || 1, 'Pallets'); }
+      if (b.loose !== undefined) { const t = came(); const gone = [...new Set((await cartonsOf(r.id)).map((c) => c.source))].find((x) => !sources(t).includes(x)); if (gone) throw stop(`Cartons are already counted under ${gone === 'loose' ? 'loose cartons' : gone === 'mixed' ? 'mixed pallet' : 'pallet'}. Take those off first.`); Object.assign(p, t); }
       if (typeof b.damaged === 'boolean') { p.damaged = b.damaged; p.damage_note = b.damaged ? String(b.damage_note || '').trim().slice(0, 1000) : null; p.damaged_cartons = b.damaged ? Math.max(0, Math.round(Number(b.damaged_cartons) || 0)) : 0; if (b.damaged && !p.damage_note) throw stop('Write what is damaged.'); }
       if (b.add_sku) r = await addLine(r, String(b.add_sku));
       if (b.lines) { const cs = await cartonsOf(r.id); p.lines = r.lines.map((l: Line) => { const n = b.lines.find((x: any) => norm(x.sku) === norm(l.sku)); if (!n) return l; const on = n.on ?? l.on; if (!on && cs.some((c) => norm(c.sku) === norm(l.sku))) throw stop(`${l.sku} already has cartons counted. Take those off first.`); return { ...l, on, units: n.units === undefined ? l.units : Number(n.units) > 0 ? k.posInt(n.units, 'Units per carton') : null }; }); }
@@ -85,6 +90,7 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
     case 'rcv_label': { // the barcode to print for a carton of this many. Uses the carton code that is there, or makes one.
       const r = open(await row()); const l = r.lines.find((x: Line) => norm(x.sku) === norm(b.sku)); const n = k.posInt(b.units || l?.units, 'Units per carton'); if (!l) throw stop('That product is not on this receival.');
       let p = await k.product(a.id, l.sku); let c = p?.cases.find((x: any) => x.qty === n);
+      if (!c && b.check) return { ok: true, code: null, will_make: `${l.sku}-C${n}`.toUpperCase(), units: n, name: l.name, sku: l.sku };
       if (!c) { p = await addCase(l.sku, `${l.sku}-C${n}`.toUpperCase(), n); c = p?.cases.find((x: any) => x.qty === n); }
       if (!c) throw stop('ShipHero did not save the carton code. Try again.');
       return { ok: true, code: c.barcode, units: n, name: l.name, sku: l.sku };
@@ -109,11 +115,12 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
       if (!l || !l.on) throw stop(`${sku} is not on this receival.`, { not_listed: true, sku, code });
       if (Number(b.qty) > 0) n = k.posInt(b.qty); if (!n) n = l.units || 0;
       if (!n) throw stop(`How many ${l.name} are in one carton?`, { need_units: true, sku: l.sku, code });
+      const can = sources(r); const source = b.source || (can.length === 1 ? can[0] : ''); if (!can.includes(source)) throw stop('Pick what these cartons came on: pallet, mixed pallet or loose.');
       const many = b.cartons ? k.posInt(b.cartons, 'Cartons') : 1; if (many > 500) throw stop('Add at most 500 cartons at a time.');
       const cs = await cartonsOf(r.id); if (cs.length + many > 20000) throw stop('That is too many cartons for one receival.');
       const got = l.already + cs.filter((c) => norm(c.sku) === norm(l.sku)).reduce((t, c) => t + c.qty, 0);
       if (l.expected > 0 && got + n * many > l.expected && !b.force) return { ok: false, over: true, sku: l.sku, name: l.name, expected: l.expected, received: got, qty: n * many, error: `That would make ${got + n * many} of ${l.expected}.` };
-      const { error } = await admin.from('wms_receival_cartons').insert(Array.from({ length: many }, (_, i) => ({ receival_id: r.id, sku: l.sku, qty: n, code: code || null, request_key: b.key, n: i + 1, user_name: who.name })));
+      const { error } = await admin.from('wms_receival_cartons').insert(Array.from({ length: many }, (_, i) => ({ receival_id: r.id, sku: l.sku, qty: n, source, code: code || null, request_key: b.key, n: i + 1, user_name: who.name })));
       if (error && !/duplicate/i.test(error.message)) throw stop(error.message);
       return full(r.step === 'count' ? r : await patch(r.id, { step: 'count' }), { sku: l.sku, name: l.name, qty: n, cartons: many, image: l.image });
     }
@@ -180,7 +187,7 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
     if (a.org_id && !inbound_id) { // on the dashboard under the same ShipHero delivery, so the sync does not add a second one
       const { data: was } = await admin.from('inbound_shipments').select('id').eq('org_id', a.org_id).eq('shiphero_po_id', id).maybeSingle(); inbound_id = was?.id;
       if (!inbound_id) {
-        const { data: s, error } = await admin.from('inbound_shipments').insert({ org_id: a.org_id, reference: number, status: 'expected', shiphero_po_id: id, pallets: r.pallets || null, cartons: cs.length, notes: 'Arrived without a booked delivery.', approved_at: new Date().toISOString(), approved_by_name: who.name }).select('id').single(); if (error) throw stop(error.message); inbound_id = s.id;
+        const { data: s, error } = await admin.from('inbound_shipments').insert({ org_id: a.org_id, reference: number, status: 'expected', shiphero_po_id: id, pallets: r.pallets + r.mixed_pallets || null, cartons: cs.length, notes: 'Arrived without a booked delivery.', approved_at: new Date().toISOString(), approved_by_name: who.name }).select('id').single(); if (error) throw stop(error.message); inbound_id = s.id;
         const { data: ks } = await admin.from('skus').select('id, sku').eq('org_id', a.org_id); const rows = Object.entries(sum).map(([sku, n]) => ({ inbound_id, sku_id: ks?.find((x: any) => norm(x.sku) === norm(sku))?.id, qty_expected: n, qty_received: 0 })).filter((x) => x.sku_id); if (rows.length) await admin.from('inbound_lines').insert(rows);
       }
     }
@@ -189,7 +196,7 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
 
   /** Email, charge, close, dashboard. The email goes first: it records itself, which keeps the dashboard's own "received" email from going out as a second one. */
   async function finish(r: any) {
-    const f: Record<string, any> = { ...(r.finish || {}) }; const problems: string[] = []; const cs = await cartonsOf(r.id); const units = cs.reduce((t, c) => t + c.qty, 0); const skus = new Set(cs.map((c) => norm(c.sku))).size;
+    const f: Record<string, any> = { ...(r.finish || {}) }; const problems: string[] = []; const cs = await cartonsOf(r.id); const units = cs.reduce((t, c) => t + c.qty, 0); const all = r.pallets + r.mixed_pallets;
     const part = async (key: string, label: string, work: () => Promise<unknown>) => { if (f[key]) return; try { f[key] = (await work()) || true; } catch (e) { problems.push(`${label}: ${(e as Error).message}`); } };
     if (a.org_id && !r.inbound_id) { const { data: s } = await admin.from('inbound_shipments').select('id').eq('org_id', a.org_id).eq('shiphero_po_id', r.po_id).maybeSingle(); if (s) r = await patch(r.id, { inbound_id: s.id }); }
     await part('email', 'Email not sent', async () => {
@@ -197,7 +204,7 @@ export async function receiving(k: Kit): Promise<Record<string, unknown>> {
       const j = await x.json().catch(() => ({})); if (!j.ok && j.reason !== 'already sent') throw new Error(j.reason || j.error || `error ${x.status}`); return true;
     });
     if (r.bill) await part('bill', 'Receiving charge not logged', async () => {
-      const list = chargesFor(a.id, r, cs.length, skus); if (!list.length) return 'none'; const about = `${r.po_number}: ${r.pallets ? `${r.pallets} pallet${r.pallets > 1 ? 's' : ''}, ` : ''}${cs.length} carton${cs.length > 1 ? 's' : ''}, ${units} units`;
+      const list = chargesFor(a.id, r, cs); if (!list.length) return 'none'; const about = `${r.po_number}: ${all ? `${all} pallet${all > 1 ? 's' : ''}, ` : ''}${cs.length} carton${cs.length > 1 ? 's' : ''}, ${units} units`;
       for (const [i, c] of list.entries()) await k.run(who, `rcv:${r.id}:charge:${i}`, { account: a.id, action: 'receiving_charge', po_id: r.po_id, ref: r.po_number, qty: c.units }, async () => { await k.sh(`mutation($data: AddBillAdHocChargeInput!) { bill_add_ad_hoc_charge(data: $data) { request_id } }`, { data: { customer_account_id: a.id, warehouse_id: k.warehouse, name: c.name, description: about, occurred_at: new Date().toISOString(), labor_unit_id: 'TGFib3JVbml0OjQ=', unit_amount: c.units, rate: c.rate } }); return { charge: c }; });
       return list;
     });

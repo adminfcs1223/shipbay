@@ -72,6 +72,34 @@ export function Flash({ f, onUndo }) {
   );
 }
 
+/** Work that is scanned but not in ShipHero yet. App asks before leaving the page, and the browser asks before the tab closes. */
+export function useUnsaved(on) {
+  useEffect(() => {
+    window.__wmsUnsaved = !!on; if (!on) return undefined;
+    const f = (e) => { e.preventDefault(); e.returnValue = ''; }; window.addEventListener('beforeunload', f);
+    return () => { window.__wmsUnsaved = false; window.removeEventListener('beforeunload', f); };
+  }, [on]);
+}
+/** Nothing changes in ShipHero until this button is pressed (Derek, 2026-12-22). */
+export function SaveBar({ title, rows, busy, onSave, onRemove, onClear, warn }) {
+  return (
+    <div className="savebar" data-testid="savebar">
+      <div className="grow"><div className="t">{title}</div><div className="muted small">{warn || 'Not saved yet. Nothing has changed in ShipHero.'}</div>
+        {rows?.length > 0 && <ul>{rows.map((r, i) => <li key={r.key || i}><span>{r.text}</span>{onRemove && <button className="linkbtn" disabled={busy} onClick={() => onRemove(i)}>Remove</button>}</li>)}</ul>}</div>
+      <div className="row wrap">{onClear && <button className="btn" disabled={busy} onClick={onClear} data-testid="save-clear">Clear</button>}<button className="btn primary big" disabled={busy} onClick={onSave} data-testid="save-wms">{busy ? 'Saving…' : 'Save to WMS'}</button></div>
+    </div>
+  );
+}
+/** Saves a list one by one. What went through leaves the list; after a lost connection the rest keeps its keys, so saving again cannot count twice. */
+export async function saveList(items, setItems, send) {
+  const done = []; let left = items;
+  for (const it of items) {
+    try { done.push({ it, r: await send(it) }); left = left.filter((x) => x !== it); setItems(left); }
+    catch (e) { if (!e.data?.offline) setItems(left.map((x) => (x === it ? { ...x, key: newKey() } : x))); e.done = done; e.left = left; throw e; }
+  }
+  return done;
+}
+
 export function ShelfChip({ shelf, locations, onPick, need }) {
   const [open, setOpen] = useState(false);
   return (
@@ -119,7 +147,7 @@ export function NewProduct({ ctx, onClose, onDone }) {
   const [f, setF] = useState({ sku: '', name: '', barcode: '', qty: '' }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); setErr(''); try { await call('product_save', { account: ctx.client.id, sku: f.sku.trim(), name: f.name.trim(), cases: f.barcode.trim() && Number(f.qty) > 0 ? [{ barcode: f.barcode.trim(), qty: Number(f.qty) }] : undefined }); onDone(f.sku.trim()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   return (
-    <Modal title={`New product for ${ctx.client.name}`} onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.sku.trim() || !f.name.trim()} onClick={save} data-testid="np-save">Create product</button></>}>
+    <Modal title={`New product for ${ctx.client.name}`} onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.sku.trim() || !f.name.trim()} onClick={save} data-testid="np-save">Save to WMS</button></>}>
       <label className="field">SKU<input value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} autoFocus data-testid="np-sku" /></label>
       <label className="field">Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} data-testid="np-name" /></label>
       <div className="grid2"><label className="field">Barcode on the carton (optional)<input value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} /></label><label className="field">How many per carton<input inputMode="numeric" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value.replace(/\D/g, '') })} /></label></div>

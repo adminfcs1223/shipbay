@@ -96,7 +96,7 @@ function receivedEmail(s: any, brand: string, lines: Line[]) {
 type Rcv = { sku: string; name: string; cartons: number; units: number; total: number; expected: number };
 function receivalEmail(r: any, brand: string, rows: Rcv[], cartons: number) {
   const ref = r.po_number || 'Your delivery'; const units = rows.reduce((t, x) => t + x.units, 0); const off = (x: Rcv) => x.expected > 0 && x.total !== x.expected;
-  const what = r.kind === 'loose' ? 'Loose cartons' : `${n(r.pallets)} ${r.kind === 'mixed' ? 'mixed ' : ''}pallet${r.pallets === 1 ? '' : 's'}`;
+  const parts = [r.pallets && `${n(r.pallets)} pallet${r.pallets === 1 ? '' : 's'}`, r.mixed_pallets && `${n(r.mixed_pallets)} mixed pallet${r.mixed_pallets === 1 ? '' : 's'}`, r.loose && 'loose cartons'].filter(Boolean) as string[]; const joined = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] || 'Cartons'; const what = joined[0].toUpperCase() + joined.slice(1);
   const table = `<table style="width:100%;border-collapse:collapse;margin:16px 0"><tr><th style="${TH}">Item</th><th style="${TH};text-align:right">Cartons</th><th style="${TH};text-align:right">Units</th><th style="${TH};text-align:right">Received of expected</th></tr>${rows.map((x) => `<tr>${item({ skus: { sku: x.sku, name: x.name } } as any)}${num(n(x.cartons))}${num(n(x.units))}${num(x.expected > 0 ? `${n(x.total)} of ${n(x.expected)}` : 'not booked', r.final ? off(x) || !x.expected : !x.expected)}</tr>`).join('')}</table>`;
   return {
     subject: `${r.final ? 'Received' : 'Partly received'}: ${ref} is at ShipBay`,

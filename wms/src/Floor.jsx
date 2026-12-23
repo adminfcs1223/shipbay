@@ -99,7 +99,7 @@ function Item({ i, from, known, ctx, onMoved }) {
       {open && <div className="row wrap" style={{ marginTop: 10 }}>
         <input className="input" style={{ width: 100 }} inputMode="numeric" aria-label="How many" value={qty} onChange={(e) => { setQty(e.target.value.replace(/\D/g, '')); reset(); }} data-testid="fl-qty" />
         <span className="muted">to</span><select className="input" style={{ width: 130 }} aria-label="Where to" value={to} onChange={(e) => { setTo(e.target.value); reset(); }} data-testid="fl-to"><option value="">Position…</option>{[...known.keys()].filter((c) => c !== from).map((c) => <option key={c}>{c}</option>)}</select>
-        <button className="btn primary sm" disabled={busy || !to || !(Number(qty) > 0) || Number(qty) > i.qty} onClick={move} data-testid="fl-move">{busy ? 'Moving…' : 'Move'}</button><button className="linkbtn" onClick={() => setOpen(false)}>Cancel</button></div>}
+        <button className="btn primary sm" disabled={busy || !to || !(Number(qty) > 0) || Number(qty) > i.qty} onClick={move} data-testid="fl-move">{busy ? 'Saving…' : 'Save to WMS'}</button><button className="linkbtn" onClick={() => setOpen(false)}>Cancel</button></div>}
       {err && <div className="err" style={{ marginTop: 8 }}>{err}</div>}
     </div>
   );
