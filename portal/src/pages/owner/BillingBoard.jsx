@@ -6,18 +6,22 @@ import { fn } from '../../lib';
 const usd = (n) => Number(n || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const rate = (n) => (n == null ? 'no rate' : `$${Number(n).toFixed(Math.round(n * 1000) % 10 ? 3 : 2)}`);
 const day = (d) => (d ? new Date(`${String(d).slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
-const ym = (d) => String(d || '').slice(0, 7);
-const monthName = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+// Billing periods run from the 15th to the 15th (Derek, 2026-12-22). A period is named by its first day; work dated the 15th is in the new one.
+const iso = (y, m) => { const x = new Date(y, m, 15, 12); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-15`; };
+const periodOf = (d) => { if (!d) return ''; const [y, m, n] = String(d).slice(0, 10).split('-').map(Number); return iso(y, n >= 15 ? m - 1 : m - 2); };
+const thisPeriod = () => { const d = new Date(); return iso(d.getFullYear(), d.getDate() >= 15 ? d.getMonth() : d.getMonth() - 1); };
+const periodEnd = (p) => { const [y, m] = p.split('-').map(Number); return iso(y, m); };
+const short = (d, year) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
+const periodName = (p) => `${short(p, p.slice(0, 4) !== periodEnd(p).slice(0, 4))} to ${short(periodEnd(p), true)}`;
 const sum = (rows) => rows.reduce((t, r) => t + (r.amount || 0), 0);
 const words = (s) => String(s || '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 export default function BillingBoard({ openClient }) {
-  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [month, setMonth] = useState(thisMonth); const [open, setOpen] = useState(null);
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [period, setPeriod] = useState(thisPeriod); const [open, setOpen] = useState(null);
   const load = useCallback(async () => { setBusy(true); const r = await fn('wms', { action: 'billing' }); setBusy(false); if (!r?.ok) { setErr(r?.error || 'Could not read ShipHero. Try again.'); return; } setErr(''); setD(r); }, []);
   useEffect(() => { load(); }, [load]);
-  const months = useMemo(() => [...new Set([thisMonth(), ...(d?.clients || []).flatMap((c) => c.charges.map((x) => ym(x.date)))])].filter(Boolean).sort().reverse(), [d]);
-  const rows = useMemo(() => (d?.clients || []).map((c) => { const loose = c.charges.filter((x) => !x.bill_id); return { ...c, loose, unbilled: sum(loose), inMonth: sum(c.charges.filter((x) => ym(x.date) === month)), billed: sum(c.bills), noRate: c.charges.some((x) => x.amount == null) }; }).sort((a, b) => b.unbilled - a.unbilled || a.name.localeCompare(b.name)), [d, month]);
+  const periods = useMemo(() => [...new Set([thisPeriod(), ...(d?.clients || []).flatMap((c) => c.charges.map((x) => periodOf(x.date)))])].filter(Boolean).sort().reverse(), [d]);
+  const rows = useMemo(() => (d?.clients || []).map((c) => { const loose = c.charges.filter((x) => !x.bill_id); return { ...c, loose, unbilled: sum(loose), inPeriod: sum(c.charges.filter((x) => periodOf(x.date) === period)), billed: sum(c.bills), noRate: c.charges.some((x) => x.amount == null) }; }).sort((a, b) => b.unbilled - a.unbilled || a.name.localeCompare(b.name)), [d, period]);
   const nBills = rows.reduce((t, r) => t + r.bills.length, 0);
   const tot = (k) => rows.reduce((t, r) => t + r[k], 0);
 
@@ -25,18 +29,18 @@ export default function BillingBoard({ openClient }) {
   return (
     <div data-testid="billing-board">
       <div className="bb-top"><h2>Billing<span className="dot">.</span></h2><span className="sm">From ShipHero, {new Date(d.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span><div style={{ flex: 1 }} />
-        <select aria-label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>{months.map((m) => <option key={m} value={m}>{monthName(m)}</option>)}</select><button className="btn-sm" onClick={load} disabled={busy}>{busy ? 'Reading…' : 'Refresh'}</button></div>
+        <select aria-label="Billing period" value={period} onChange={(e) => setPeriod(e.target.value)}>{periods.map((x) => <option key={x} value={x}>{periodName(x)}</option>)}</select><button className="btn-sm" onClick={load} disabled={busy}>{busy ? 'Reading…' : 'Refresh'}</button></div>
       {err && <div className="msg err">{err}</div>}
       <div className="bb-tiles">
         <div className="card"><small>Not billed yet</small><b data-testid="bb-unbilled">{usd(tot('unbilled'))}</b><span>Logged charges on no bill, any date</span></div>
-        <div className="card"><small>Logged in {monthName(month)}</small><b>{usd(tot('inMonth'))}</b><span>All charges dated that month</span></div>
+        <div className="card"><small>{periodName(period)}</small><b>{usd(tot('inPeriod'))}</b><span>All charges dated in this billing period</span></div>
         <div className="card"><small>On ShipHero bills</small><b>{usd(tot('billed'))}</b><span>{nBills} {nBills === 1 ? 'bill' : 'bills'}</span></div>
       </div>
       <div className="card">
-        <div className="tablewrap"><table className="ordertable bb"><thead><tr><th>Client</th><th className="n">Not billed yet</th><th className="n">{monthName(month)}</th><th className="n">On bills</th><th>Rate card in ShipHero</th><th /></tr></thead>
+        <div className="tablewrap"><table className="ordertable bb"><thead><tr><th>Client</th><th className="n">Not billed yet</th><th className="n">{periodName(period)}</th><th className="n">On bills</th><th>Rate card in ShipHero</th><th /></tr></thead>
           <tbody>{rows.map((r) => (
             <Fragment key={r.account}>
-              <tr><td><b>{r.name}</b>{r.noRate && <div className="sm">Has a charge with no rate</div>}</td><td className="n"><b>{usd(r.unbilled)}</b></td><td className="n">{usd(r.inMonth)}</td><td className="n">{usd(r.billed)}</td>
+              <tr><td><b>{r.name}</b>{r.noRate && <div className="sm">Has a charge with no rate</div>}</td><td className="n"><b>{usd(r.unbilled)}</b></td><td className="n">{usd(r.inPeriod)}</td><td className="n">{usd(r.billed)}</td>
                 <td>{r.rate_card ? <>{r.rate_card.name} <span className="sm">· {r.rate_card.fees} fees</span></> : <span className="statuspill warn">Not set up</span>}</td>
                 <td className="n" style={{ whiteSpace: 'nowrap' }}><button className="btn-xs" aria-expanded={open === r.account} onClick={() => setOpen(open === r.account ? null : r.account)} data-testid={`bb-${r.name}`}>{open === r.account ? 'Hide' : 'Details'}</button>{openClient && r.org_id && <>{' '}<button className="btn-xs" onClick={() => openClient({ id: r.org_id, name: r.name }, 'billing')}>Client billing</button></>}</td></tr>
               {open === r.account && <tr className="bb-open"><td colSpan={6}><Detail r={r} /></td></tr>}
