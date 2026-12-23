@@ -2,7 +2,7 @@
 // only door to it. Every stock change is one call here, written to wms_log first-class so it can be undone.
 //   POST { action, ... }  with a staff sign-in (Authorization: Bearer <session>) or the internal test header.
 // Actions: boot, locations, products, product, scan, codes_refresh, pos, receive, po_close, scan_out, put_back, move,
-//          drops, pack_log, product_save, kit_save, log, undo
+//          floor, drops, pack_log, product_save, kit_save, log, undo
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { forkSession, sessionOf } from './fork.ts';
 
@@ -138,6 +138,25 @@ async function allLocations() {
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
+// Everything ShipHero holds, by location, for every live client: the Floor screen. One call per client.
+async function floor(acts: { id: string; name: string; org_id: string | null; test: boolean }[]) {
+  const live = acts.filter((a) => !a.test && a.org_id);
+  const parts = await Promise.all(live.map(async (a) => {
+    const rows: { sku: string; qty: number; location_id: string; location: string }[] = []; let after: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const d: any = await sh(`query($c: String, $w: String, $a: String) { item_locations(customer_account_id: $c, warehouse_id: $w, has_inventory: true) { data(first: 100, after: $a) { pageInfo { hasNextPage endCursor } edges { node { sku quantity location_id location { name } } } } } }`, { c: a.id, w: WAREHOUSE, a: after });
+      for (const e of d.item_locations.data.edges) if (e.node.quantity) rows.push({ sku: e.node.sku, qty: e.node.quantity, location_id: e.node.location_id, location: e.node.location?.name || '' });
+      if (!d.item_locations.data.pageInfo.hasNextPage) break; after = d.item_locations.data.pageInfo.endCursor;
+    }
+    const skus = [...new Set(rows.map((r) => r.sku))]; if (!skus.length) return [];
+    const [{ data: names }, { data: codes }] = await Promise.all([
+      admin.from('shiphero_inventory').select('sku, name, image_url').eq('org_id', a.org_id).in('sku', skus),
+      admin.from('wms_codes').select('sku, qty').eq('account', a.id).eq('kind', 'case').in('sku', skus)]);
+    return rows.map((r) => { const n = (names || []).find((x: any) => norm(x.sku) === norm(r.sku)); const cs = [...new Set((codes || []).filter((x: any) => norm(x.sku) === norm(r.sku)).map((x: any) => x.qty as number))];
+      return { ...r, account: a.id, client: a.name, name: n?.name || r.sku, image: n?.image_url || null, per_carton: cs.length === 1 ? cs[0] : null }; });
+  }));
+  return parts.flat();
+}
 async function locationByName(name: string) {
   const d = await sh(`query($w: String, $n: String) { locations(warehouse_id: $w, name: $n) { data(first: 2) { edges { node { id name } } } } }`, { w: WAREHOUSE, n: name }, true);
   const n = d?.locations?.data?.edges?.[0]?.node;
@@ -205,6 +224,7 @@ async function handle(req: Request): Promise<Response> {
   switch (b.action) {
     case 'boot': return json({ ok: true, user: who.name, admin: who.admin, station: !!who.station, person: who.person || null, role: who.role || null, can: who.can || null, clients: acts.map(({ id, name, test }) => ({ id, name, test })) });
     case 'locations': return json({ ok: true, locations: await allLocations() });
+    case 'floor': { const [locations, items] = await Promise.all([allLocations(), floor(acts)]); return json({ ok: true, locations, items, at: new Date().toISOString() }); }
     case 'products': {
       const a = need();
       if (a.org_id) {

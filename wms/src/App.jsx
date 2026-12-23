@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
 import { supabase, call, newKey, takeHandoff } from './api.js';
 import { useStationLock, LockScreen } from './stationLock.jsx';
+import Floor from './Floor.jsx';
 import logo from './logo-horizontal.svg';
 
 const num = (n) => Number(n || 0).toLocaleString('en-US');
@@ -25,7 +26,7 @@ function beep(ok) {
 const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true">{d.split('|').map((p, i) => <path key={i} d={p} />)}</svg>;
 const ICONS = {
   today: 'M3 11l9-8 9 8|M5 10v10h14V10', receive: 'M12 3v12|M7 10l5 5 5-5|M4 21h16', out: 'M12 15V3|M7 8l5-5 5 5|M4 21h16',
-  pack: 'M3 8l9-5 9 5v8l-9 5-9-5z|M3 8l9 5 9-5|M12 13v8', products: 'M4 4h7v7H4z|M13 4h7v7h-7z|M4 13h7v7H4z|M13 13h7v7h-7z', activity: 'M4 6h16|M4 12h16|M4 18h10',
+  pack: 'M3 8l9-5 9 5v8l-9 5-9-5z|M3 8l9 5 9-5|M12 13v8', products: 'M4 4h7v7H4z|M13 4h7v7h-7z|M4 13h7v7H4z|M13 13h7v7h-7z', activity: 'M4 6h16|M4 12h16|M4 18h10', floor: 'M4 4h6v7H4z|M4 13h6v7H4z|M14 4h6v4h-6z|M14 10h6v4h-6z|M14 16h6v4h-6z',
 };
 
 function Modal({ title, children, foot, onClose, wide }) {
@@ -424,8 +425,8 @@ function SignIn({ note }) {
     </form></div>
   );
 }
-const PAGES = [['today', 'Today'], ['receive', 'Receive'], ['out', 'Scan out'], ['pack', 'Pack'], ['products', 'Products'], ['activity', 'Activity']];
-const TITLES = { today: 'Today', receive: 'Receive', out: 'Scan out', pack: 'Pack', products: 'Products', activity: 'Activity' };
+const PAGES = [['today', 'Today'], ['floor', 'Floor'], ['receive', 'Receive'], ['out', 'Scan out'], ['pack', 'Pack'], ['products', 'Products'], ['activity', 'Activity']];
+const TITLES = { today: 'Today', floor: 'Floor', receive: 'Receive', out: 'Scan out', pack: 'Pack', products: 'Products', activity: 'Activity' };
 export default function App() {
   const [session, setSession] = useState(undefined); const [boot, setBoot] = useState(null); const [bootErr, setBootErr] = useState(''); const [clientId, setClientId] = useState(() => localStorage.getItem('wms-client') || '');
   const [page, setPage] = useState(() => (window.location.hash.slice(1).split('?')[0] in TITLES ? window.location.hash.slice(1).split('?')[0] : 'today')); const [start, setStart] = useState(null); const [locations, setLocations] = useState([]);
@@ -452,7 +453,7 @@ export default function App() {
   const stale = who?.station && lk.open && (boot.person || 'shared') !== opener;   // the last person's screen, until the new one is read
   if (stale) return <div className="signin"><div className="muted">Opening the warehouse…</div></div>;
   const NEED = { receive: 'receive', out: 'scan', pack: 'pack' }; const shown = PAGES.filter(([k]) => !NEED[k] || can(NEED[k])); const at = shown.some(([k]) => k === page) ? page : 'today';
-  const Page = { today: Today, receive: Receive, out: ScanOut, pack: Pack, products: Products, activity: Activity }[at];
+  const Page = { today: Today, floor: Floor, receive: Receive, out: ScanOut, pack: Pack, products: Products, activity: Activity }[at];
   return (
     <>{lockUp}<div className="shell" inert={lockUp ? true : undefined} style={lockUp ? { visibility: 'hidden' } : undefined}>
       <aside className="rail">
@@ -464,7 +465,7 @@ export default function App() {
         <div className="foot"><div style={{ fontWeight: 700 }}>{boot.user}</div>{boot.station && <div className="muted small">{boot.role === 'manager' ? 'Warehouse manager' : 'Packer'}{boot.person ? ` · ${who?.name || ''}` : ''}</div>}{who?.station && <button className="btn sm" onClick={lk.lock} data-testid="lock-now">Lock</button>} <button className="linkbtn" onClick={() => supabase.auth.signOut()}>Sign out</button></div>
       </aside>
       <main className="main">
-        <div className="pagehead"><div><div className="kicker">{client.name}{client.test ? ' · nothing here touches a client' : ''}</div><h1>{TITLES[at]}<span className="dot">.</span></h1></div></div>
+        <div className="pagehead"><div><div className="kicker">{at === 'floor' ? 'All clients' : client.name}{at !== 'floor' && client.test ? ' · nothing here touches a client' : ''}</div><h1>{TITLES[at]}<span className="dot">.</span></h1></div></div>
         <Page key={`${at}-${client.id}-${boot.person || ''}`} ctx={ctx} go={go} start={start} />
       </main>
     </div></>
