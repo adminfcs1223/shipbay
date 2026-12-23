@@ -6,4 +6,5 @@ import '@fontsource/archivo/800.css';
 import { createRoot } from 'react-dom/client';
 import './wms.css';
 import App from './App.jsx';
-createRoot(document.getElementById('root')).render(<App />);
+import VersionWatch from './VersionWatch.jsx';
+createRoot(document.getElementById('root')).render(<><App /><VersionWatch /></>);

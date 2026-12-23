@@ -1,6 +1,6 @@
 // Floor (Derek, 2026-12-22): the Hillsborough floor with what ShipHero holds at each position. Numbering is Derek's drawing of
 // 2026-12-22 (replaces the Nexus map v6 numbers): four rows of 13, each counted from the entrance end up: P-01 to P-13 on the outside
-// left, P-14 to P-26, across the walkway P-27 to P-39, P-40 to P-52. Prep with STG-01/02 and Prep Stations 1 and 2 bottom left, STG-03/04 on the right.
+// left, P-14 to P-26, across the walkway P-27 to P-39, P-40 to P-52. Prep with STG-01/02 and Prep Station 1 bottom left, STG-03/04 and Prep Station 2 across the walkway on the right.
 // The drawing is fixed here; which positions exist in ShipHero and what stands on
 // them is read from ShipHero every time. A position that ShipHero does not have is drawn dashed: nothing can be recorded there.
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -9,7 +9,7 @@ import { call, newKey } from './api.js';
 const num = (n) => Number(n || 0).toLocaleString('en-US');
 const code = (n) => `P-${String(n).padStart(2, '0')}`;
 const run = (from, x) => Array.from({ length: 13 }, (_, i) => ({ code: code(from + i), x, y: 13 - i }));
-export const POSITIONS = [...run(1, 1), ...run(14, 2), ...run(27, 4), ...run(40, 5), { code: 'Prep Station 1', x: '1 / 3', y: 17 }, { code: 'Prep Station 2', x: '1 / 3', y: 18 }, { code: 'STG-01', x: 1, y: 16 }, { code: 'STG-02', x: 2, y: 16 }, { code: 'STG-03', x: 4, y: 16 }, { code: 'STG-04', x: 5, y: 16 }];
+export const POSITIONS = [...run(1, 1), ...run(14, 2), ...run(27, 4), ...run(40, 5), { code: 'Prep Station 1', x: '1 / 3', y: 18 }, { code: 'Prep Station 2', x: '4 / 6', y: 18 }, { code: 'STG-01', x: 1, y: 16 }, { code: 'STG-02', x: 2, y: 16 }, { code: 'STG-03', x: 4, y: 16 }, { code: 'STG-04', x: 5, y: 16 }];
 const TOP = 3; // rows above the first position: exit, receiving / outbound, dock
 const short = (n) => (n.length > 12 ? n.split(/\s+/)[0] : n);
 const SHELF = /^(S\d+)-([A-Z])-(\d+)$/;
@@ -54,7 +54,7 @@ export default function Floor({ ctx }) {
             <div className="fl-walk" style={{ gridColumn: 3, gridRow: `2 / ${TOP + 19}` }}>Walkway</div>
             <div className="fl-area prep" style={{ gridColumn: '1 / 3', gridRow: `${TOP + 14} / ${TOP + 19}` }}>Prep</div>
             {POSITIONS.map((p) => tile(p.code, place(p)))}
-            <div className="fl-area" style={{ gridColumn: '4 / 6', gridRow: `${TOP + 17} / ${TOP + 19}` }}>Prep area</div>
+            <div className="fl-area prep" style={{ gridColumn: '4 / 6', gridRow: `${TOP + 17} / ${TOP + 19}` }}>Prep area</div>
             <div className="fl-mark" style={{ gridColumn: '2 / 5', gridRow: TOP + 19 }}>Entrance</div>
           </div>
         </div>
