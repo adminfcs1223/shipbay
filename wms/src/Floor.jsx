@@ -53,8 +53,8 @@ export default function Floor({ ctx }) {
             <div className="fl-area" style={{ gridColumn: '1 / 3', gridRow: '2 / 4' }}>Receiving / outbound</div>
             <div className="fl-walk" style={{ gridColumn: 3, gridRow: `2 / ${TOP + 19}` }}>Walkway</div>
             <div className="fl-area prep" style={{ gridColumn: '1 / 3', gridRow: `${TOP + 14} / ${TOP + 19}` }}>Prep</div>
-            {POSITIONS.map((p) => tile(p.code, place(p)))}
             <div className="fl-area prep" style={{ gridColumn: '4 / 6', gridRow: `${TOP + 17} / ${TOP + 19}` }}>Prep area</div>
+            {POSITIONS.map((p) => tile(p.code, place(p)))}
             <div className="fl-mark" style={{ gridColumn: '2 / 5', gridRow: TOP + 19 }}>Entrance</div>
           </div>
         </div>
