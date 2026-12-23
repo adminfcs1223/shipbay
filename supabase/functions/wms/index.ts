@@ -6,6 +6,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { forkSession, sessionOf } from './fork.ts';
 import { billingBoard } from './billing.ts';
+import { todayBoard } from './today.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const admin = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -229,6 +230,10 @@ async function handle(req: Request): Promise<Response> {
       const live = acts.filter((a) => !a.test && a.org_id); const { data: orgs } = await admin.from('orgs').select('id, name, slug, status').order('name');
       const linked = new Set(live.map((a) => a.org_id));
       return json({ ok: true, at: new Date().toISOString(), clients: await billingBoard((q, v) => sh(q, v), live), not_linked: (orgs || []).filter((o: any) => !linked.has(o.id) && ['active', 'onboarding'].includes(o.status) && !/demo/i.test(o.slug || o.name)).map((o: any) => ({ id: o.id, name: o.name })) });
+    }
+    case 'today': { // the dashboard's Home, warehouse board. Office logins only.
+      if (who.station) throw new Stop('Not on a prep station.');
+      return json(await todayBoard((q, v) => sh(q, v), admin, acts.filter((x) => !x.test && x.org_id)));
     }
     case 'locations': return json({ ok: true, locations: await allLocations() });
     case 'floor': { const [locations, items] = await Promise.all([allLocations(), floor(acts)]); return json({ ok: true, locations, items, at: new Date().toISOString() }); }

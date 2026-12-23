@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { num, dayLong } from '../clientKit';
 import { useAdminBoard, ToConfirm, isWaiting, many, partlyIn } from '../adminKit';
 import { ListReviewModal } from '../InventoryList';
+import WarehouseToday from '../WarehouseToday';
 
 const INBOUND = { expected: ['Confirmed', 'ok'], in_transit: ['On its way', 'ok'], received: ['Delivered', 'ok'], discrepancy: ['Delivered with a difference', 'bad'], cancelled: ['Declined or cancelled', 'muted'] };
 const DOC = { pending: ['To review', 'warn'], approved: ['Approved', 'ok'], rejected: ['Sent back', 'muted'] };
@@ -41,6 +42,8 @@ export default function AdminHome({ me, openClient }) {
       </div>
       {err && <div className="msg err">{err}</div>}
       {msg && <div className={`msg ${msg.kind} flash`}>{msg.text}<button onClick={() => setMsg(null)} aria-label="Dismiss">×</button></div>}
+
+      {!me.isSalesOnly && <WarehouseToday />}
 
       <div className="cv-two">
         <div className="cv-stack">

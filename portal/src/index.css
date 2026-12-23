@@ -2100,3 +2100,14 @@ tr.clickrow:hover td { background: rgba(15, 27, 42, .03); }
 .bb-detail table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); } .bb-detail th, .bb-detail td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); font-size: 13.5px; vertical-align: top; } .bb-detail th { font-size: 12px; color: var(--muted); }
 .bb-detail .n { text-align: right; white-space: nowrap; } .bb-detail .sub td { background: var(--paper-2); font-size: 13px; } .bb-note { margin: 14px 2px 30px; max-width: 80ch; }
 @media (max-width: 760px) { .bb-tiles { grid-template-columns: 1fr; } }
+
+/* Warehouse today, on the admin Home (2026-12-22) */
+.wt { margin-bottom: 30px; } .wt .bb-top { margin-top: 0; } .wt .bb-top h2 { margin: 0; }
+.wt-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; } .wt-tiles .card { padding: 16px 18px; display: grid; gap: 2px; align-content: start; margin: 0; }
+.wt-tiles small { font-size: 13px; font-weight: 600; color: var(--muted); } .wt-tiles b { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; } .wt-tiles span { font-size: 12.5px; color: var(--muted); }
+.wt-tiles .bad b { color: #b3261e; } .wt-tiles .warn b { color: var(--orange-deep); }
+.wt-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; } .wt-grid > * { min-width: 0; margin: 0; } .wt-more { margin: 10px 24px 18px; } .wt-away { margin: 12px 24px 16px; color: var(--muted); } .wt-by { white-space: nowrap; }
+.wt-list { list-style: none; margin: 0; padding: 4px 24px 12px; } .wt-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; } .wt-list li:first-child { border-top: 0; }
+.wt-list small { display: block; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; } .wt-list span { text-align: right; font-variant-numeric: tabular-nums; } .wt-list i { grid-column: 1 / -1; height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; } .wt-list u { display: block; height: 100%; background: var(--orange); }
+@media (max-width: 1240px) { .wt-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .wt-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .wt-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
