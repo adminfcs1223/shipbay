@@ -1,8 +1,12 @@
 // White background, worked out on the iPad itself: nothing is sent anywhere until Save. The model is U2-Net "p" (Apache-2.0, 4.6 MB,
 // /models/u2netp.onnx). It gives a rough outline at 320 px; the edge is then fitted to the picture itself (guided filter).
 import * as ort from 'onnxruntime-web/wasm';
-ort.env.wasm.numThreads = 1; ort.env.logLevel = 'error';
-let session; export const warm = () => (session ||= ort.InferenceSession.create('/models/u2netp.onnx', { executionProviders: ['wasm'] }).catch((e) => { session = null; throw e; }));
+import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
+const MODEL = '/models/u2netp.onnx';
+/** Downloads the two big files ahead of time, so the first photo does not wait for them. */
+export const fetchAhead = () => Promise.all([fetch(wasm), fetch(MODEL)].map((p) => p.then((r) => r.arrayBuffer())));
+ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { wasm }; ort.env.logLevel = 'error';
+let session; export const warm = () => (session ||= ort.InferenceSession.create(MODEL, { executionProviders: ['wasm'] }).catch((e) => { session = null; throw e; }));
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 const ctx = (c) => c.getContext('2d', { willReadFrequently: true });
 const N = 320, OUT = 1400;

@@ -22,11 +22,12 @@ export async function savePhoto({ admin, who, a, b, warehouse, sh, product, run,
   const up = await admin.storage.from('product-photos').upload(path, bytes, { contentType: 'image/jpeg' }); if (up.error) throw stop(`The photo was not saved: ${up.error.message}`);
   let link: string;
   if (id) { const { error } = await admin.from('skus').update({ image_url: path }).eq('id', id); if (error) throw stop(`The dashboard was not updated: ${error.message}`); link = `${Deno.env.get('SUPABASE_URL')}/functions/v1${OWN}${id}.jpg?v=${at}`; }
-  else link = (await admin.storage.from('product-photos').createSignedUrl(path, 86400)).data.signedUrl;
+  else link = `${Deno.env.get('SUPABASE_URL')}/functions/v1${OWN}test.jpg?v=${at}`; // Test bench has no dashboard product to serve a picture from: the link is only there to test with
   const problems: string[] = [];
   try {
-    const d = await sh(`mutation($data: UpdateProductInput!) { product_update(data: $data) { request_id product { images { src } } } }`, { data: { customer_account_id: a.id, sku: p.sku, images: [{ src: link, position: 1 }] } });
-    for (const i of d.product_update.product?.images || []) if (i.src !== link && (i.src.includes(OWN) || a.test)) await sh(`mutation($data: DeleteProductImageInput!) { product_delete_image(data: $data) { request_id } }`, { data: { customer_account_id: a.id, sku: p.sku, src: i.src } }); // the photo this one replaces
+    const before = ((await sh(`query($c: String, $s: String) { product(customer_account_id: $c, sku: $s) { data { images { src } } } }`, { c: a.id, s: p.sku })).product.data?.images || []).map((i: any) => i.src as string);
+    await sh(`mutation($data: UpdateProductInput!) { product_update(data: $data) { request_id } }`, { data: { customer_account_id: a.id, sku: p.sku, images: [{ src: link, position: 1 }] } });
+    for (const src of before) if (src !== link && (src.includes(OWN) || a.test)) await sh(`mutation($data: DeleteProductImageInput!) { product_delete_image(data: $data) { request_id } }`, { data: { customer_account_id: a.id, sku: p.sku, src } }); // the photo this one replaces
     if (a.org_id) await admin.from('shiphero_inventory').update({ image_url: link }).eq('org_id', a.org_id).eq('sku', p.sku);
   } catch (e) { problems.push(`On the dashboard, not in ShipHero: ${(e as Error).message}`); }
   if (b.receival_id) { const { data: r } = await admin.from('wms_receivals').select('id, lines').eq('id', b.receival_id).eq('account', a.id).maybeSingle(); if (r) await admin.from('wms_receivals').update({ lines: r.lines.map((l: any) => (l.sku.toLowerCase() === p.sku.toLowerCase() ? { ...l, image: link } : l)) }).eq('id', r.id); }

@@ -11,7 +11,7 @@ export default function ProductPhoto({ ctx, receival, line, onClose, onSaved, on
   const video = useRef(null); const file = useRef(null); const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     if (view !== 'camera') return undefined; let on = true, stop = null; setReady(false); setErr('');
-    openCamera(video.current).then((s) => { if (!on) return s(); stop = s; setReady(true); }).catch((e) => on && setErr(e.message)); return () => { on = false; stop?.(); };
+    openCamera(video.current).then((s) => { if (!on) return s(); stop = s; setReady(true); setTimeout(() => on && import('./cutout.js').then((m) => m.warm()).catch(() => {}), 400); }).catch((e) => on && setErr(e.message)); return () => { on = false; stop?.(); };
   }, [view]);
   const work = useCallback(async (src) => {
     setView('work'); setErr('');

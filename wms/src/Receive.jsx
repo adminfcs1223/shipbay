@@ -77,7 +77,7 @@ function TypeStep({ r, busy, onDone }) {
 
 function Receival({ ctx, first, onBack }) {
   const acct = ctx.client.id; const [r, setR] = useState(first); const [step, setStep] = useState(first.status === 'counted' ? 'put' : first.step); const [flash, setFlash] = useState(null); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(null); const c = useCommit(); const [shot, setShot] = useState(null); // shot: the product whose popup is open
-  useEffect(() => { const t = setTimeout(() => import('./cutout.js').then((m) => m.warm()).catch(() => {}), 1500); return () => clearTimeout(t); }, []); // so the first photo does not wait for the download
+  useEffect(() => { const t = setTimeout(() => import('./cutout.js').then((m) => m.fetchAhead()).catch(() => {}), 1500); return () => clearTimeout(t); }, []); // so the first photo does not wait for the download
   const line = shot && r.lines.find((l) => same(l.sku, shot));
   const act = useCallback(async (action, p = {}, quiet) => { setBusy(true); try { const x = await call(action, { account: acct, id: first.id, ...p }); if (x.receival) setR(x.receival); if (!quiet) setFlash(null); return x; } catch (e) { beep(false); setFlash({ kind: 'bad', title: e.message }); if (e.data?.step) setStep(e.data.step); return null; } finally { setBusy(false); } }, [acct, first.id]);
   const save = async (p, next) => { const x = await act('rcv_save', { ...p, step: next }); if (x) setStep(next); };
