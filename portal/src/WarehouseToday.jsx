@@ -15,9 +15,10 @@ const clock = (d) => { const t = new Date(d); return new Date().toDateString() =
 
 export default function WarehouseToday() {
   const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [all, setAll] = useState(false); const [opening, setOpening] = useState(false);
-  const [here, setHere] = useState(new Set()); const live = useRef(true);
+  const [here, setHere] = useState(new Set()); const [done, setDone] = useState({}); /* done: boxes packed, by order */ const live = useRef(true);
   const load = useCallback(async () => { setBusy(true); const r = await fn('wms', { action: 'today' }); if (!live.current) return; setBusy(false); if (!r?.ok) { setErr(r?.error || 'Could not read the warehouse. Try again.'); return; } setErr(''); setD(r);
-    if (r.pos.length) { const { data } = await supabase.from('inbound_shipments').select('shiphero_po_id').in('shiphero_po_id', r.pos.map((p) => p.id)).not('delivered_at', 'is', null); if (live.current) setHere(new Set((data || []).map((x) => x.shiphero_po_id))); } }, []); // here: in the building, not counted yet
+    if (r.pos.length) { const { data } = await supabase.from('inbound_shipments').select('shiphero_po_id').in('shiphero_po_id', r.pos.map((p) => p.id)).not('delivered_at', 'is', null); if (live.current) setHere(new Set((data || []).map((x) => x.shiphero_po_id))); } // in the building, not counted yet
+    if (r.orders.length) { const { data } = await supabase.from('orders').select('shiphero_order_id, order_lines(qty_verified)').in('shiphero_order_id', r.orders.map((o) => o.id)); if (live.current) setDone(Object.fromEntries((data || []).map((x) => [x.shiphero_order_id, x.order_lines.reduce((t, l) => t + (l.qty_verified || 0), 0)]))); } }, []);
   useEffect(() => { live.current = true; load(); const t = setInterval(() => { if (!document.hidden) load(); }, EVERY); return () => { live.current = false; clearInterval(t); }; }, [load]);
   const wms = async () => { setOpening(true); const e = await openWms(); if (!live.current) return; setOpening(false); if (e) setErr(e); };
 
@@ -41,7 +42,7 @@ export default function WarehouseToday() {
           <div className="card">
             <div className="cardhead"><h3>Open orders</h3><span className="sm">{num(d.open)} open</span></div>
             {!d.orders.length ? <div className="empty">No open orders.</div> : <div className="tablewrap"><table className="ordertable"><thead><tr><th>Ship by</th><th>Order</th><th>Client</th><th className="n">Units</th><th>Status</th></tr></thead>
-              <tbody>{rows.map((o) => <tr key={o.id}><td className="wt-by"><span className={`statuspill ${WHEN[o.when][1]}`}>{WHEN[o.when][0]}</span> <span className="sm">{dueDay(o.due)}</span></td><td><b>{o.number}</b></td><td>{o.client}</td><td className="n">{num(o.units)}</td><td><span className={`statuspill ${STATE[o.state][1]}`}>{STATE[o.state][0]}</span></td></tr>)}</tbody></table></div>}
+              <tbody>{rows.map((o) => <tr key={o.id}><td className="wt-by"><span className={`statuspill ${WHEN[o.when][1]}`}>{WHEN[o.when][0]}</span> <span className="sm">{dueDay(o.due)}</span></td><td><b>{o.number}</b></td><td>{o.client}</td><td className="n">{num(o.units)}</td><td>{done[o.id] > 0 ? <span className={`statuspill ${done[o.id] >= o.units ? 'ok' : 'warn'}`}>{done[o.id] >= o.units ? 'Packed' : `${num(done[o.id])} of ${num(o.units)} packed`}</span> : <span className={`statuspill ${STATE[o.state][1]}`}>{STATE[o.state][0]}</span>}</td></tr>)}</tbody></table></div>}
             {(d.away || []).map((a) => <p key={a.client} className="sm wt-away">Not counted: {s(a.orders, 'open order')} from {a.client}. None of their stock is here yet.</p>)}
             {d.orders.length > 6 && <button className="cv-link wt-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${num(d.orders.length)}`}</button>}
           </div>

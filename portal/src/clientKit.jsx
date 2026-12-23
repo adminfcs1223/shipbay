@@ -60,8 +60,10 @@ export const Pic = ({ src, small }) => (
 /* ---------- Orders ---------- */
 export const ORDER_STEPS = ['Received', 'Picked', 'Packed', 'Shipped'];
 const DONE = { new: 1, on_hold: 1, backordered: 1, picked: 2, packed: 3, shipped: 4 };
-export const orderDone = (o) => DONE[o.status] || 0;
-export const orderPill = (o) => ({ shipped: ['Shipped', 'ok'], packed: ['Packed', 'ok'], picked: ['Picked, ready to pack', 'warn'], new: ['Waiting to be picked', 'muted'], on_hold: ['On hold', 'warn'], backordered: ['Backordered', 'bad'], cancelled: ['Cancelled', 'muted'] }[o.status] || [o.status, 'muted']);
+// Part of the order is packed (boxes logged in the WMS under Pack; order_lines.qty_verified).
+export const partPacked = (o) => (['new', 'picked'].includes(o.status) && Number(o.units_verified) > 0 && Number(o.units_verified) < Number(o.units) ? Number(o.units_verified) : 0);
+export const orderDone = (o) => (partPacked(o) ? 2 : DONE[o.status] || 0);
+export const orderPill = (o) => (partPacked(o) ? [`${num(partPacked(o))} of ${num(o.units)} packed`, 'warn'] : { shipped: ['Shipped', 'ok'], packed: ['Packed', 'ok'], picked: ['Picked, ready to pack', 'warn'], new: ['Waiting to be picked', 'muted'], on_hold: ['On hold', 'warn'], backordered: ['Backordered', 'bad'], cancelled: ['Cancelled', 'muted'] }[o.status] || [o.status, 'muted']);
 export const orderUnits = (o) => Number(o.units ?? o.total_units ?? 0);
 export const isOpen = (o) => ['new', 'picked', 'packed'].includes(o.status);
 export function Steps({ done, mini }) {

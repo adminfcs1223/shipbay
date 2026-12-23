@@ -17,7 +17,7 @@ export default function ClientDash({ me, go }) {
     if (!org) return;
     const [o, q, lv, sk, inb, mv, pr, rt] = await Promise.all([
       supabase.from('orgs').select('id, name, status, contact_name, sales_rep, sales_rep_email, ops_manager, warehouse_manager').eq('id', org).maybeSingle(),
-      supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
+      supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, units_verified, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
       supabase.from('skus').select('id, image_url, units_per_case, kind, is_kit').eq('org_id', org),
       supabase.from('inbound_shipments').select(`id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, delivered_at, created_at, inbound_lines(qty_expected, qty_received${me.admin ? ', skus(sku, name)' : ''})${me.admin ? ', org_id, notes, created_by' : ''}`).eq('org_id', org).order('expected_at', { ascending: false }).limit(100),

@@ -17,7 +17,7 @@ export default function ClientOrdersNew({ me }) {
   const drops = useDropsEnabled(org); const [building, setBuilding] = useState(false);
   useEffect(() => {
     if (!org) return;
-    supabase.from('v_orders_queue').select('id, order_number, status, source, marketplace, channel, notes, placed_at, shipped_at, ship_by, line_count, units, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000)
+    supabase.from('v_orders_queue').select('id, order_number, status, source, marketplace, channel, notes, placed_at, shipped_at, ship_by, line_count, units, units_verified, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000)
       .then(({ data, error }) => { setErr(error ? error.message : null); setRows(data || []); });
   }, [org]);
   const needLines = async (id) => {
