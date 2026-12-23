@@ -1,114 +1,13 @@
 // ShipBay WMS (2026-12-22). The floor screens: Today, Receive, Scan out, Pack, Products, Activity.
 // ShipHero keeps the stock; every change here is one call to the `wms` function and can be undone from Activity.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import JsBarcode from 'jsbarcode';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase, call, newKey, takeHandoff } from './api.js';
 import { useStationLock, LockScreen } from './stationLock.jsx';
 import Floor from './Floor.jsx';
+import Receive from './Receive.jsx';
+import Carry from './Carry.jsx';
+import { num, when, ACTION, beep, Icon, ICONS, Modal, ScanBox, Flash, ShelfChip, LocPicker, useCommit, printLabels, NewProduct } from './ui.jsx';
 import logo from './logo-horizontal.svg';
-
-const num = (n) => Number(n || 0).toLocaleString('en-US');
-const money = (n) => `$${Number(n || 0).toFixed(2)}`;
-const when = (t) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const many = (n, w) => `${num(n)} ${w}${Number(n) === 1 ? '' : 's'}`;
-const ACTION = { receive: 'Received', scan_out: 'Scanned out', put_back: 'Put back', move: 'Moved', pack: 'Packed', po_close: 'Delivery closed' };
-
-let audio;
-function beep(ok) {
-  try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = ok ? 880 : 180; o.type = ok ? 'sine' : 'square'; g.gain.value = 0.08;
-    o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + (ok ? 0.09 : 0.35));
-  } catch { /* no sound is fine */ }
-}
-
-const Icon = ({ d }) => <svg viewBox="0 0 24 24" aria-hidden="true">{d.split('|').map((p, i) => <path key={i} d={p} />)}</svg>;
-const ICONS = {
-  today: 'M3 11l9-8 9 8|M5 10v10h14V10', receive: 'M12 3v12|M7 10l5 5 5-5|M4 21h16', out: 'M12 15V3|M7 8l5-5 5 5|M4 21h16',
-  pack: 'M3 8l9-5 9 5v8l-9 5-9-5z|M3 8l9 5 9-5|M12 13v8', products: 'M4 4h7v7H4z|M13 4h7v7h-7z|M4 13h7v7H4z|M13 13h7v7h-7z', activity: 'M4 6h16|M4 12h16|M4 18h10', floor: 'M4 4h6v7H4z|M4 13h6v7H4z|M14 4h6v4h-6z|M14 10h6v4h-6z|M14 16h6v4h-6z',
-};
-
-function Modal({ title, children, foot, onClose, wide }) {
-  useEffect(() => { const k = (e) => e.key === 'Escape' && onClose?.(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
-  return (
-    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
-        <div className="head"><h2>{title}</h2></div>
-        <div className="body">{children}</div>
-        {foot && <div className="foot">{foot}</div>}
-      </div>
-    </div>
-  );
-}
-
-/** The scan line. A scanner types fast and ends with Enter; typing by hand works the same. Keys pressed with nothing focused land here. */
-function ScanBox({ onScan, busy, placeholder, hint, disabled }) {
-  const ref = useRef(null); const last = useRef({ code: '', at: 0 });
-  useEffect(() => {
-    const k = (e) => { const t = e.target; if (t === ref.current || /INPUT|SELECT|TEXTAREA|BUTTON/.test(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key.length === 1) ref.current?.focus(); };
-    window.addEventListener('keydown', k); ref.current?.focus(); return () => window.removeEventListener('keydown', k);
-  }, []);
-  useEffect(() => { if (!busy && !disabled) ref.current?.focus(); }, [busy, disabled]);
-  const submit = (e) => {
-    e.preventDefault(); const code = ref.current.value.trim(); ref.current.value = ''; if (!code || busy || disabled) return;
-    const now = Date.now(); if (code === last.current.code && now - last.current.at < 250) return; // a scanner firing twice on one pull
-    last.current = { code, at: now }; onScan(code);
-  };
-  return (
-    <form className={`scanbox${busy ? ' busy' : ''}`} onSubmit={submit}>
-      <svg viewBox="0 0 24 24"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M18 6v12M20 6v12" /></svg>
-      <input ref={ref} data-testid="scan" placeholder={busy ? 'Working…' : placeholder} autoComplete="off" autoCapitalize="off" spellCheck="false" disabled={disabled} />
-      {hint && <span className="hint">{hint}</span>}
-    </form>
-  );
-}
-
-function Flash({ f, onUndo }) {
-  if (!f) return null;
-  return (
-    <div className={`flash ${f.kind}`} data-testid="flash" role="status">
-      {f.image !== undefined && (f.image ? <img className="thumb lg" src={f.image} alt="" /> : <div className="thumb lg" />)}
-      {f.big != null && <div className="big">{f.big}</div>}
-      <div className="grow"><div className="t">{f.title}</div>{f.text && <div className="muted">{f.text}</div>}</div>
-      {f.logId && onUndo && <button className="btn sm" onClick={() => onUndo(f.logId)}>Undo</button>}
-    </div>
-  );
-}
-
-function ShelfChip({ shelf, locations, onPick, need }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button className={`chip ${shelf ? 'set' : need ? 'need' : ''}`} onClick={() => setOpen(true)} data-testid="shelf">{shelf ? `Shelf ${shelf.name}` : 'No shelf yet: scan one or tap here'}</button>
-      {open && <LocPicker title="Which shelf?" locations={locations} current={shelf} onPick={(l) => { onPick(l); setOpen(false); }} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-function LocPicker({ title, locations, current, onPick, onClose, note }) {
-  const [q, setQ] = useState('');
-  const list = locations.filter((l) => l.name.toLowerCase().includes(q.toLowerCase()));
-  return (
-    <Modal title={title} onClose={onClose} wide>
-      {note && <div className="muted">{note}</div>}
-      {locations.length > 12 && <input className="input" placeholder="Find a shelf" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />}
-      <div className="locs">{list.map((l) => <button key={l.id} className={`loc${current?.id === l.id ? ' on' : ''}`} onClick={() => onPick(l)}>{l.name}{l.qty != null && <small>{num(l.qty)} here</small>}</button>)}</div>
-      {!list.length && <div className="empty">No shelf by that name.</div>}
-    </Modal>
-  );
-}
-
-/** Runs one stock change. If the connection drops mid-way, the same request is kept so "Try again" can never count twice. */
-function useCommit() {
-  const [busy, setBusy] = useState(false); const [stuck, setStuck] = useState(null);
-  const send = useCallback(async (action, params, key) => {
-    setBusy(true);
-    try { const r = await call(action, { ...params, key }); setStuck(null); return r; }
-    catch (e) { if (e.data?.offline) setStuck({ action, params, key }); throw e; }
-    finally { setBusy(false); }
-  }, []);
-  return { busy, stuck, run: (action, params) => send(action, params, newKey()), retry: () => stuck && send(stuck.action, stuck.params, stuck.key), drop: () => setStuck(null) };
-}
 
 /* ───────────────────────── Today ───────────────────────── */
 function Today({ ctx, go }) {
@@ -161,94 +60,33 @@ function LogTable({ rows, onUndo }) {
   );
 }
 
-/* ───────────────────────── Receive ───────────────────────── */
-function Receive({ ctx, start }) {
-  const acct = ctx.client.id;
-  const [pos, setPos] = useState(null); const [po, setPo] = useState(null); const [shelf, setShelf] = useState(null);
-  const [flash, setFlash] = useState(null); const [qty, setQty] = useState(''); const [over, setOver] = useState(null); const [closing, setClosing] = useState(null);
-  const c = useCommit();
-  const load = useCallback(async () => { try { const r = await call('pos', { account: acct, codes: true }); setPos(r.pos); return r.pos; } catch (e) { setFlash({ kind: 'bad', title: e.message }); setPos([]); return []; } }, [acct]);
-  useEffect(() => { setPo(null); setShelf(null); setFlash(null); load().then((list) => { if (start?.po) { const p = list.find((x) => x.id === start.po); if (p) setPo(p); } }); }, [acct, load, start?.po]);
-
-  const applied = (r) => {
-    if (r.kind === 'location') { setShelf(r.location); beep(true); setFlash({ kind: 'ok', title: `Shelf ${r.location.name}`, text: 'Now scan the cartons going onto it.' }); return; }
-    setPo(r.po); setQty(''); beep(true);
-    setFlash({ kind: 'ok', big: `+${num(r.qty)}`, title: `${r.name || r.sku} onto ${r.location.name}`, text: `${num(r.received)} of ${num(r.expected)} received on this delivery`, logId: r.log?.id });
-  };
-  const onScan = async (code, force, typed) => {
-    try { applied(await c.run('quick', { account: acct, mode: 'receive', code, qty: (typed ?? qty) || undefined, shelf, po_id: po.id, force: !!force })); }
-    catch (e) {
-      beep(false);
-      if (e.data?.need_shelf) setFlash({ kind: 'warn', title: 'Scan the shelf first', text: 'Scan the shelf label, or tap the shelf button, then scan this carton again.' });
-      else if (e.data?.over) setOver({ code, typed: typed ?? qty, sku: e.data.sku, n: e.data.qty, expected: e.data.expected, received: e.data.received });
-      else setFlash({ kind: 'bad', title: e.message, text: e.data?.offline ? 'Press Try again. It will not count twice.' : e.data?.unknown ? 'Set the carton code on the product in Products, then scan again.' : undefined });
-    }
-  };
-  const undo = async (id) => { try { await call('undo', { account: acct, log_id: id }); const list = await load(); setPo(list.find((x) => x.id === po.id) || po); setFlash({ kind: 'warn', title: 'Undone', text: 'That scan was taken back off the delivery and off the shelf.' }); } catch (e) { setFlash({ kind: 'bad', title: e.message }); } };
-  const close = async () => {
-    try { const r = await c.run('po_close', { account: acct, po_id: po.id, cartons: closing.cartons, pallets: closing.pallets, bill: closing.bill });
-      setClosing(null); setPo(null); await load(); setFlash({ kind: 'ok', title: `${po.number} is closed`, text: r.total ? `Receiving charge logged: ${money(r.total)}` : 'No receiving charge logged.' });
-    } catch (e) { setFlash({ kind: 'bad', title: e.message }); }
-  };
-
-  if (!pos) return <div className="card"><div className="empty">Loading…</div></div>;
-  if (!po) return (
-    <div className="stack">
-      <Flash f={flash} />
-      <div className="card">
-        <div className="head"><h3>Pick the delivery</h3></div>
-        {pos.length ? <table><thead><tr><th>Delivery</th><th>What</th><th className="n">Received</th><th /></tr></thead><tbody>{pos.map((p) => { const e = p.lines.reduce((s, l) => s + l.expected, 0), r = p.lines.reduce((s, l) => s + l.received, 0); return (
-          <tr key={p.id} className="click" onClick={() => { setPo(p); setFlash(null); }} data-testid={`po-${p.number}`}><td className="strong">{p.number}</td><td className="muted">{p.lines.map((l) => l.name || l.sku).slice(0, 3).join(', ')}</td><td className="n">{num(r)} of {num(e)}</td><td className="n"><span className="btn sm">Receive</span></td></tr>); })}</tbody></table>
-          : <div className="empty">No open deliveries for {ctx.client.name}. A delivery booked on the dashboard shows here within about 5 minutes.</div>}
-      </div>
-    </div>
-  );
-  const total = po.lines.reduce((s, l) => s + l.expected, 0), got = po.lines.reduce((s, l) => s + l.received, 0);
+/* ───────────────────────── Scan out / Put back ───────────────────────── */
+const REASONS = ['Damaged', 'Missing or miscounted', 'Sent back to the client', 'Sample', 'Other'];
+/** Moving stock, and taking it off stock for a reason other than packing. Packing scans out on the Pack page. */
+function MoveOut({ ctx }) {
+  const tabs = [ctx.can('move') && ['move', 'Move'], ctx.can('scan') && ['scan_out', 'Take out'], ctx.can('scan') && ['put_back', 'Put back']].filter(Boolean); const [tab, setTab] = useState(tabs[0]?.[0]);
   return (
     <div className="stack">
-      <div className="row wrap between">
-        <div className="row wrap"><button className="btn sm" onClick={() => { setPo(null); setFlash(null); load(); }}>All deliveries</button><h2>{po.number}</h2><span className={`pill ${got >= total ? 'ok' : 'warn'}`}>{num(got)} of {num(total)}</span></div>
-        <div className="row wrap"><ShelfChip shelf={shelf} locations={ctx.locations} onPick={setShelf} need />
-          {ctx.can('close') && <button className="btn dark" onClick={() => setClosing({ cartons: '', pallets: '', bill: !ctx.client.test })} data-testid="close-po">Close delivery</button>}</div>
-      </div>
-      <ScanBox onScan={(code) => onScan(code)} busy={c.busy} disabled={!!c.stuck} placeholder={shelf ? 'Scan a carton' : 'Scan the shelf label first'} hint="Each carton scan counts its full carton" />
-      <div className="row wrap"><label className="field" style={{ width: 240 }}>Part carton? Type its count, then scan it<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} placeholder="Full carton" data-testid="qty" /></label></div>
-      {c.stuck && <div className="flash warn"><div className="grow"><div className="t">No connection</div><div className="muted">The last scan may not have gone through.</div></div><button className="btn primary" onClick={() => c.retry().then(applied).catch((e) => setFlash({ kind: 'bad', title: e.message }))}>Try again</button></div>}
-      <Flash f={flash} onUndo={undo} />
-      <div className="card">
-        <table><thead><tr><th>Product</th><th className="n">Expected</th><th className="n">Received</th><th className="n">Left</th><th /></tr></thead>
-          <tbody>{po.lines.map((l) => (
-            <tr key={l.id}><td><div className="strong">{l.name || l.sku}</div><div className="muted small">{l.sku}</div></td><td className="n">{num(l.expected)}</td><td className="n strong">{num(l.received)}</td><td className="n">{num(Math.max(0, l.expected - l.received))}</td>
-              <td style={{ width: 180 }}><div className={`bar${l.received > l.expected ? ' over' : ''}`}><i style={{ width: `${Math.min(100, l.expected ? (l.received / l.expected) * 100 : 0)}%` }} /></div></td></tr>))}</tbody></table>
-      </div>
-      {over && <Modal title="More than expected" onClose={() => setOver(null)} foot={<><button className="btn" onClick={() => setOver(null)} data-testid="over-cancel">Do not count it</button><button className="btn primary" onClick={() => { const o = over; setOver(null); onScan(o.code, true, o.typed); }}>Count it anyway</button></>}>
-        <div>This delivery expects <b>{num(over.expected)}</b> of {over.sku} and already has <b>{num(over.received)}</b>. This scan of {num(over.n)} would make <b>{num(over.received + over.n)}</b>.</div>
-        <div className="muted">If this carton was already scanned, do not count it.</div></Modal>}
-      {closing && <Modal title={`Close ${po.number}`} onClose={() => setClosing(null)} foot={<><button className="btn" onClick={() => setClosing(null)}>Not yet</button><button className="btn primary" onClick={close} disabled={c.busy} data-testid="close-confirm">Close delivery</button></>}>
-        <div>{num(got)} of {num(total)} received.{got < total && <b> {num(total - got)} still missing: leave it open if more is coming.</b>}</div>
-        <div className="grid2"><label className="field">Cartons that came loose (parcel)<input inputMode="numeric" value={closing.cartons} onChange={(e) => setClosing({ ...closing, cartons: e.target.value.replace(/\D/g, '') })} placeholder="0" /></label>
-          <label className="field">Pallets<input inputMode="numeric" value={closing.pallets} onChange={(e) => setClosing({ ...closing, pallets: e.target.value.replace(/\D/g, '') })} placeholder="0" /></label></div>
-        <label className="row"><input type="checkbox" checked={closing.bill} onChange={(e) => setClosing({ ...closing, bill: e.target.checked })} style={{ width: 20, height: 20 }} /> Log the receiving charge for {ctx.client.name}</label></Modal>}
+      <div className="seg" style={{ justifySelf: 'start' }}>{tabs.map(([k, t]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)} data-testid={`mode-${k}`}>{t}</button>)}</div>
+      {tab === 'move' ? <Carry ctx={ctx} /> : tab && <ScanOut key={tab} ctx={ctx} mode={tab} />}
     </div>
   );
 }
-
-/* ───────────────────────── Scan out / Put back ───────────────────────── */
-function ScanOut({ ctx }) {
+function ScanOut({ ctx, mode }) {
   const acct = ctx.client.id;
-  const [mode, setMode] = useState('scan_out'); const [shelf, setShelf] = useState(null); const [flash, setFlash] = useState(null); const [qty, setQty] = useState('');
+  const [why, setWhy] = useState(''); const [shelf, setShelf] = useState(null); const [flash, setFlash] = useState(null); const [qty, setQty] = useState('');
   const [pick, setPick] = useState(null); const [recent, setRecent] = useState([]); const c = useCommit();
   useEffect(() => { setShelf(null); setFlash(null); setRecent([]); }, [acct]);
   const out = mode === 'scan_out';
   const applied = (r) => {
-    if (r.kind === 'location') { setShelf(r.location); beep(true); setFlash({ kind: 'ok', title: `Shelf ${r.location.name}`, text: out ? 'Now scan the carton you are opening.' : 'Now scan what is going back.' }); return; }
+    if (r.kind === 'location') { setShelf(r.location); beep(true); setFlash({ kind: 'ok', title: `Shelf ${r.location.name}`, text: out ? 'Now scan the carton leaving stock.' : 'Now scan what is going back.' }); return; }
     beep(true); setQty(''); const p = r.product; const left = p.locations.find((l) => l.id === r.location.id)?.qty ?? 0;
     setFlash({ kind: 'ok', big: `${out ? '−' : '+'}${num(r.qty)}`, image: p.image || null, title: `${p.name} ${out ? 'off' : 'back onto'} ${r.location.name}`, text: `${num(left)} left on ${r.location.name} · ${num(p.on_hand)} in the building`, logId: r.log?.id });
     setRecent((x) => [{ id: r.log?.id, at: new Date().toISOString(), action: mode, sku: p.sku, qty: r.qty, location: r.location.name, user_name: ctx.user, status: 'done' }, ...x].slice(0, 12));
   };
   const onScan = async (code, useShelf, typed) => {
     try {
-      const r = await c.run('quick', { account: acct, mode, code, qty: (typed ?? qty) || undefined, shelf: useShelf || shelf });
+      const r = await c.run('quick', { account: acct, mode, code, qty: (typed ?? qty) || undefined, shelf: useShelf || shelf, note: out ? why : undefined });
       if (r.kind === 'location' && pick) { // a shelf scanned while "which shelf?" is open answers it
         const x = pick; setPick(null);
         if (!out || x.list.some((l) => l.id === r.location.id)) return onScan(x.code, r.location, x.typed);
@@ -264,10 +102,10 @@ function ScanOut({ ctx }) {
   return (
     <div className="stack">
       <div className="row wrap between">
-        <div className="seg"><button className={out ? 'on' : ''} onClick={() => { setMode('scan_out'); setFlash(null); }}>Scan out</button><button className={!out ? 'on' : ''} onClick={() => { setMode('put_back'); setFlash(null); }} data-testid="mode-back">Put back</button></div>
+        {out ? <label className="field" style={{ width: 280 }}>Why is it leaving?<select value={why} onChange={(e) => setWhy(e.target.value)} data-testid="why"><option value="">Pick a reason</option>{REASONS.map((x) => <option key={x}>{x}</option>)}</select></label> : <span />}
         <ShelfChip shelf={shelf} locations={ctx.locations} onPick={setShelf} />
       </div>
-      <ScanBox onScan={(code) => onScan(code)} busy={c.busy} disabled={!!c.stuck} placeholder={out ? 'Scan the carton you are opening' : 'Scan what is going back'} hint={out ? 'One scan takes the whole carton off stock' : 'One scan puts a whole carton back'} />
+      <ScanBox onScan={(code) => onScan(code)} busy={c.busy} disabled={!!c.stuck || (out && !why)} placeholder={out ? (why ? 'Scan the carton leaving stock' : 'Pick a reason first') : 'Scan what is going back'} hint={out ? 'One scan takes the whole carton off stock' : 'One scan puts a whole carton back'} />
       <div className="row wrap"><label className="field" style={{ width: 240 }}>Not a full carton? Type the count, then scan<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} placeholder="Full carton" data-testid="qty" /></label></div>
       {c.stuck && <div className="flash warn"><div className="grow"><div className="t">No connection</div><div className="muted">The last scan may not have gone through.</div></div><button className="btn primary" onClick={() => c.retry().then(applied).catch((e) => setFlash({ kind: 'bad', title: e.message }))}>Try again</button></div>}
       <Flash f={flash} onUndo={undo} />
@@ -287,12 +125,14 @@ function Pack({ ctx }) {
     catch (e) { beep(false); setMsg({ kind: 'bad', title: e.message }); }
   };
   const undo = async (id) => { try { await call('undo', { account: acct, log_id: id }); const r = await call('drops', { account: acct }); setDrops(r.drops); setMsg({ kind: 'warn', title: 'Batch taken back' }); } catch (e) { setMsg({ kind: 'bad', title: e.message }); } };
-  if (!drops) return <div className="card"><div className="empty">Loading…</div></div>;
   return (
     <div className="stack">
+      <Carry ctx={ctx} prep />
+      <h2 style={{ marginTop: 12 }}>Boxes packed</h2>
       <Flash f={msg} onUndo={undo} />
-      {!drops.length && <div className="card"><div className="empty">No drop is set up for {ctx.client.name}.</div></div>}
-      {drops.map((d) => { const can = d.parts.length ? Math.min(...d.parts.map((p) => Math.floor(p.on_hand / p.per))) : 0; const left = Math.max(0, d.qty - d.packed); return (
+      {!drops && <div className="card"><div className="empty">Loading…</div></div>}
+      {drops && !drops.length && <div className="card"><div className="empty">No drop is set up for {ctx.client.name}.</div></div>}
+      {(drops || []).map((d) => { const can = d.parts.length ? Math.min(...d.parts.map((p) => Math.floor(p.on_hand / p.per))) : 0; const left = Math.max(0, d.qty - d.packed); return (
         <div className="card" key={d.id} data-testid={`drop-${d.id}`}>
           <div className="head"><div><h3>{d.label}</h3><div className="muted small">{d.order_number} · one box is {d.parts.map((p) => `${p.per} ${p.name}`).join(' + ')}</div></div>
             <div className="right"><div className="bignum">{num(d.packed)}<span className="muted" style={{ fontSize: 18, fontWeight: 600 }}> of {num(d.qty)}</span></div><div className="muted small">{num(left)} boxes to go</div></div></div>
@@ -302,7 +142,7 @@ function Pack({ ctx }) {
               <button className="btn primary" style={{ alignSelf: 'flex-end' }} disabled={c.busy || !(Number(n[d.id]) > 0)} onClick={() => log(d)} data-testid={`log-${d.id}`}>Log batch</button></div>
             <table><thead><tr><th>Part</th><th className="n">On the shelves</th><th className="n">Covers</th></tr></thead><tbody>{d.parts.map((p) => { const cov = Math.floor(p.on_hand / p.per); return (
               <tr key={p.sku}><td><div className="strong">{p.name}</div><div className="muted small">{p.sku}</div></td><td className="n">{num(p.on_hand)}</td><td className="n"><span className={`pill ${cov >= left ? 'ok' : cov > 0 ? 'warn' : 'bad'}`}>{num(cov)} boxes</span></td></tr>); })}</tbody></table>
-            <div className="muted small">Unopened stock covers {num(can)} more boxes. Logging a batch records what shipped; stock goes down when you scan a carton out.</div>
+            <div className="muted small">Unopened stock covers {num(can)} more boxes. Logging a batch records what shipped; stock goes down when a carton is scanned out at the prep station.</div>
           </div>
         </div>); })}
     </div>
@@ -310,15 +150,6 @@ function Pack({ ctx }) {
 }
 
 /* ───────────────────────── Products ───────────────────────── */
-function printLabels(code, title, sub, count) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  JsBarcode(svg, code, { format: 'CODE128', width: 2, height: 60, displayValue: false, margin: 0 });
-  const bars = new XMLSerializer().serializeToString(svg).replace('<svg', '<svg preserveAspectRatio="none" style="width:1.95in;height:.5in"');
-  const page = `<div class="l"><b>${title}</b><span>${sub}</span>${bars}<b>${code}</b></div>`;
-  const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
-  f.contentDocument.write(`<html><head><style>@page{size:2.25in 1.25in;margin:0}body{margin:0;font-family:Arial,sans-serif}.l{width:2.25in;height:1.25in;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.03in;page-break-after:always;overflow:hidden}.l b{font-size:8pt}.l span{font-size:7pt}</style></head><body>${page.repeat(Math.max(1, Math.min(200, count)))}</body></html>`);
-  f.contentDocument.close(); setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 150);
-}
 function Products({ ctx }) {
   const acct = ctx.client.id; const [list, setList] = useState(null); const [q, setQ] = useState(''); const [open, setOpen] = useState(null); const [make, setMake] = useState(null); const [err, setErr] = useState('');
   const load = useCallback(() => call('products', { account: acct }).then((r) => setList(r.products)).catch((e) => { setList([]); setErr(e.message); }), [acct]);
@@ -374,18 +205,6 @@ function ProductCard({ ctx, sku, onClose }) {
     </Modal>
   );
 }
-function NewProduct({ ctx, onClose, onDone }) {
-  const [f, setF] = useState({ sku: '', name: '', barcode: '', qty: '' }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const save = async () => { setBusy(true); setErr(''); try { await call('product_save', { account: ctx.client.id, sku: f.sku.trim(), name: f.name.trim(), cases: f.barcode.trim() && Number(f.qty) > 0 ? [{ barcode: f.barcode.trim(), qty: Number(f.qty) }] : undefined }); onDone(f.sku.trim()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
-  return (
-    <Modal title={`New product for ${ctx.client.name}`} onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.sku.trim() || !f.name.trim()} onClick={save} data-testid="np-save">Create product</button></>}>
-      <label className="field">SKU<input value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} autoFocus data-testid="np-sku" /></label>
-      <label className="field">Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} data-testid="np-name" /></label>
-      <div className="grid2"><label className="field">Barcode on the carton (optional)<input value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} /></label><label className="field">How many per carton<input inputMode="numeric" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value.replace(/\D/g, '') })} /></label></div>
-      <div className="muted small">It shows on the dashboard after the next sync, about 5 minutes.</div>{err && <div className="err">{err}</div>}
-    </Modal>
-  );
-}
 function NewKit({ ctx, onClose, onDone }) {
   const [f, setF] = useState({ sku: '', name: '' }); const [parts, setParts] = useState([{ sku: '', qty: '1' }, { sku: '', qty: '1' }]); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); setErr(''); try { await call('kit_save', { account: ctx.client.id, sku: f.sku.trim(), name: f.name.trim(), parts: parts.filter((p) => p.sku.trim()).map((p) => ({ sku: p.sku.trim(), qty: Number(p.qty) || 1 })) }); onDone(f.sku.trim()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
@@ -425,8 +244,8 @@ function SignIn({ note }) {
     </form></div>
   );
 }
-const PAGES = [['today', 'Today'], ['floor', 'Floor'], ['receive', 'Receive'], ['out', 'Scan out'], ['pack', 'Pack'], ['products', 'Products'], ['activity', 'Activity']];
-const TITLES = { today: 'Today', floor: 'Floor', receive: 'Receive', out: 'Scan out', pack: 'Pack', products: 'Products', activity: 'Activity' };
+const PAGES = [['today', 'Today'], ['floor', 'Floor'], ['receive', 'Receive'], ['out', 'Move / scan out'], ['pack', 'Pack'], ['products', 'Products'], ['activity', 'Activity']];
+const TITLES = { today: 'Today', floor: 'Floor', receive: 'Receive', out: 'Move / scan out', pack: 'Pack', products: 'Products', activity: 'Activity' };
 export default function App() {
   const [session, setSession] = useState(undefined); const [boot, setBoot] = useState(null); const [bootErr, setBootErr] = useState(''); const [clientId, setClientId] = useState(() => localStorage.getItem('wms-client') || '');
   const [page, setPage] = useState(() => (window.location.hash.slice(1).split('?')[0] in TITLES ? window.location.hash.slice(1).split('?')[0] : 'today')); const [start, setStart] = useState(null); const [locations, setLocations] = useState([]);
@@ -452,8 +271,8 @@ export default function App() {
   const ctx = { client, user: boot.user, locations, can };
   const stale = who?.station && lk.open && (boot.person || 'shared') !== opener;   // the last person's screen, until the new one is read
   if (stale) return <div className="signin"><div className="muted">Opening the warehouse…</div></div>;
-  const NEED = { receive: 'receive', out: 'scan', pack: 'pack' }; const shown = PAGES.filter(([k]) => !NEED[k] || can(NEED[k])); const at = shown.some(([k]) => k === page) ? page : 'today';
-  const Page = { today: Today, floor: Floor, receive: Receive, out: ScanOut, pack: Pack, products: Products, activity: Activity }[at];
+  const NEED = { receive: 'receive', out: 'scan', pack: 'pack' }; const shown = PAGES.filter(([k]) => !NEED[k] || can(NEED[k]) || (k === 'out' && can('move'))); const at = shown.some(([k]) => k === page) ? page : 'today';
+  const Page = { today: Today, floor: Floor, receive: Receive, out: MoveOut, pack: Pack, products: Products, activity: Activity }[at];
   return (
     <>{lockUp}<div className="shell" inert={lockUp ? true : undefined} style={lockUp ? { visibility: 'hidden' } : undefined}>
       <aside className="rail">

@@ -19,7 +19,8 @@ export async function todayBoard(sh: Sh, admin: any, clients: Client[], now = ne
       sh(`query($c: String, $f: ISODateTime) { orders(customer_account_id: $c, order_date_from: $f, fulfillment_status_not_in: ["fulfilled", "canceled"]) { data(first: 100, sort: "required_ship_date") { total_count edges { node { id legacy_id order_number order_date required_ship_date fulfillment_status hold_until_date holds { operator_hold payment_hold fraud_hold address_hold client_hold shipping_method_hold } line_items(first: 10) { edges { node { quantity quantity_pending_fulfillment backorder_quantity } } } } } } } }`, { c: c.id, f: `${plus(today, -180)}T00:00:00` }),
       sh(`query($c: String, $f: ISODateTime) { shipments(customer_account_id: $c, date_from: $f, voided: false) { data(first: 100) { total_count edges { node { shipped_off_shiphero } } } } }`, { c: c.id, f: from }),
       sh(`query($c: String) { purchase_orders(customer_account_id: $c, fulfillment_status: "pending") { data(first: 20) { edges { node { id po_number line_items(first: 30) { edges { node { quantity quantity_received } } } } } } } }`, { c: c.id }),
-      sh(`query($c: String, $w: String) { item_locations(customer_account_id: $c, warehouse_id: $w, has_inventory: true) { data(first: 1) { edges { node { sku } } } } }`, { c: c.id, w: WAREHOUSE })]);
+      sh(`query($c: String, $w: String) { item_locations(customer_account_id: $c, warehouse_id: $w, has_inventory: true) { data(first: 100) { edges { node { sku quantity location { name } } } } } }`, { c: c.id, w: WAREHOUSE })]);
+    const prep = i.item_locations.data.edges.map((e: any) => e.node).filter((n: any) => n.quantity > 0 && /^prep station \d+$/i.test(n.location?.name || '')).map((n: any) => ({ station: n.location.name, sku: n.sku, qty: n.quantity, client: c.name, org_id: c.org_id }));
     const here = i.item_locations.data.edges.length > 0;
     const orders = o.orders.data.edges.map((e: any) => e.node).map((n: any) => {
       const lines = n.line_items.edges.map((e: any) => e.node); const due = n.required_ship_date ? String(n.required_ship_date).slice(0, 10) : null;
@@ -29,7 +30,7 @@ export async function todayBoard(sh: Sh, admin: any, clients: Client[], now = ne
     });
     const ships = s.shipments.data.edges.filter((e: any) => !e.node.shipped_off_shiphero).length;
     const pos = p.purchase_orders.data.edges.map((e: any) => e.node).map((n: any) => { const l = n.line_items.edges.map((e: any) => e.node); return { id: n.id, number: n.po_number, client: c.name, expected: l.reduce((t: number, x: any) => t + (x.quantity || 0), 0), received: l.reduce((t: number, x: any) => t + (x.quantity_received || 0), 0) }; });
-    return { orders: here ? orders : [], total: here ? o.orders.data.total_count as number : 0, away: here ? null : { client: c.name, orders: o.orders.data.total_count as number }, labels: ships, pos };
+    return { orders: here ? orders : [], total: here ? o.orders.data.total_count as number : 0, away: here ? null : { client: c.name, orders: o.orders.data.total_count as number }, labels: ships, pos, prep };
   }));
   const [{ data: log }, { data: recent }] = await Promise.all([
     admin.from('wms_log').select('action, qty').in('account', ids).eq('status', 'done').is('undone_at', null).gte('at', from).limit(5000),
@@ -37,7 +38,9 @@ export async function todayBoard(sh: Sh, admin: any, clients: Client[], now = ne
   const did = (a: string) => (log || []).filter((l: any) => l.action === a); const units = (a: string) => did(a).reduce((t: number, l: any) => t + (l.qty || 0), 0);
   const orders = per.flatMap((x) => x.orders); const n = (f: (o: any) => boolean) => orders.filter(f).length;
   const rank: Record<string, number> = { late: 0, today: 1, tomorrow: 2, later: 3 };
-  return { ok: true, at: now.toISOString(), day: today,
+  const prep = per.flatMap((x) => x.prep); // cartons standing at a prep station, not scanned out yet
+  if (prep.length) { const { data: nm } = await admin.from('shiphero_inventory').select('org_id, sku, name').in('sku', prep.map((p) => p.sku)); for (const p of prep) p.name = (nm || []).find((x: any) => x.org_id === p.org_id && x.sku === p.sku)?.name || p.sku; }
+  return { ok: true, prep, at: now.toISOString(), day: today,
     due: { late: n((o) => o.when === 'late'), today: n((o) => o.when === 'today'), tomorrow: n((o) => o.when === 'tomorrow'), later: n((o) => o.when === 'later') },
     state: { ready: n((o) => o.state === 'ready'), stock: n((o) => o.state === 'stock'), hold: n((o) => o.state === 'hold') },
     open: per.reduce((t, x) => t + x.total, 0), packed: { labels: per.reduce((t, x) => t + x.labels, 0), boxes: units('pack') },

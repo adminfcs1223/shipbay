@@ -2,11 +2,13 @@
 // only door to it. Every stock change is one call here, written to wms_log first-class so it can be undone.
 //   POST { action, ... }  with a staff sign-in (Authorization: Bearer <session>) or the internal test header.
 // Actions: boot, locations, products, product, scan, codes_refresh, pos, receive, po_close, scan_out, put_back, move,
-//          floor, drops, pack_log, product_save, kit_save, log, undo
+//          floor, drops, prep, to_prep, pack_log, product_save, kit_save, log, undo; rcv_* is guided receiving (receiving.ts)
+// Packing (Derek, 2026-12-22): a carton is moved to a prep station (to_prep), and scanned there again to take it off stock (quick, mode prep_out).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { forkSession, sessionOf } from './fork.ts';
 import { billingBoard } from './billing.ts';
 import { todayBoard } from './today.ts';
+import { receiving } from './receiving.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const admin = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -61,7 +63,8 @@ type Who = { id: string | null; name: string; admin: boolean; station?: boolean;
 // On a prep station the person whose PIN opened the screen is who did it, and their role says what they may do (station_roles, set
 // under Admin settings, Prep stations). Every other login may do everything here.
 const CAN_SAY: Record<string, string> = { receive: 'receive deliveries', scan: 'scan cartons out or put them back', pack: 'log packed boxes', move: 'move stock', close: 'close a delivery', products: 'change products, kits or carton codes' };
-const NEEDS: Record<string, string> = { receive: 'receive', scan_out: 'scan', put_back: 'scan', move: 'move', pack_log: 'pack', po_close: 'close', product_save: 'products', kit_save: 'products', codes_refresh: 'products' };
+const NEEDS: Record<string, string> = { receive: 'receive', scan_out: 'scan', put_back: 'scan', move: 'move', pack_log: 'pack', po_close: 'close', product_save: 'products', kit_save: 'products', codes_refresh: 'products', to_prep: 'pack', prep_out: 'pack' };
+const PREP = /^prep station \d+$/i;
 const allowed = (who: Who, perm: string) => !who.can || who.can.includes(perm);
 const mine = (who: Who, l: any) => (who.person ? l.person_id === who.person : !l.person_id && l.user_id === who.id);
 async function whoIs(req: Request): Promise<Who> {
@@ -218,11 +221,12 @@ async function drops(account: string) {
 async function handle(req: Request): Promise<Response> {
   const who = await whoIs(req);
   const b = await req.json().catch(() => ({}));
-  const perm = NEEDS[b.action === 'quick' ? String(b.mode) : b.action];
+  const perm = String(b.action).startsWith('rcv_') ? 'receive' : NEEDS[b.action === 'quick' ? String(b.mode) : b.action];
   if (perm && !allowed(who, perm)) throw new Stop(`${who.role === 'manager' ? 'A warehouse manager' : 'A packer'} cannot ${CAN_SAY[perm]} on this station.`, { not_allowed: true });
   if (b.action === 'session_fork') return json(await forkSession(admin, who));
   const acts = await accounts(who);
   const need = () => { const a = acts.find((x) => x.id === b.account); if (!a) throw new Stop('Pick a client.'); return a; };
+  if (String(b.action).startsWith('rcv_')) return json(await receiving({ admin, who, a: need(), b, warehouse: WAREHOUSE, sh, product, poGet, poBump, invChange, run, posInt, norm, secret, stop: (m, x) => new Stop(m, x), canProducts: allowed(who, 'products') }));
   switch (b.action) {
     case 'boot': return json({ ok: true, user: who.name, admin: who.admin, station: !!who.station, person: who.person || null, role: who.role || null, can: who.can || null, clients: acts.map(({ id, name, test }) => ({ id, name, test })) });
     case 'billing': { // the dashboard's Admin, Billing. Admins only.
@@ -268,7 +272,7 @@ async function handle(req: Request): Promise<Response> {
     }
     case 'quick': {
       // One scan, one call: work out what the code is and, when nothing is unclear, make the change straight away.
-      const a = need(); const code = String(b.code || '').trim(); const mode = String(b.mode || ''); if (!code) throw new Stop('Nothing scanned.');
+      const a = need(); const code = String(b.code || '').trim(); const prepOut = b.mode === 'prep_out'; const mode = prepOut ? 'scan_out' : String(b.mode || ''); if (!code) throw new Stop('Nothing scanned.');
       if (!['receive', 'scan_out', 'put_back'].includes(mode)) throw new Stop('Unknown scan mode.');
       const { data: hit } = await admin.from('wms_codes').select('sku, qty, kind').eq('account', a.id).eq('code', norm(code)).maybeSingle();
       let p: any = null; let sku = hit?.sku as string; let n = (hit?.qty as number) || 1; let kind = (hit?.kind as string) || 'unit';
@@ -280,6 +284,7 @@ async function handle(req: Request): Promise<Response> {
       }
       const typed = Number(b.qty) > 0; if (typed) n = posInt(b.qty);
       const shelf = b.shelf?.id ? { id: String(b.shelf.id), name: String(b.shelf.name || '') } : null;
+      if (prepOut && !PREP.test(shelf?.name || '')) throw new Stop('Cartons are scanned out at a prep station.');
       if (mode === 'receive') {
         if (!b.po_id) throw new Stop('Pick the delivery first.');
         if (!shelf) return json({ ok: false, need_shelf: true, error: 'Scan the shelf first.' });
@@ -312,7 +317,7 @@ async function handle(req: Request): Promise<Response> {
         loc = shelf || (here.length === 1 ? here[0] : null);
         if (!loc) return json({ ok: false, choose: here.length ? here : null, qty: n, product: p, error: 'Which shelf?' });
       }
-      const r = await run(who, b.key, { account: a.id, action: mode, sku: p.sku, qty: n, location: loc.name, location_id: loc.id, code }, async () => { await invChange(out ? 'inventory_remove' : 'inventory_add', a.id, p.sku, n, loc.id, `${out ? 'Carton scanned out' : 'Put back'} (WMS, ${who.name})`); return {}; });
+      const r = await run(who, b.key, { account: a.id, action: mode, sku: p.sku, qty: n, location: loc.name, location_id: loc.id, code, ref: b.note || (prepOut ? 'Packing' : null) }, async () => { await invChange(out ? 'inventory_remove' : 'inventory_add', a.id, p.sku, n, loc.id, `${prepOut ? 'Used for packing' : out ? 'Carton scanned out' : 'Put back'} (WMS, ${who.name})${b.note ? `: ${b.note}` : ''}`); return {}; });
       if (!r.repeat) { const d = out ? -n : n; const locs = p.locations.map((l: any) => (l.id === loc.id ? { ...l, qty: l.qty + d } : l)); if (!locs.some((l: any) => l.id === loc.id)) locs.push({ id: loc.id, name: loc.name, qty: n }); p = { ...p, locations: locs.filter((l: any) => l.qty !== 0), on_hand: p.on_hand + d }; }
       return json({ ok: true, kind, qty: n, location: { id: loc.id, name: loc.name }, product: p, ...r });
     }
@@ -365,10 +370,17 @@ async function handle(req: Request): Promise<Response> {
         on_hand: await invChange(out ? 'inventory_remove' : 'inventory_add', a.id, sku, qty, b.location_id, `${out ? 'Carton scanned out' : 'Put back'} (WMS, ${who.name})${b.note ? `: ${b.note}` : ''}`) }));
       return json({ ok: true, ...r, product: await product(a.id, sku) });
     }
-    case 'move': {
+    case 'prep': { // what stands at each prep station for this client
+      const a = need(); const st = (await allLocations()).filter((l) => PREP.test(l.name));
+      const items = (await floor([{ ...a, org_id: a.org_id || '00000000-0000-0000-0000-000000000000', test: false }])).filter((i) => PREP.test(i.location));
+      return json({ ok: true, stations: st, items });
+    }
+    case 'to_prep': case 'move': {
       const a = need(); const qty = posInt(b.qty); const sku = String(b.sku || '');
       if (!sku || !b.from_id || !b.to_id || b.from_id === b.to_id) throw new Stop('Pick two different shelves.');
-      const r = await run(who, b.key, { account: a.id, action: 'move', sku, qty, location: `${b.from || ''} > ${b.to || ''}`, location_id: b.from_id, to_location_id: b.to_id }, async () => { await transfer(a.id, sku, qty, b.from_id, b.to_id, `Moved (WMS, ${who.name})`); return {}; });
+      if (b.action === 'to_prep' && !PREP.test(String(b.to || ''))) throw new Stop('Scan the prep station.');
+      if (b.action === 'to_prep') { const t = await locationByName(String(b.to)); if (t?.id !== b.to_id) throw new Stop('Scan the prep station.'); }
+      const r = await run(who, b.key, { account: a.id, action: 'move', sku, qty, location: `${b.from || ''} > ${b.to || ''}`, location_id: b.from_id, to_location_id: b.to_id, code: b.code || null, ref: b.action === 'to_prep' ? 'Packing' : null }, async () => { await transfer(a.id, sku, qty, b.from_id, b.to_id, `Moved (WMS, ${who.name})`); return {}; });
       return json({ ok: true, ...r, product: await product(a.id, sku) });
     }
     case 'drops': { const a = need(); return json({ ok: true, drops: await drops(a.id) }); }
@@ -412,8 +424,9 @@ async function handle(req: Request): Promise<Response> {
       const { data: l } = await admin.from('wms_log').select('*').eq('id', b.log_id).eq('account', a.id).maybeSingle();
       if (!l || l.status !== 'done') throw new Stop('Nothing to undo there.'); if (l.undone_at) throw new Stop('Already undone.');
       if (!allowed(who, 'undo_any') && !mine(who, l)) throw new Stop(`${l.user_name || 'Someone else'} did that. You can undo your own scans.`);
+      if (l.action === 'receive') { const { data: c } = await admin.from('wms_receival_cartons').select('receival_id, wms_receivals(status)').eq('log_id', l.id).limit(1); if ((c?.[0] as any)?.wms_receivals?.status === 'done') throw new Stop('That receival is complete and the client was told. Correct the stock under Move / scan out instead.'); }
       const why = `Undo of WMS entry ${l.id} (${who.name})`;
-      if (l.action === 'receive') { await invChange('inventory_remove', a.id, l.sku, l.qty, l.location_id, why); await poBump(l.po_id, l.sku, -l.qty); }
+      if (l.action === 'receive') { await invChange('inventory_remove', a.id, l.sku, l.qty, l.location_id, why); if (!l.detail?.not_on_delivery) await poBump(l.po_id, l.sku, -l.qty); await admin.from('wms_receival_cartons').update({ put_key: null, stored_at: null, location: null, location_id: null, log_id: null }).eq('log_id', l.id); }
       else if (l.action === 'scan_out') await invChange('inventory_add', a.id, l.sku, l.qty, l.location_id, why);
       else if (l.action === 'put_back') await invChange('inventory_remove', a.id, l.sku, l.qty, l.location_id, why);
       else if (l.action === 'move') await transfer(a.id, l.sku, l.qty, l.to_location_id, l.location_id, why);

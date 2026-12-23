@@ -49,6 +49,10 @@ export default function WarehouseToday() {
               <div className="cardhead"><h3>Being received</h3></div>
               {!d.pos.length ? <div className="empty">No open deliveries.</div> : <ul className="wt-list">{d.pos.map((p) => <li key={p.id}><div><b>{p.number}</b><small>{p.client}</small></div><span>{num(p.received)} of {num(p.expected)}</span><i><u style={{ width: `${Math.min(100, Math.round((p.received / p.expected) * 100))}%` }} /></i></li>)}</ul>}
             </div>
+            <div className="card" data-testid="wt-prep">
+              <div className="cardhead"><h3>At Prep Station 1</h3></div>
+              {!(d.prep || []).length ? <div className="empty">Nothing at the prep station.</div> : <ul className="wt-list">{d.prep.map((p) => <li key={`${p.station}-${p.client}-${p.sku}`}><div><b>{p.name}</b><small>{[p.sku, p.client, p.station !== 'Prep Station 1' && p.station].filter(Boolean).join(' · ')}</small></div><span>{num(p.qty)}</span></li>)}</ul>}
+            </div>
             <div className="card">
               <div className="cardhead"><h3>Latest on the floor</h3></div>
               {!d.recent.length ? <div className="empty">Nothing logged in the WMS yet.</div> : <ul className="wt-list">{d.recent.map((l) => <li key={l.id}><div><b>{DID[l.action] || l.action}{l.qty ? ` ${num(l.qty)}` : ''}</b><small>{[l.sku || l.ref, l.location, l.client].filter(Boolean).join(' · ')}</small></div><span>{clock(l.at)}<small>{l.user_name}</small></span></li>)}</ul>}

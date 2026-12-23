@@ -3,6 +3,9 @@
 //   event 'confirmed' → the delivery was confirmed (approved_at set) and is on the warehouse schedule.
 //   event 'received'  → the delivery was received and counted (status received or discrepancy).
 // The function re-reads the shipment and only sends when its state matches the event, so a call can never send a false email.
+//   event 'receival'  → the warehouse finished a receival in the WMS ({ receival_id }; the wms function calls this itself). When that
+//                       was the whole delivery it is logged as email_received, so the trigger's 'received' does not send a second one.
+// Derek gets a blind copy of every received email.
 // Recipients: the brand's active client logins plus its operations email; the contact email when there is neither.
 // Switch: nothing is sent to clients unless platform_secrets has SHIPMENT_EMAILS = 'on'.
 // { test: true } sends the same email to the owner address only, marked [Test], whatever the switch says.
@@ -90,6 +93,49 @@ function receivedEmail(s: any, brand: string, lines: Line[]) {
   };
 }
 
+type Rcv = { sku: string; name: string; cartons: number; units: number; total: number; expected: number };
+function receivalEmail(r: any, brand: string, rows: Rcv[], cartons: number) {
+  const ref = r.po_number || 'Your delivery'; const units = rows.reduce((t, x) => t + x.units, 0); const off = (x: Rcv) => x.expected > 0 && x.total !== x.expected;
+  const what = r.kind === 'loose' ? 'Loose cartons' : `${n(r.pallets)} ${r.kind === 'mixed' ? 'mixed ' : ''}pallet${r.pallets === 1 ? '' : 's'}`;
+  const table = `<table style="width:100%;border-collapse:collapse;margin:16px 0"><tr><th style="${TH}">Item</th><th style="${TH};text-align:right">Cartons</th><th style="${TH};text-align:right">Units</th><th style="${TH};text-align:right">Received of expected</th></tr>${rows.map((x) => `<tr>${item({ skus: { sku: x.sku, name: x.name } } as any)}${num(n(x.cartons))}${num(n(x.units))}${num(x.expected > 0 ? `${n(x.total)} of ${n(x.expected)}` : 'not booked', r.final ? off(x) || !x.expected : !x.expected)}</tr>`).join('')}</table>`;
+  return {
+    subject: `${r.final ? 'Received' : 'Partly received'}: ${ref} is at ShipBay`,
+    html: wrap(`
+      <h1 style="font-size:24px;margin:0 0 14px;color:#101C2B">${r.final ? 'Your delivery is received' : 'Part of your delivery is received'}<span style="color:#FF6B15">.</span></h1>
+      <p>Hi ${esc(brand)} team, ${r.final ? '' : 'part of '}<b>${esc(ref)}</b> was counted and put away at our Hillsborough warehouse on <b>${dayAt(r.completed_at)}</b>.</p>
+      ${facts([['Arrived as', what], ['Counted', `${n(cartons)} carton${cartons === 1 ? '' : 's'}, ${n(units)} units`], ['Condition', r.damaged ? `Damage found${r.damaged_cartons ? ` on ${n(r.damaged_cartons)} carton${r.damaged_cartons === 1 ? '' : 's'}` : ''}: ${r.damage_note}` : 'No damage found']])}${table}
+      ${r.final ? (rows.some((x) => off(x) || !x.expected) ? '<p>Counts in orange differ from what was expected. Reply to this email if anything looks off.</p>' : '') : '<p>The delivery stays open for the rest. We will email you again when more is received.</p>'}`),
+  };
+}
+async function clientEmails(org_id: string, org: any) {
+  const { data: logins } = await admin.from('profiles').select('email, active').eq('org_id', org_id).in('role', ['client_admin', 'client_user']);
+  const clean = (list: Array<string | null | undefined>) => [...new Set(list.map((e) => String(e ?? '').trim().toLowerCase()).filter((e) => EMAIL_RE.test(e) && !e.endsWith('@shipbay3pl.com')))];
+  const to = clean([...(logins ?? []).filter((p) => p.active !== false).map((p) => p.email), org.ops_email]);
+  return to.length ? to : clean([org.contact_email]);
+}
+async function send(to: string[], bcc: string[], msg: { subject: string; html: string }, test: boolean) {
+  const apiKey = await secret('RESEND_API_KEY'); if (!apiKey) return { reason: 'missing RESEND_API_KEY' };
+  const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: FROM, to, ...(bcc.length ? { bcc } : {}), reply_to: OWNER, subject: `${test ? '[Test] ' : ''}${msg.subject}`, html: msg.html }) });
+  if (res.ok) return null; const detail = (await res.text()).slice(0, 300); console.error('notify-shipment: Resend error', res.status, detail); return { reason: `Resend ${res.status}`, detail };
+}
+async function receival(id: string, forceTest: boolean) {
+  const { data: r } = await admin.from('wms_receivals').select('*').eq('id', id).maybeSingle();
+  if (!r || r.status !== 'done') return json({ ok: false, reason: 'receival is not complete' });
+  if (r.emailed_at) return json({ ok: false, reason: 'already sent' });
+  const cs: any[] = []; for (let i = 0; i < 20; i++) { const { data } = await admin.from('wms_receival_cartons').select('id, sku, qty').eq('receival_id', id).order('id').range(i * 1000, i * 1000 + 999); cs.push(...(data ?? [])); if ((data ?? []).length < 1000) break; }
+  const by: Record<string, Rcv> = {}; for (const c of cs ?? []) { const l = (r.lines as any[]).find((x) => String(x.sku).toLowerCase() === String(c.sku).toLowerCase()); const x = (by[c.sku] ||= { sku: c.sku, name: l?.name || c.sku, cartons: 0, units: 0, total: l?.already || 0, expected: l?.expected || 0 }); x.cartons++; x.units += c.qty; x.total += c.qty; }
+  if (r.final) for (const l of r.lines as any[]) if (l.expected > 0 && !by[l.sku]) by[l.sku] = { sku: l.sku, name: l.name, cartons: 0, units: 0, total: l.already || 0, expected: l.expected };
+  const { data: org } = r.org_id ? await admin.from('orgs').select('name, contact_email, ops_email').eq('id', r.org_id).maybeSingle() : { data: null };
+  const test = forceTest || !org; let to = [OWNER], bcc: string[] = [], note = '';
+  if (!test) { const on = (await secret('SHIPMENT_EMAILS')).toLowerCase() === 'on'; const list = on ? await clientEmails(r.org_id, org) : []; if (list.length) { to = list; bcc = [OWNER]; } else note = on ? 'no client email on file' : 'client emails are switched off'; }
+  const { data: won } = await admin.from('wms_receivals').update({ emailed_at: new Date().toISOString(), emailed_to: [...to, ...bcc].join(', ') }).eq('id', id).is('emailed_at', null).select('id'); if (!won?.length) return json({ ok: false, reason: 'already sent' });
+  const bad = await send(to, bcc, receivalEmail(r, org?.name || 'Test bench', Object.values(by), (cs ?? []).length), test);
+  if (bad) { await admin.from('wms_receivals').update({ emailed_at: null, emailed_to: null }).eq('id', id); return json({ ok: false, ...bad }); }
+  if (!test && r.inbound_id) await admin.from('events').insert({ org_id: r.org_id, entity: 'inbound', entity_id: r.inbound_id, action: r.final ? 'email_received' : 'email_receival', to_value: to.join(', '), meta: { to, receival_id: id } });
+  return json({ ok: true, event: 'receival', test, sent_to: to.length, note });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405);
   const given = req.headers.get('x-webhook-secret') ?? '';
@@ -101,6 +147,7 @@ Deno.serve(async (req: Request) => {
   const event = String(body.event ?? '');
   const id = String(body.shipment_id ?? '');
   const test = body.test === true;
+  if (event === 'receival') { const rid = String(body.receival_id ?? ''); return /^[0-9a-f-]{36}$/i.test(rid) ? receival(rid, test) : json({ error: 'bad request' }, 400); }
   if (!['confirmed', 'received'].includes(event) || !/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad request' }, 400);
 
   const { data: s } = await admin.from('inbound_shipments')
@@ -135,7 +182,7 @@ Deno.serve(async (req: Request) => {
   const msg = event === 'confirmed' ? confirmedEmail(s, org.name, lines) : receivedEmail(s, org.name, lines);
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: FROM, to, reply_to: OWNER, subject: `${test ? '[Test] ' : ''}${msg.subject}`, html: msg.html }),
+    body: JSON.stringify({ from: FROM, to, ...(event === 'received' && !test ? { bcc: [OWNER] } : {}), reply_to: OWNER, subject: `${test ? '[Test] ' : ''}${msg.subject}`, html: msg.html }),
   });
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 300);
