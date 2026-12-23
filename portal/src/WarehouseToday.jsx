@@ -1,7 +1,7 @@
 // The warehouse board on the admin Home (Derek, 2026-12-22): orders due, orders packed, stock coming in and going out, and the
 // last things done on the floor. Read live from ShipHero and the WMS (`wms` function, action today). Changes nothing.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fn } from './lib';
+import { fn, supabase } from './lib';
 import { num } from './clientKit';
 import { openWms } from './pages/ShipHeroWindow';
 
@@ -15,8 +15,9 @@ const clock = (d) => { const t = new Date(d); return new Date().toDateString() =
 
 export default function WarehouseToday() {
   const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [all, setAll] = useState(false); const [opening, setOpening] = useState(false);
-  const live = useRef(true);
-  const load = useCallback(async () => { setBusy(true); const r = await fn('wms', { action: 'today' }); if (!live.current) return; setBusy(false); if (!r?.ok) { setErr(r?.error || 'Could not read the warehouse. Try again.'); return; } setErr(''); setD(r); }, []);
+  const [here, setHere] = useState(new Set()); const live = useRef(true);
+  const load = useCallback(async () => { setBusy(true); const r = await fn('wms', { action: 'today' }); if (!live.current) return; setBusy(false); if (!r?.ok) { setErr(r?.error || 'Could not read the warehouse. Try again.'); return; } setErr(''); setD(r);
+    if (r.pos.length) { const { data } = await supabase.from('inbound_shipments').select('shiphero_po_id').in('shiphero_po_id', r.pos.map((p) => p.id)).not('delivered_at', 'is', null); if (live.current) setHere(new Set((data || []).map((x) => x.shiphero_po_id))); } }, []); // here: in the building, not counted yet
   useEffect(() => { live.current = true; load(); const t = setInterval(() => { if (!document.hidden) load(); }, EVERY); return () => { live.current = false; clearInterval(t); }; }, [load]);
   const wms = async () => { setOpening(true); const e = await openWms(); if (!live.current) return; setOpening(false); if (e) setErr(e); };
 
@@ -47,7 +48,7 @@ export default function WarehouseToday() {
           <div className="cv-stack">
             <div className="card">
               <div className="cardhead"><h3>Being received</h3></div>
-              {!d.pos.length ? <div className="empty">No open deliveries.</div> : <ul className="wt-list">{d.pos.map((p) => <li key={p.id}><div><b>{p.number}</b><small>{p.client}</small></div><span>{num(p.received)} of {num(p.expected)}</span><i><u style={{ width: `${Math.min(100, Math.round((p.received / p.expected) * 100))}%` }} /></i></li>)}</ul>}
+              {!d.pos.length ? <div className="empty">No open deliveries.</div> : <ul className="wt-list">{d.pos.map((p) => <li key={p.id}><div><b>{p.number}</b><small>{p.client}{here.has(p.id) && !p.received ? ' · Delivered, awaiting receival' : ''}</small></div><span>{num(p.received)} of {num(p.expected)}</span><i><u style={{ width: `${Math.min(100, Math.round((p.received / p.expected) * 100))}%` }} /></i></li>)}</ul>}
             </div>
             <div className="card" data-testid="wt-prep">
               <div className="cardhead"><h3>At the prep stations</h3></div>

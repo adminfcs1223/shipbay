@@ -3,6 +3,7 @@
 // they show on the warehouse's Today screen), and the brand's connection for sending orders in.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
+import { awaiting, AWAITING } from '../adminKit';
 
 const WMS_HOST = import.meta.env.VITE_WMS_URL || 'https://wmsshipbay.netlify.app';   // orders connector endpoint (the old WMS host)
 const num = (n) => Number(n || 0).toLocaleString('en-US');
@@ -25,7 +26,7 @@ export default function ClientWarehouse({ me, title, onChanged }) {
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled').eq('org_id', org).order('name'),
       supabase.from('wms_pallets').select('id, psku, status, item_no, item_name, cartons, units_per_carton, units_total, mixed, fba, cle, received_at, stored_at').eq('org_id', org).neq('status', 'void').order('received_at', { ascending: false }).limit(300),
       supabase.from('wms_pick_problems').select('id, line_id, order_id, kind, found, note, reported_at, resolved_at, resolved_how, order_lines(sku, name, qty)').eq('org_id', org).order('reported_at', { ascending: false }).limit(100),
-      supabase.from('inbound_shipments').select('id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, notes, created_at, approved_at').eq('org_id', org).order('created_at', { ascending: false }).limit(100),
+      supabase.from('inbound_shipments').select('id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, notes, created_at, approved_at, delivered_at').eq('org_id', org).order('created_at', { ascending: false }).limit(100),
       supabase.rpc('wms_org_connector', { p_org: org }),
     ]);
     const e = o.error || s.error || p.error || pr.error || i.error || c.error;
@@ -170,7 +171,7 @@ function Deliveries({ me, rows, reload, say }) {
       {rows.length === 0 ? <div className="empty">No deliveries booked.</div> : (
         <div className="tablewrap"><table className="ordertable">
           <thead><tr><th>Arrives</th><th>Reference</th><th>Carrier</th><th className="n">Pallets</th><th className="n">Cartons</th><th>Status</th>{me.isStaff && <th />}</tr></thead>
-          <tbody>{rows.map((r) => { const waiting = !r.approved_at && ['expected', 'in_transit'].includes(r.status); const st = waiting ? ['Waiting for ShipBay to confirm', 'warn'] : ST[r.status] || [r.status, 'muted']; return (
+          <tbody>{rows.map((r) => { const waiting = !r.approved_at && ['expected', 'in_transit'].includes(r.status); const st = waiting ? ['Waiting for ShipBay to confirm', 'warn'] : awaiting(r) ? AWAITING : ST[r.status] || [r.status, 'muted']; return (
             <tr key={r.id} className={['received', 'cancelled'].includes(r.status) ? 'muted' : ''}>
               <td><b>{day(r.expected_at)}</b></td><td>{r.reference || '—'}{r.notes ? <span className="sm"> · {r.notes}</span> : null}</td><td>{[r.carrier, r.tracking].filter(Boolean).join(' · ') || '—'}</td>
               <td className="n">{r.pallets ?? '—'}</td><td className="n">{r.cartons ?? '—'}</td><td><span className={`statuspill ${st[1]}`}>{st[0]}</span></td>

@@ -13,7 +13,7 @@ const PAGES = [['deliveries', 'Deliveries'], ['stock', 'Stock'], ['drops', 'Drop
 function status(d) {
   const got = d.lines.reduce((t, l) => t + (l.received || 0), 0);
   if (d.done) return ['Received', 'ok']; if (d.status === 'discrepancy') return ['Count is off', 'bad'];
-  return got > 0 ? ['Partially delivered', 'warn'] : ['On the way', 'muted'];
+  return got > 0 ? ['Partially delivered', 'warn'] : d.delivered_at ? ['Delivered, awaiting receival', 'navy'] : ['On the way', 'muted'];
 }
 
 export default function Station({ me, onSignOut }) {
