@@ -142,7 +142,7 @@ function Pack({ ctx }) {
               <button className="btn primary" style={{ alignSelf: 'flex-end' }} disabled={c.busy || !(Number(n[d.id]) > 0)} onClick={() => log(d)} data-testid={`log-${d.id}`}>Log batch</button></div>
             <table><thead><tr><th>Part</th><th className="n">On the shelves</th><th className="n">Covers</th></tr></thead><tbody>{d.parts.map((p) => { const cov = Math.floor(p.on_hand / p.per); return (
               <tr key={p.sku}><td><div className="strong">{p.name}</div><div className="muted small">{p.sku}</div></td><td className="n">{num(p.on_hand)}</td><td className="n"><span className={`pill ${cov >= left ? 'ok' : cov > 0 ? 'warn' : 'bad'}`}>{num(cov)} boxes</span></td></tr>); })}</tbody></table>
-            <div className="muted small">Unopened stock covers {num(can)} more boxes. Logging a batch records what shipped; stock goes down when a carton is scanned out at the prep station.</div>
+            <div className="muted small">Unopened stock covers {num(can)} more boxes. Logging a batch records what shipped; stock goes down when a carton is scanned out at a prep station.</div>
           </div>
         </div>); })}
     </div>

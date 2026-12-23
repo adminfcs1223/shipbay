@@ -50,8 +50,8 @@ export default function WarehouseToday() {
               {!d.pos.length ? <div className="empty">No open deliveries.</div> : <ul className="wt-list">{d.pos.map((p) => <li key={p.id}><div><b>{p.number}</b><small>{p.client}</small></div><span>{num(p.received)} of {num(p.expected)}</span><i><u style={{ width: `${Math.min(100, Math.round((p.received / p.expected) * 100))}%` }} /></i></li>)}</ul>}
             </div>
             <div className="card" data-testid="wt-prep">
-              <div className="cardhead"><h3>At Prep Station 1</h3></div>
-              {!(d.prep || []).length ? <div className="empty">Nothing at the prep station.</div> : <ul className="wt-list">{d.prep.map((p) => <li key={`${p.station}-${p.client}-${p.sku}`}><div><b>{p.name}</b><small>{[p.sku, p.client, p.station !== 'Prep Station 1' && p.station].filter(Boolean).join(' · ')}</small></div><span>{num(p.qty)}</span></li>)}</ul>}
+              <div className="cardhead"><h3>At the prep stations</h3></div>
+              {!(d.prep || []).length ? <div className="empty">Nothing at the prep stations.</div> : <ul className="wt-list">{d.prep.map((p) => <li key={`${p.station}-${p.client}-${p.sku}`}><div><b>{p.name}</b><small>{[p.station, p.sku, p.client].filter(Boolean).join(' · ')}</small></div><span>{num(p.qty)}</span></li>)}</ul>}
             </div>
             <div className="card">
               <div className="cardhead"><h3>Latest on the floor</h3></div>
