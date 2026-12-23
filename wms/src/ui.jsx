@@ -45,12 +45,14 @@ export function Modal({ title, children, foot, onClose, wide }) {
  *  on an iPad, which does not let a page move the cursor by itself: the letters are then added by hand. On a touch screen the on-screen
  *  keyboard stays away until Type is tapped, and Camera reads barcodes with the iPad itself. */
 export function ScanBox({ onScan, busy, placeholder, hint, disabled }) {
-  const ref = useRef(null); const last = useRef({ code: '', at: 0 }); const [typing, setTyping] = useState(false); const [cam, setCam] = useState(false);
+  const ref = useRef(null); const last = useRef({ code: '', at: 0 }); const [typing, setTyping] = useState(false); const [cam, setCam] = useState(false); const [line, setLine] = useState([]);
   const send = (code) => {
-    if (!code || busy || disabled) return;
+    if (!code || disabled) return;
     const now = Date.now(); if (code === last.current.code && now - last.current.at < 250) return; // a scanner firing twice on one pull
-    last.current = { code, at: now }; onScan(code);
+    last.current = { code, at: now }; if (busy || line.length) setLine((x) => [...x, code]); else onScan(code);
   };
+  // Scans made while the last one is saving wait their turn, so none is lost. A question on the screen is answered first.
+  useEffect(() => { if (busy || !line.length || document.querySelector('.modal')) return; const code = line[0]; setLine((x) => x.slice(1)); if (!disabled) onScan(code); });
   const take = () => { const code = ref.current.value.trim(); ref.current.value = ''; send(code); }; const now = useRef(take); now.current = take;
   useEffect(() => {
     const k = (e) => {
@@ -65,7 +67,7 @@ export function ScanBox({ onScan, busy, placeholder, hint, disabled }) {
     <div className="stack" style={{ gap: 10 }}>
       <form className={`scanbox${busy ? ' busy' : ''}`} onSubmit={(e) => { e.preventDefault(); take(); if (typing) setTyping(false); }}>
         <svg viewBox="0 0 24 24"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M18 6v12M20 6v12" /></svg>
-        <input ref={ref} data-testid="scan" placeholder={busy ? 'Working…' : placeholder} inputMode={TOUCH && !typing ? 'none' : 'text'} enterKeyHint="go" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck="false" disabled={disabled} />
+        <input ref={ref} data-testid="scan" placeholder={line.length ? `Saving… ${line.length} more waiting` : busy ? 'Saving…' : placeholder} inputMode={TOUCH && !typing ? 'none' : 'text'} enterKeyHint="go" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck="false" disabled={disabled} />
         {hint && !TOUCH && <span className="hint">{hint}</span>}
         {TOUCH && <button type="button" className={typing ? 'on' : ''} disabled={disabled} onClick={() => { setTyping(!typing); ref.current.inputMode = typing ? 'none' : 'text'; ref.current.blur(); ref.current.focus(); }} data-testid="scan-type">Type</button>}
         <button type="button" className={cam ? 'on' : ''} disabled={disabled} aria-pressed={cam} onClick={() => setCam(!cam)} data-testid="scan-cam">Camera</button>
@@ -95,13 +97,13 @@ export function useUnsaved(on) {
     return () => { window.__wmsUnsaved = false; window.removeEventListener('beforeunload', f); };
   }, [on]);
 }
-/** Nothing changes in ShipHero until this button is pressed (Derek, 2026-12-22). */
-export function SaveBar({ title, rows, busy, onSave, onRemove, onClear, warn }) {
+/** Scans save by themselves (Derek, 2026-12-23). This only shows when the connection dropped in the middle of a save. */
+export function RetryBar({ title, rows, busy, onSave }) {
   return (
     <div className="savebar" data-testid="savebar">
-      <div className="grow"><div className="t">{title}</div><div className="muted small">{warn || 'Not saved yet. Nothing has changed in ShipHero.'}</div>
-        {rows?.length > 0 && <ul>{rows.map((r, i) => <li key={r.key || i}><span>{r.text}</span>{onRemove && <button className="linkbtn" disabled={busy} onClick={() => onRemove(i)}>Remove</button>}</li>)}</ul>}</div>
-      <div className="row wrap">{onClear && <button className="btn" disabled={busy} onClick={onClear} data-testid="save-clear">Clear</button>}<button className="btn primary big" disabled={busy} onClick={onSave} data-testid="save-wms">{busy ? 'Saving…' : 'Save to WMS'}</button></div>
+      <div className="grow"><div className="t">{title}</div><div className="muted small">{'The connection dropped. Press Try again. It will not count twice.'}</div>
+        {rows?.length > 0 && <ul>{rows.map((r, i) => <li key={r.key || i}><span>{r.text}</span></li>)}</ul>}</div>
+      <div className="row wrap"><button className="btn primary big" disabled={busy} onClick={onSave} data-testid="save-wms">{busy ? 'Saving…' : 'Try again'}</button></div>
     </div>
   );
 }
@@ -173,7 +175,7 @@ export function NewProduct({ ctx, onClose, onDone }) {
   const [f, setF] = useState({ sku: '', name: '', barcode: '', qty: '' }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); setErr(''); try { await call('product_save', { account: ctx.client.id, sku: f.sku.trim(), name: f.name.trim(), cases: f.barcode.trim() && Number(f.qty) > 0 ? [{ barcode: f.barcode.trim(), qty: Number(f.qty) }] : undefined }); onDone(f.sku.trim()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   return (
-    <Modal title={`New product for ${ctx.client.name}`} onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.sku.trim() || !f.name.trim()} onClick={save} data-testid="np-save">Save to WMS</button></>}>
+    <Modal title={`New product for ${ctx.client.name}`} onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.sku.trim() || !f.name.trim()} onClick={save} data-testid="np-save">Save</button></>}>
       <label className="field">SKU<input value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} autoFocus data-testid="np-sku" /></label>
       <label className="field">Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} data-testid="np-name" /></label>
       <div className="grid2"><label className="field">Barcode on the carton (optional)<input value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} /></label><label className="field">How many per carton<input inputMode="numeric" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value.replace(/\D/g, '') })} /></label></div>

@@ -6,7 +6,7 @@ import { useStationLock, LockScreen } from './stationLock.jsx';
 import Floor from './Floor.jsx';
 import Receive from './Receive.jsx';
 import Carry from './Carry.jsx';
-import { num, when, ACTION, beep, Icon, ICONS, Modal, ScanBox, Flash, ShelfChip, LocPicker, useCommit, printLabels, NewProduct, SaveBar, saveList, useUnsaved, LabelSheet } from './ui.jsx';
+import { num, when, ACTION, beep, Icon, ICONS, Modal, ScanBox, Flash, ShelfChip, LocPicker, useCommit, printLabels, NewProduct, RetryBar, saveList, useUnsaved, LabelSheet } from './ui.jsx';
 import logo from './logo-horizontal.svg';
 
 /* ───────────────────────── Today ───────────────────────── */
@@ -79,31 +79,31 @@ function ScanOut({ ctx, mode }) {
   useUnsaved(list.length > 0);
   const bad = (title, text) => { beep(false); setFlash({ kind: 'bad', title, text }); };
   const add = (p, code, n, l) => {
-    if (out) { const have = (p.locations.find((x) => x.id === l.id)?.qty || 0) - list.filter((x) => x.sku === p.sku && x.shelf.id === l.id).reduce((t, x) => t + x.qty, 0); if (n > have) return bad(`${l.name} only has ${num(have)} more of ${p.name}`, 'For a part carton, type its count first.'); }
-    beep(true); setQty(''); setList((x) => [...x, { key: newKey(), sku: p.sku, code, qty: n, shelf: { id: l.id, name: l.name }, note: out ? why : undefined, text: `${num(n)} ${p.name} ${out ? 'off' : 'back onto'} ${l.name}${out ? `, ${why.toLowerCase()}` : ''}` }]);
-    setFlash({ kind: 'ok', big: `${out ? '−' : '+'}${num(n)}`, image: p.image || null, title: `${p.name} ${out ? 'off' : 'back onto'} ${l.name}`, text: 'Scan more, or press Save to WMS.' });
+    if (out) { const have = p.locations.find((x) => x.id === l.id)?.qty || 0; if (n > have) return bad(`${l.name} only has ${num(have)} of ${p.name}`, 'For a part carton, type its count first.'); }
+    const one = [{ key: newKey(), sku: p.sku, name: p.name, image: p.image || null, code, qty: n, shelf: { id: l.id, name: l.name }, note: out ? why : undefined, text: `${num(n)} ${p.name} ${out ? 'off' : 'back onto'} ${l.name}${out ? `, ${why.toLowerCase()}` : ''}` }];
+    setQty(''); setList(one); return save(one);
   };
   const onScan = async (code) => {
-    if (stuck) return bad('Press Save to WMS first', 'The last save did not finish.');
+    if (stuck) return bad('Press Try again first', 'The last save did not finish.');
     setBusy(true);
     try {
       const l = ctx.locations.find((x) => x.name.toLowerCase() === code.toLowerCase()); const r = l ? { kind: 'location', location: l } : await call('scan', { account: acct, code });
       if (r.kind === 'location') {
-        if (pick) { const w = pick; setPick(null); if (out && !w.list.some((x) => x.id === r.location.id)) return bad(`None of it is on ${r.location.name}`); return add(w.p, w.code, w.n, r.location); }
+        if (pick) { const w = pick; setPick(null); if (out && !w.list.some((x) => x.id === r.location.id)) return bad(`None of it is on ${r.location.name}`); return await add(w.p, w.code, w.n, r.location); }
         setShelf(r.location); beep(true); return setFlash({ kind: 'ok', title: `Shelf ${r.location.name}`, text: out ? 'Now scan the carton leaving stock.' : 'Now scan what is going back.' });
       }
       const p = r.product, n = Number(qty) || r.qty, here = p.locations.filter((x) => x.qty > 0);
       if (out && !here.length) return bad(`No ${p.name} in stock`, 'ShipHero shows none on any shelf.');
       const at = out ? (shelf ? here.find((x) => x.id === shelf.id) : here.length === 1 ? here[0] : null) : shelf || (here.length === 1 ? here[0] : null);
-      if (at) return add(p, code, n, at);
+      if (at) return await add(p, code, n, at);
       beep(true); setPick({ code, p, n, list: here.length ? here : ctx.locations, note: out && shelf ? `None of it is on ${shelf.name}.` : undefined });
     } catch (e) { bad(e.message, e.data?.unknown ? 'Set the carton code on the product in Products, then scan again.' : undefined); } finally { setBusy(false); }
   };
   const log = (done) => setRecent((x) => [...done.map(({ it, r }) => ({ id: r.log?.id, at: new Date().toISOString(), action: mode, sku: it.sku, qty: it.qty, location: it.shelf.name, ref: it.note, user_name: ctx.user, status: 'done' })).reverse(), ...x].slice(0, 20));
-  const save = async () => {
+  const save = async (items) => { // every scan saves by itself
     setBusy(true);
-    try { const done = await saveList(list, setList, (it) => call('quick', { account: acct, mode, code: it.sku, qty: it.qty, shelf: it.shelf, note: it.note, key: it.key })); setStuck(false); log(done); beep(true); setFlash({ kind: 'ok', big: num(done.reduce((t, x) => t + x.it.qty, 0)), title: `Saved to WMS`, text: `${num(done.length)} ${done.length === 1 ? 'scan' : 'scans'} ${out ? 'taken off stock' : 'put back'}` }); }
-    catch (e) { log(e.done || []); setStuck(!!e.data?.offline); bad(e.message, e.data?.offline ? 'Press Save to WMS again. It will not count twice.' : 'The rest is still waiting to be saved.'); } finally { setBusy(false); }
+    try { const done = await saveList(items, setList, (it) => call('quick', { account: acct, mode, code: it.sku, qty: it.qty, shelf: it.shelf, note: it.note, key: it.key })); setStuck(false); log(done); beep(true); const x = items[0]; setFlash({ kind: 'ok', big: `${out ? '−' : '+'}${num(x.qty)}`, image: x.image, title: `${x.name} ${out ? 'off' : 'back onto'} ${x.shelf.name}`, text: 'Saved.' }); }
+    catch (e) { log(e.done || []); const off = !!e.data?.offline; setStuck(off); if (!off) setList([]); bad(e.message, off ? 'Press Try again. It will not count twice.' : 'That scan was not saved. Scan it again.'); } finally { setBusy(false); }
   };
   const undo = async (id) => { try { await call('undo', { account: acct, log_id: id }); setRecent((x) => x.map((l) => (l.id === id ? { ...l, undone_at: new Date().toISOString() } : l))); setFlash({ kind: 'warn', title: 'Undone', text: 'Stock is back where it was.' }); } catch (e) { setFlash({ kind: 'bad', title: e.message }); } };
   return (
@@ -113,8 +113,9 @@ function ScanOut({ ctx, mode }) {
         <ShelfChip shelf={shelf} locations={ctx.locations} onPick={setShelf} />
       </div>
       <ScanBox onScan={onScan} busy={busy} disabled={out && !why} placeholder={out ? (why ? 'Scan the carton leaving stock' : 'Pick a reason first') : 'Scan what is going back'} hint="One scan is a whole carton" />
+      <div className="muted small">Every scan saves by itself. Made a mistake? Press Undo in the list below.</div>
       <div className="row wrap"><label className="field" style={{ width: 240 }}>Not a full carton? Type the count, then scan<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} placeholder="Full carton" data-testid="qty" /></label></div>
-      {list.length > 0 && <SaveBar title={`${num(list.length)} ${list.length === 1 ? 'scan' : 'scans'} to save`} rows={list} busy={busy} onSave={save} warn={stuck ? 'The connection dropped. Press Save to WMS again. It will not count twice.' : undefined} onRemove={stuck ? undefined : (i) => setList(list.filter((_, j) => j !== i))} />}
+      {stuck && <RetryBar title="1 scan to save" rows={list} busy={busy} onSave={() => save(list)} />}
       <Flash f={flash} />
       {recent.length > 0 && <div className="card"><div className="head"><h3>Saved this session</h3></div><LogTable rows={recent} onUndo={undo} /></div>}
       {pick && <LocPicker title={`${out ? 'Take' : 'Put'} ${num(pick.n)} ${pick.p.name} ${out ? 'off' : 'onto'} which shelf?`} note={pick.note} locations={pick.list} onPick={(l) => { const w = pick; setPick(null); add(w.p, w.code, w.n, l); }} onClose={() => setPick(null)} />}
@@ -201,12 +202,12 @@ function ProductCard({ ctx, sku, onClose }) {
               {c.barcode && Number(c.qty) > 0 && <button className="btn sm" onClick={() => printLabels(c.barcode.trim(), p.name.slice(0, 34), `${p.sku} · CARTON QTY ${c.qty}`, Number(labels) || 1)}>Print labels</button>}</div>)}
             <div className="row wrap">{ctx.can('products') && <button className="linkbtn" onClick={() => setCases([...cases, { barcode: '', qty: '' }])}>Add another carton size</button>}<span className="grow" />
               <label className="row small muted">Labels to print<input className="input" style={{ width: 80, height: 36 }} inputMode="numeric" value={labels} onChange={(e) => setLabels(e.target.value.replace(/\D/g, ''))} /></label>
-              {ctx.can('products') && <button className="btn primary sm" disabled={busy} onClick={saveCases} data-testid="save-cases">Save to WMS</button>}</div></div>
+              {ctx.can('products') && <button className="btn primary sm" disabled={busy} onClick={saveCases} data-testid="save-cases">Save</button>}</div></div>
           {ctx.can('move') && p.locations.length > 0 && <div><h3>Move stock</h3><div className="row wrap" style={{ marginTop: 8 }}>
             <select className="input" style={{ width: 190 }} value={mv.from} onChange={(e) => setMv({ ...mv, from: e.target.value })}>{p.locations.map((l) => <option key={l.id} value={l.id}>{l.name} ({num(l.qty)})</option>)}</select><span className="muted">to</span>
             <select className="input" style={{ width: 170 }} value={mv.to} onChange={(e) => setMv({ ...mv, to: e.target.value })} data-testid="move-to"><option value="">Shelf…</option>{ctx.locations.filter((l) => l.id !== mv.from).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
             <input className="input" style={{ width: 120 }} inputMode="numeric" placeholder="How many" value={mv.qty} onChange={(e) => setMv({ ...mv, qty: e.target.value.replace(/\D/g, '') })} data-testid="move-qty" />
-            <button className="btn sm" disabled={busy || !mv.to || !(Number(mv.qty) > 0)} onClick={move} data-testid="move-go">Save to WMS</button></div></div>}
+            <button className="btn sm" disabled={busy || !mv.to || !(Number(mv.qty) > 0)} onClick={move} data-testid="move-go">Save</button></div></div>}
         </>}
       </>}
     </Modal>
@@ -216,7 +217,7 @@ function NewKit({ ctx, onClose, onDone }) {
   const [f, setF] = useState({ sku: '', name: '' }); const [parts, setParts] = useState([{ sku: '', qty: '1' }, { sku: '', qty: '1' }]); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); setErr(''); try { await call('kit_save', { account: ctx.client.id, sku: f.sku.trim(), name: f.name.trim(), parts: parts.filter((p) => p.sku.trim()).map((p) => ({ sku: p.sku.trim(), qty: Number(p.qty) || 1 })) }); onDone(f.sku.trim()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   return (
-    <Modal title={`New kit for ${ctx.client.name}`} onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.sku.trim()} onClick={save}>Save to WMS</button></>}>
+    <Modal title={`New kit for ${ctx.client.name}`} onClose={onClose} foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !f.sku.trim()} onClick={save}>Save</button></>}>
       <div className="muted small">A kit is what one order line stands for: the SKU the order uses, and the parts that go in the box. To add parts to a kit that exists, enter its SKU.</div>
       <div className="grid2"><label className="field">Kit SKU<input value={f.sku} onChange={(e) => setF({ ...f, sku: e.target.value })} autoFocus /></label><label className="field">Name (new kits)<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label></div>
       {parts.map((p, i) => <div className="row" key={i}><input className="input grow" placeholder="Part SKU" value={p.sku} onChange={(e) => setParts(parts.map((x, j) => (j === i ? { ...x, sku: e.target.value } : x)))} /><input className="input" style={{ width: 110 }} inputMode="numeric" placeholder="Per box" value={p.qty} onChange={(e) => setParts(parts.map((x, j) => (j === i ? { ...x, qty: e.target.value.replace(/\D/g, '') } : x)))} /></div>)}

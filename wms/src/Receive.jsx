@@ -1,11 +1,11 @@
 // Guided receiving (Derek, 2026-12-22): type, damage check, products, units and labels, scan in, put away. Any step can be opened
 // while counting, and labels never hold up scanning. The count is saved after every scan, so another screen can carry on.
-// Stock changes when Save to WMS is pressed in the last step; when the last carton is away the receival is complete.
+// Stock changes when the location is scanned in the last step (it saves by itself); when the last carton is away the receival is complete.
 // One shipment can be pallets, mixed pallets and loose cartons together: every carton is counted under the one it came on.
 import { useCallback, useEffect, useState } from 'react';
 import { call, newKey } from './api.js';
 import ProductPhoto from './ProductPhoto.jsx';
-import { num, many, when, beep, Flash, ScanBox, Modal, LocPicker, NewProduct, useCommit, printLabels, SaveBar, useUnsaved } from './ui.jsx';
+import { num, many, when, beep, Flash, ScanBox, Modal, LocPicker, NewProduct, useCommit, printLabels, RetryBar, useUnsaved } from './ui.jsx';
 
 const KIND = { pallet: ['Pallet', 'One product on it'], mixed: ['Mixed pallet', 'More than one product'], loose: ['Loose cartons', 'Parcel or hand delivery'] };
 const came = (r) => [r.pallets > 0 && many(r.pallets, 'pallet'), r.mixed_pallets > 0 && many(r.mixed_pallets, 'mixed pallet'), r.loose && 'loose cartons'].filter(Boolean).join(' + ');
@@ -43,7 +43,7 @@ export default function Receive({ ctx, start }) {
           : <div className="empty">No open deliveries for {ctx.client.name}. A delivery booked on the dashboard shows here within about 5 minutes.</div>}
       </div>
       {past.length > 0 && <div className="card"><div className="head"><h3>Completed</h3></div><table><tbody>{past.map((x) => <tr key={x.id} className="click" onClick={() => setR(x)}><td className="strong">{x.number}</td><td>{came(x)}</td><td className="n">{many(x.cartons, 'carton')}, {num(x.units)} units</td><td className="n muted">{when(x.completed_at)}</td><td className="n">{x.problems.length ? <span className="pill bad">needs a look</span> : <span className="pill ok">complete</span>}</td></tr>)}</tbody></table></div>}
-      {closing && <Modal title={`Close ${closing.number}`} onClose={() => setClosing(null)} foot={<><button className="btn" onClick={() => setClosing(null)}>Not yet</button><button className="btn primary" disabled={busy} onClick={close}>Save to WMS</button></>}><div>{num(sum(closing)[0])} of {num(sum(closing)[1])} received. Close it only when the rest is not coming. {ctx.client.test ? '' : `${ctx.client.name} is emailed that it is received.`}</div></Modal>}
+      {closing && <Modal title={`Close ${closing.number}`} onClose={() => setClosing(null)} foot={<><button className="btn" onClick={() => setClosing(null)}>Not yet</button><button className="btn primary" disabled={busy} onClick={close}>Save</button></>}><div>{num(sum(closing)[0])} of {num(sum(closing)[1])} received. Close it only when the rest is not coming. {ctx.client.test ? '' : `${ctx.client.name} is emailed that it is received.`}</div></Modal>}
     </div>
   );
 }
@@ -149,7 +149,7 @@ function UnitStep({ r, on, busy, act, onDone }) {
         <label className="field" style={{ width: 110 }}>Labels<input inputMode="numeric" value={n[l.sku] ?? String(guess({ ...l, units: Number(u[l.sku]) }))} onChange={(e) => setN({ ...n, [l.sku]: digits(e.target.value) })} /></label>
         <button className="btn" style={{ alignSelf: 'flex-end' }} disabled={busy || !(Number(u[l.sku]) > 0)} onClick={() => print(l)} data-testid={`print-${l.sku}`}>Print labels</button></div>)}
       <div className="row wrap"><button className="btn primary big" disabled={busy} onClick={async () => { if (await keep()) onDone(); }} data-testid="units-next">Start scanning</button><span className="muted small">Labels are optional. Cartons with their own barcode scan too.</span></div>
-      {make && <Modal title="New carton barcode" onClose={() => setMake(null)} foot={<><button className="btn" onClick={() => setMake(null)}>Cancel</button><button className="btn primary" disabled={busy} onClick={() => print(make.l, true)} data-testid="label-save">Save to WMS</button></>}><div>There is no barcode yet for a carton of {num(make.x.units)} {make.x.name}. This saves <b>{make.x.will_make}</b> in ShipHero and then prints.</div></Modal>}
+      {make && <Modal title="New carton barcode" onClose={() => setMake(null)} foot={<><button className="btn" onClick={() => setMake(null)}>Cancel</button><button className="btn primary" disabled={busy} onClick={() => print(make.l, true)} data-testid="label-save">Save</button></>}><div>There is no barcode yet for a carton of {num(make.x.units)} {make.x.name}. This saves <b>{make.x.will_make}</b> in ShipHero and then prints.</div></Modal>}
     </div></div>);
 }
 
@@ -188,35 +188,35 @@ function CountStep({ ctx, r, on, c, act, setR, flash, setFlash, onPhoto, onCount
     {ask?.t === 'over' && <Modal title="More than expected" onClose={() => setAsk(null)} foot={<><button className="btn" onClick={() => setAsk(null)} data-testid="over-cancel">Do not count it</button><button className="btn primary" onClick={answer} data-testid="over-ok">Count it anyway</button></>}><div>This delivery expects <b>{num(ask.expected)}</b> of {ask.name} and already has <b>{num(ask.received)}</b>. This would make <b>{num(ask.received + ask.qty)}</b>.</div><div className="muted">If this carton was already scanned, do not count it.</div></Modal>}
     {ask?.t === 'units' && <Modal title="How many are in this carton?" onClose={() => setAsk(null)} foot={<><button className="btn" onClick={() => setAsk(null)}>Cancel</button><button className="btn primary" disabled={!(Number(v) > 0)} onClick={answer} data-testid="ask-ok">Save and count it</button></>}><label className="field">Units per carton<input inputMode="numeric" autoFocus value={v} onChange={(e) => setV(digits(e.target.value))} data-testid="ask-units" /></label></Modal>}
     {ask?.t === 'add' && <Modal title={`${ask.sku} is not on this receival`} onClose={() => setAsk(null)} foot={<><button className="btn" onClick={() => setAsk(null)}>Leave it out</button><button className="btn primary" onClick={answer} data-testid="ask-ok">Add it</button></>}><div>Add it if it is really in this shipment.</div></Modal>}
-    {ask?.t === 'new' && <Modal title="New barcode" onClose={() => setAsk(null)} foot={<><button className="btn" onClick={() => setAsk(null)}>Cancel</button><button className="btn primary" disabled={!pick || !(Number(v) > 0)} onClick={answer} data-testid="ask-ok">Save to WMS</button></>}><div className="muted">"{ask.code}" has not been scanned before. Say what it is once. It is saved in ShipHero, this carton is counted, and it works from then on.</div>
+    {ask?.t === 'new' && <Modal title="New barcode" onClose={() => setAsk(null)} foot={<><button className="btn" onClick={() => setAsk(null)}>Cancel</button><button className="btn primary" disabled={!pick || !(Number(v) > 0)} onClick={answer} data-testid="ask-ok">Save</button></>}><div className="muted">"{ask.code}" has not been scanned before. Say what it is once. It is saved in ShipHero, this carton is counted, and it works from then on.</div>
       <div className="locs">{on.map((l) => <button key={l.sku} className={`loc${pick === l.sku ? ' on' : ''}`} onClick={() => { setPick(l.sku); if (!v && l.units) setV(String(l.units)); }}>{l.name}<small>{l.sku}</small></button>)}</div><label className="field" style={{ width: 200 }}>Units in this carton<input inputMode="numeric" value={v} onChange={(e) => setV(digits(e.target.value))} data-testid="ask-units" /></label></Modal>}
     {end && <Modal title="Complete the count" onClose={() => setEnd(null)} foot={<><button className="btn" onClick={() => setEnd(null)}>Keep counting</button><button className="btn primary" disabled={end.final === null || c.busy} onClick={finish} data-testid="count-confirm">Complete count</button></>}>
       <div><b>{many(r.cartons, 'carton')}, {num(r.units)} units</b> counted.</div>
       {(less.length > 0 || more.length > 0) && <><div className="flash warn" style={{ padding: '12px 16px' }}><div>{[...less.map((l) => `${l.name}: ${num(l.expected - l.already - units(l))} short`), ...more.map((l) => `${l.name}: none counted`)].join(' · ')}</div></div>
         <div className="grid2"><button type="button" className={`choice${end.final === false ? ' on' : ''}`} onClick={() => setEnd({ ...end, final: false })} data-testid="more-coming"><b>More is coming</b><span>Keep the delivery open</span></button><button type="button" className={`choice${end.final ? ' on' : ''}`} onClick={() => setEnd({ ...end, final: true })} data-testid="all-here"><b>This is all of it</b><span>Close it short</span></button></div></>}
       {!ctx.client.test && <label className="row"><input type="checkbox" checked={end.bill} onChange={(e) => setEnd({ ...end, bill: e.target.checked })} style={{ width: 20, height: 20 }} /> Log the receiving charge for {ctx.client.name}</label>}
-      <div className="muted small">Next, scan the location it goes to and press Save to WMS. That finishes the receival{ctx.client.test ? '' : ` and emails ${ctx.client.name}`}.</div></Modal>}
+      <div className="muted small">Next, scan the location it goes to. That saves it, finishes the receival{ctx.client.test ? '' : ` and emails ${ctx.client.name}`}.</div></Modal>}
   </>);
 }
 
 function PutStep({ ctx, r, act, setR, flash, setFlash, onRecount }) {
   const acct = ctx.client.id; const [picks, setPicks] = useState({}); const [loc, setLoc] = useState(false); const [to, setTo] = useState(null); const [key, setKey] = useState(newKey); const [stuck, setStuck] = useState(false); const [looking, setLooking] = useState(false);
   const wait = r.counts.filter((x) => x.waiting > 0); const id = (x) => `${x.sku}|${x.qty}`; const name = (s) => r.lines.find((l) => same(l.sku, s))?.name || s; const n = Object.values(picks).reduce((t, x) => t + (Number(x) || 0), 0); const left = wait.reduce((t, x) => t + x.waiting, 0);
-  useUnsaved(!!to);
+  useUnsaved(stuck);
   const done = (x) => { setPicks({}); setTo(null); setKey(newKey()); setStuck(false); beep(true); setR(x.receival); setFlash({ kind: 'ok', big: num(x.put.units), title: `${many(x.put.cartons, 'carton')} at ${x.put.location}`, text: `${many(x.receival.waiting, 'carton')} left to put away` }); };
-  const put = (l) => { if (stuck) { beep(false); return setFlash({ kind: 'warn', title: 'Press Save to WMS first', text: 'The last save did not finish.' }); } beep(true); setTo(l); setFlash({ kind: 'ok', title: `To ${l.name}`, text: 'Press Save to WMS to put it into stock.' }); };
-  const save = async () => {
+  const put = (l) => { if (stuck) { beep(false); return setFlash({ kind: 'warn', title: 'Press Try again first', text: 'The last save did not finish.' }); } setTo(l); return save(l); };
+  const save = async (to) => {
     setLooking(true);
     try { done(await call('rcv_put', { account: acct, id: r.id, key, location_id: to.id, location: to.name, picks: n ? wait.filter((x) => Number(picks[id(x)]) > 0).map((x) => ({ sku: x.sku, qty: x.qty, cartons: Number(picks[id(x)]) })) : undefined })); }
-    catch (e) { beep(false); const off = !!e.data?.offline; setStuck(off); if (!off) { setKey(newKey()); act('rcv_get', {}, true); } setFlash({ kind: 'bad', title: e.message, text: off ? 'Press Save to WMS again. It will not count twice.' : undefined }); }
+    catch (e) { beep(false); const off = !!e.data?.offline; setStuck(off); if (!off) { setTo(null); setKey(newKey()); act('rcv_get', {}, true); } setFlash({ kind: 'bad', title: e.message, text: off ? 'Press Try again. It will not count twice.' : undefined }); }
     finally { setLooking(false); }
   };
   const onScan = async (code) => {
     const l = ctx.locations.find((x) => same(x.name, code)); if (l) return put(l);
-    if (to) { beep(false); return setFlash({ kind: 'warn', title: 'Save this one first', text: 'Press Save to WMS, then scan the next cartons.' }); }
+    if (stuck) { beep(false); return setFlash({ kind: 'warn', title: 'Press Try again first', text: 'The last save did not finish.' }); }
     setLooking(true);
     try {
-      const x = await call('scan', { account: acct, code }); if (x.kind === 'location') return put(x.location);
+      const x = await call('scan', { account: acct, code }); if (x.kind === 'location') return await put(x.location);
       const mine = wait.filter((y) => same(y.sku, x.product.sku)); const g = (x.kind === 'case' && mine.find((y) => y.qty === x.qty)) || (mine.length === 1 ? mine[0] : null);
       if (!g) { beep(false); return setFlash({ kind: 'bad', title: `No ${x.product.name} left to put away` }); }
       const k = (Number(picks[id(g)]) || 0) + 1; if (k > g.waiting) { beep(false); return setFlash({ kind: 'bad', title: `Only ${many(g.waiting, 'carton')} of ${x.product.name} left` }); }
@@ -224,9 +224,10 @@ function PutStep({ ctx, r, act, setR, flash, setFlash, onRecount }) {
     } catch (e) { beep(false); setFlash({ kind: 'bad', title: e.message }); } finally { setLooking(false); }
   };
   return (<>
-    <ScanBox onScan={onScan} busy={looking} placeholder={to ? 'Press Save to WMS' : n ? `Scan the location for ${many(n, 'carton')}` : left === 1 ? 'Scan the location it goes to' : `Scan the location for all ${num(left)} cartons`} />
-    {to && <SaveBar title={`${n ? many(n, 'carton') : left === 1 ? '1 carton' : `All ${num(left)} cartons`} to ${to.name}`} busy={looking} onSave={save} onClear={stuck ? undefined : () => { setTo(null); setFlash(null); }} warn={stuck ? 'The connection dropped. Press Save to WMS again. It will not count twice.' : !n || n === left ? `Saving finishes the receival${ctx.client.test ? '' : ` and emails ${ctx.client.name}`}.` : undefined} />}
-    <div className="row wrap between"><div className="row wrap"><button className="btn" disabled={looking || stuck} onClick={() => setLoc(true)} data-testid="put-pick">{to ? 'Change the location' : 'Pick the location'}</button>{n > 0 && !stuck && <button className="linkbtn" onClick={() => setPicks({})}>Clear picked cartons</button>}</div>{!r.put.length && !stuck && <button className="linkbtn" disabled={looking} onClick={onRecount} data-testid="recount">Back to counting</button>}</div>
+    <ScanBox onScan={onScan} busy={looking} placeholder={stuck ? 'Press Try again' : n ? `Scan the location for ${many(n, 'carton')}` : left === 1 ? 'Scan the location it goes to' : `Scan the location for all ${num(left)} cartons`} />
+    {stuck && to && <RetryBar title={`${n ? many(n, 'carton') : left === 1 ? '1 carton' : `All ${num(left)} cartons`} to ${to.name}`} busy={looking} onSave={() => save(to)} />}
+    {!stuck && <div className="muted small" data-testid="put-note">Scanning the location saves it.{!n || n === left ? ` That also finishes the receival${ctx.client.test ? '' : ` and emails ${ctx.client.name}`}.` : ''}</div>}
+    <div className="row wrap between"><div className="row wrap"><button className="btn" disabled={looking || stuck} onClick={() => setLoc(true)} data-testid="put-pick">Pick the location</button>{n > 0 && !stuck && <button className="linkbtn" onClick={() => setPicks({})}>Clear picked cartons</button>}</div>{!r.put.length && !stuck && <button className="linkbtn" disabled={looking} onClick={onRecount} data-testid="recount">Back to counting</button>}</div>
     <Flash f={flash} />
     <div className="card"><div className="head"><h3>To put away</h3><span className="muted small">Going to more than one location? Scan or type the cartons for each one first.</span></div>
       <table><thead><tr><th>Product</th><th className="n">Per carton</th><th className="n">Cartons left</th><th className="n">For this location</th></tr></thead><tbody>{wait.map((x) => <tr key={id(x)}><td><div className="strong">{name(x.sku)}</div><div className="muted small">{x.sku}</div></td><td className="n">{num(x.qty)}</td><td className="n strong">{num(x.waiting)}</td><td className="n"><input className="input" style={{ width: 90 }} inputMode="numeric" aria-label={`Cartons of ${name(x.sku)} for this location`} placeholder={n ? '0' : 'All'} disabled={stuck} value={picks[id(x)] || ''} onChange={(e) => setPicks({ ...picks, [id(x)]: digits(e.target.value) })} data-testid={`put-${x.sku}`} /></td></tr>)}</tbody></table></div>

@@ -34,7 +34,7 @@ export default function ProductPhoto({ ctx, receival, line, onClose, onSaved, on
   const foot = done ? <button className="btn primary" onClick={onClose}>Done</button>
     : view === 'have' ? <>{onRemove && <button className="btn" onClick={onRemove} data-testid="photo-remove">Not in this shipment</button>}<button className="btn" onClick={() => setView('camera')} data-testid="photo-again">Take a new photo</button><button className="btn primary" onClick={onClose} data-testid="photo-close">Done</button></>
       : view === 'camera' ? <>{onRemove && <button className="btn" onClick={onRemove} data-testid="photo-remove">Not in this shipment</button>}{other}<button className="btn" onClick={onClose} data-testid="photo-skip">Skip photo</button><button className="btn primary big" disabled={!ready} onClick={snap} data-testid="photo-snap">Take photo</button></>
-        : view === 'review' ? <><button className="btn" disabled={busy} onClick={() => { setPics(null); setView('camera'); }} data-testid="photo-retake">Retake</button><button className="btn primary big" disabled={busy} onClick={save} data-testid="photo-save">{busy ? 'Saving…' : 'Save to WMS'}</button></> : null;
+        : view === 'review' ? <><button className="btn" disabled={busy} onClick={() => { setPics(null); setView('camera'); }} data-testid="photo-retake">Retake</button><button className="btn primary big" disabled={busy} onClick={save} data-testid="photo-save">{busy ? 'Saving…' : 'Save'}</button></> : null;
   return (
     <Modal title={line.name} wide onClose={busy ? undefined : onClose} foot={foot}>
       <div className="muted small">{line.sku}</div>
