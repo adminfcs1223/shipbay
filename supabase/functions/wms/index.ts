@@ -5,6 +5,7 @@
 //          floor, drops, pack_log, product_save, kit_save, log, undo
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { forkSession, sessionOf } from './fork.ts';
+import { billingBoard } from './billing.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const admin = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -223,6 +224,12 @@ async function handle(req: Request): Promise<Response> {
   const need = () => { const a = acts.find((x) => x.id === b.account); if (!a) throw new Stop('Pick a client.'); return a; };
   switch (b.action) {
     case 'boot': return json({ ok: true, user: who.name, admin: who.admin, station: !!who.station, person: who.person || null, role: who.role || null, can: who.can || null, clients: acts.map(({ id, name, test }) => ({ id, name, test })) });
+    case 'billing': { // the dashboard's Admin, Billing. Admins only.
+      if (!who.admin) throw new Stop('Only shipbay admins can see billing.');
+      const live = acts.filter((a) => !a.test && a.org_id); const { data: orgs } = await admin.from('orgs').select('id, name, slug, status').order('name');
+      const linked = new Set(live.map((a) => a.org_id));
+      return json({ ok: true, at: new Date().toISOString(), clients: await billingBoard((q, v) => sh(q, v), live), not_linked: (orgs || []).filter((o: any) => !linked.has(o.id) && ['active', 'onboarding'].includes(o.status) && !/demo/i.test(o.slug || o.name)).map((o: any) => ({ id: o.id, name: o.name })) });
+    }
     case 'locations': return json({ ok: true, locations: await allLocations() });
     case 'floor': { const [locations, items] = await Promise.all([allLocations(), floor(acts)]); return json({ ok: true, locations, items, at: new Date().toISOString() }); }
     case 'products': {

@@ -5,13 +5,14 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../lib';
 import { ownerFn, getToken, setToken, ago } from './util';
 import AdminSettings from '../AdminSettings';
+import BillingBoard from './BillingBoard';
 import ClientSettings from '../ClientSettings';
 import Marketplaces from '../Marketplaces';
 import Careers from './Careers';
 
-const ADMIN_SECTIONS = [['staff', 'Staff & access'], ['clients', 'Client settings'], ['integrations', 'Integrations'], ['connections', 'Connections & keys'], ['careers', 'Careers']];
+const ADMIN_SECTIONS = [['staff', 'Staff & access'], ['billing', 'Billing'], ['clients', 'Client settings'], ['integrations', 'Integrations'], ['connections', 'Connections & keys'], ['careers', 'Careers']];
 
-export default function Owner({ me, go: nav, params }) {
+export default function Owner({ me, go: nav, params, openClient }) {
   const [status, setStatus] = useState(null);     // from action:status
   const [section, setSection] = useState(params?.section || 'staff');
   useEffect(() => { if (params?.section) setSection(params.section); }, [params?.section]);
@@ -45,6 +46,7 @@ export default function Owner({ me, go: nav, params }) {
       <>
           <div className="card ownertabs sub"><div className="tabs">{ADMIN_SECTIONS.map(([k, l]) => <button key={k} className={section === k ? 'on' : ''} onClick={() => setSection(k)}>{l}</button>)}</div></div>
           {section === 'staff' && <div className="embed"><AdminSettings me={me} /></div>}
+          {section === 'billing' && <BillingBoard openClient={openClient} />}
           {section === 'clients' && <div className="embed"><ClientSettings params={params} /></div>}
           {section === 'integrations' && <div className="embed"><Marketplaces /></div>}
           {section === 'connections' && <Settings status={status} refreshStatus={refresh} />}
