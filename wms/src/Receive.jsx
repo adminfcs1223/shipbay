@@ -4,6 +4,7 @@
 // One shipment can be pallets, mixed pallets and loose cartons together: every carton is counted under the one it came on.
 import { useCallback, useEffect, useState } from 'react';
 import { call, newKey } from './api.js';
+import ProductPhoto from './ProductPhoto.jsx';
 import { num, many, when, beep, Flash, ScanBox, Modal, LocPicker, NewProduct, useCommit, printLabels, SaveBar, useUnsaved } from './ui.jsx';
 
 const KIND = { pallet: ['Pallet', 'One product on it'], mixed: ['Mixed pallet', 'More than one product'], loose: ['Loose cartons', 'Parcel or hand delivery'] };
@@ -52,13 +53,13 @@ function Rail({ at, done = -1, onGo }) {
   return <div className="steps">{STEPS.map(([k, t], n) => <button key={k} type="button" className={`step${n === i ? ' on' : n <= done ? ' did' : ''}`} disabled={!onGo?.(k)} onClick={() => onGo(k)()} data-testid={`step-${k}`}><i>{n + 1}</i><span>{t}</span></button>)}</div>;
 }
 /** What this shipment should hold, at the top of every step. */
-function Expected({ lines, note, counts }) {
+function Expected({ lines, note, counts, onPick }) {
   const booked = lines.filter((l) => l.expected > 0); const counted = (l) => (counts || []).filter((x) => same(x.sku, l.sku)).reduce((t, x) => t + x.cartons * x.qty, 0); const [all, setAll] = useState(false); const [u, e] = booked.reduce(([a, b], l) => [a + l.already + counted(l), b + l.expected], [0, 0]);
   return (
     <div className="card" data-testid="expected"><div className="head"><h3>Expected in this shipment</h3><span className="muted small">{booked.length ? `${num(u)} of ${num(e)} units in` : ''}</span></div>
       {note && <div className="muted small" style={{ padding: '10px 20px 0' }}>{note}</div>}
       {!booked.length ? <div className="empty" style={{ padding: '18px 20px' }}>Nothing was booked for this one. It is counted as it comes.</div> : <table className="tight"><thead><tr><th>Product</th><th className="n">Expected</th><th className="n">Already in stock</th><th className="n">Counted now</th><th className="n">Still to come</th></tr></thead>
-        <tbody>{(all ? booked : booked.slice(0, 5)).map((l) => { const c = counted(l), left = l.expected - l.already - c; return <tr key={l.sku}><td><span className="strong">{l.name || l.sku}</span> <span className="muted small">{l.sku}</span></td><td className="n strong">{num(l.expected)}</td><td className="n">{num(l.already)}</td><td className="n">{num(c)}</td><td className="n">{left > 0 ? num(left) : left < 0 ? <span className="pill bad">{num(-left)} over</span> : <span className="pill ok">all in</span>}</td></tr>; })}</tbody></table>}
+        <tbody>{(all ? booked : booked.slice(0, 5)).map((l) => { const c = counted(l), left = l.expected - l.already - c; return <tr key={l.sku} className={onPick ? 'click' : ''} onClick={() => onPick?.(l.sku)}><td><span className="strong">{l.name || l.sku}</span> <span className="muted small">{l.sku}</span></td><td className="n strong">{num(l.expected)}</td><td className="n">{num(l.already)}</td><td className="n">{num(c)}</td><td className="n">{left > 0 ? num(left) : left < 0 ? <span className="pill bad">{num(-left)} over</span> : <span className="pill ok">all in</span>}</td></tr>; })}</tbody></table>}
       {booked.length > 5 && <button className="linkbtn" style={{ padding: '8px 20px 14px' }} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${num(booked.length)}`}</button>}
     </div>);
 }
@@ -75,7 +76,9 @@ function TypeStep({ r, busy, onDone }) {
 }
 
 function Receival({ ctx, first, onBack }) {
-  const acct = ctx.client.id; const [r, setR] = useState(first); const [step, setStep] = useState(first.status === 'counted' ? 'put' : first.step); const [flash, setFlash] = useState(null); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(null); const c = useCommit();
+  const acct = ctx.client.id; const [r, setR] = useState(first); const [step, setStep] = useState(first.status === 'counted' ? 'put' : first.step); const [flash, setFlash] = useState(null); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(null); const c = useCommit(); const [shot, setShot] = useState(null); // shot: the product whose popup is open
+  useEffect(() => { const t = setTimeout(() => import('./cutout.js').then((m) => m.warm()).catch(() => {}), 1500); return () => clearTimeout(t); }, []); // so the first photo does not wait for the download
+  const line = shot && r.lines.find((l) => same(l.sku, shot));
   const act = useCallback(async (action, p = {}, quiet) => { setBusy(true); try { const x = await call(action, { account: acct, id: first.id, ...p }); if (x.receival) setR(x.receival); if (!quiet) setFlash(null); return x; } catch (e) { beep(false); setFlash({ kind: 'bad', title: e.message }); if (e.data?.step) setStep(e.data.step); return null; } finally { setBusy(false); } }, [acct, first.id]);
   const save = async (p, next) => { const x = await act('rcv_save', { ...p, step: next }); if (x) setStep(next); };
   const counting = r.status === 'counting'; const on = r.lines.filter((l) => l.on);
@@ -87,15 +90,17 @@ function Receival({ ctx, first, onBack }) {
     <div className="stack">
       <div className="row wrap between"><div className="row wrap"><button className="btn sm" onClick={() => onBack()}>All deliveries</button><h2>{r.number || 'Not booked'}</h2><span className="pill muted">{came(r)}</span></div>
         {!r.put.length && <button className="linkbtn" onClick={() => setAsk({ t: 'cancel' })}>Cancel receival</button>}</div>
-      <Expected lines={r.lines} note={r.note} counts={r.counts} />
+      <Expected lines={r.lines} note={r.note} counts={r.counts} onPick={setShot} />
       <Rail at={step} done={reached} onGo={jump} />
       {step === 'type' && <TypeStep r={r} busy={busy} onDone={(type) => save(type, 'damage')} />}
       {step === 'damage' && <DamageStep r={r} busy={busy} onDone={(p) => save(p, 'skus')} />}
-      {step === 'skus' && <SkuStep ctx={ctx} r={r} busy={busy} act={act} onDone={() => save({}, 'units')} />}
+      {step === 'skus' && <SkuStep ctx={ctx} r={r} busy={busy} act={act} onPhoto={setShot} onDone={() => save({}, 'units')} />}
       {step === 'units' && <UnitStep r={r} on={on} busy={busy} act={act} onDone={() => save({}, 'count')} />}
-      {step === 'count' && <CountStep ctx={ctx} r={r} on={on} c={c} act={act} setR={setR} flash={flash} setFlash={setFlash} onCounted={() => setStep('put')} />}
+      {step === 'count' && <CountStep ctx={ctx} r={r} on={on} c={c} act={act} setR={setR} flash={flash} setFlash={setFlash} onPhoto={setShot} onCounted={() => setStep('put')} />}
       {step === 'put' && <PutStep ctx={ctx} r={r} act={act} setR={setR} flash={flash} setFlash={setFlash} onRecount={async () => { if (await act('rcv_recount')) setStep('count'); }} />}
       {!['count', 'put'].includes(step) && <Flash f={flash} />}
+      {line && <ProductPhoto key={line.sku} ctx={ctx} receival={r.id} line={line} onClose={() => setShot(null)} onSaved={(image) => setR((x) => ({ ...x, lines: x.lines.map((l) => (same(l.sku, line.sku) ? { ...l, image } : l)) }))}
+        onRemove={counting && line.on && step === 'skus' ? async () => { await act('rcv_save', { lines: [{ sku: line.sku, on: false }] }); setShot(null); } : undefined} />}
       {ask?.t === 'cancel' && <Modal title="Cancel this receival?" onClose={() => setAsk(null)} foot={<><button className="btn" onClick={() => setAsk(null)}>Keep it</button><button className="btn primary" disabled={busy} onClick={cancel}>Cancel receival</button></>}><div>{r.cartons ? `The ${many(r.cartons, 'carton')} counted so far will be dropped.` : 'Nothing has been counted yet.'} The delivery stays open.</div></Modal>}
     </div>
   );
@@ -112,17 +117,17 @@ function DamageStep({ r, busy, onDone }) {
     </div></div>);
 }
 
-function SkuStep({ ctx, r, busy, act, onDone }) {
+function SkuStep({ ctx, r, busy, act, onPhoto, onDone }) {
   const [all, setAll] = useState(null); const [q, setQ] = useState(''); const [make, setMake] = useState(false); const [adding, setAdding] = useState(!r.lines.length);
   useEffect(() => { if (adding && !all) call('products', { account: ctx.client.id }).then((x) => setAll(x.products)).catch(() => setAll([])); }, [adding, all, ctx.client.id]);
   const n = r.lines.filter((l) => l.on).length; const one = r.pallets === 1 && !r.mixed_pallets && !r.loose; // a single one-product pallet
-  const tap = (l) => act('rcv_save', { lines: one && !l.on ? r.lines.map((x) => ({ sku: x.sku, on: x.sku === l.sku })) : [{ sku: l.sku, on: !l.on }] });
-  const add = async (sku) => { const was = r.lines.filter((l) => l.on); const x = await act('rcv_save', { add_sku: sku }); if (x && one && was.length) await act('rcv_save', { lines: was.filter((l) => !same(l.sku, sku)).map((l) => ({ sku: l.sku, on: false })) }); setQ(''); };
+  const tap = async (l) => { if (l.on || await act('rcv_save', { lines: one ? r.lines.map((x) => ({ sku: x.sku, on: x.sku === l.sku })) : [{ sku: l.sku, on: true }] })) onPhoto(l.sku); };
+  const add = async (sku) => { const was = r.lines.filter((l) => l.on); const x = await act('rcv_save', { add_sku: sku }); if (x && one && was.length) await act('rcv_save', { lines: was.filter((l) => !same(l.sku, sku)).map((l) => ({ sku: l.sku, on: false })) }); setQ(''); if (x) onPhoto(x.receival.lines.find((l) => same(l.sku, sku))?.sku); };
   const found = (all || []).filter((p) => !r.lines.some((l) => l.on && same(l.sku, p.sku)) && `${p.sku} ${p.name}`.toLowerCase().includes(q.toLowerCase())).slice(0, 30);
   return (
     <div className="card"><div className="body stack">
-      <h3>{one ? 'Which product is on the pallet?' : 'Which products are here?'}</h3>
-      {r.lines.map((l) => <button key={l.sku} type="button" className={`choice wide${l.on ? ' on' : ''}`} aria-pressed={l.on} disabled={busy} onClick={() => tap(l)} data-testid={`sku-${l.sku}`}><Pic src={l.image} /><div className="grow"><b>{l.name}</b><span>{l.sku}</span></div><span className="n">{l.expected ? `${num(l.expected - l.already > 0 ? l.expected - l.already : 0)} still to come` : 'not booked'}</span></button>)}
+      <div><h3>{one ? 'Which product is on the pallet?' : 'Which products are here?'}</h3><div className="muted">Tap each one that came in. You can take its photo right away.</div></div>
+      {r.lines.map((l) => <button key={l.sku} type="button" className={`choice wide${l.on ? ' on' : ''}`} aria-pressed={l.on} disabled={busy} onClick={() => tap(l)} data-testid={`sku-${l.sku}`}><Pic src={l.image} /><div className="grow"><b>{l.on ? '✓ ' : ''}{l.name}</b><span>{l.sku}{l.image ? '' : ' · no photo yet'}</span></div><span className="n">{l.expected ? `${num(l.expected - l.already > 0 ? l.expected - l.already : 0)} still to come` : 'not booked'}</span></button>)}
       {adding ? <div className="stack"><div className="row"><input className="input grow" placeholder="Find a product by name or SKU" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sku-find" />{ctx.can('products') && <button className="btn" onClick={() => setMake(true)}>New product</button>}</div>
         <div className="locs" style={{ maxHeight: 260, overflow: 'auto' }}>{!all ? <span className="muted">Loading…</span> : found.map((p) => <button key={p.sku} className="loc" disabled={busy} onClick={() => add(p.sku)} data-testid={`add-${p.sku}`}>{p.name}<small>{p.sku}</small></button>)}</div></div>
         : <button className="linkbtn" style={{ justifySelf: 'start' }} onClick={() => setAdding(true)} data-testid="sku-more">Something else is here</button>}
@@ -148,7 +153,7 @@ function UnitStep({ r, on, busy, act, onDone }) {
     </div></div>);
 }
 
-function CountStep({ ctx, r, on, c, act, setR, flash, setFlash, onCounted }) {
+function CountStep({ ctx, r, on, c, act, setR, flash, setFlash, onPhoto, onCounted }) {
   const acct = ctx.client.id; const [qty, setQty] = useState(''); const [hand, setHand] = useState({}); const [ask, setAsk] = useState(null); const [v, setV] = useState(''); const [pick, setPick] = useState(''); const [end, setEnd] = useState(null); const [src, setSrc] = useState(r.sources.length === 1 ? r.sources[0] : r.last[0]?.source || ''); const source = r.sources.includes(src) ? src : r.sources.length === 1 ? r.sources[0] : '';
   const by = (l) => r.counts.filter((x) => same(x.sku, l.sku)); const cartons = (l) => by(l).reduce((t, x) => t + x.cartons, 0), units = (l) => by(l).reduce((t, x) => t + x.cartons * x.qty, 0);
   const good = (x) => { setR(x.receival); setQty(''); beep(true); const l = x.receival.lines.find((y) => same(y.sku, x.sku)); const got = x.receival.counts.filter((y) => same(y.sku, x.sku)).reduce((t, y) => t + y.cartons * y.qty, 0) + (l?.already || 0); setFlash({ kind: 'ok', big: `+${num(x.qty * x.cartons)}`, image: l?.image || null, title: l?.name || x.sku, text: `${many(x.cartons, 'carton')} · ${num(got)}${l?.expected ? ` of ${num(l.expected)}` : ''} counted` }); };
@@ -177,7 +182,7 @@ function CountStep({ ctx, r, on, c, act, setR, flash, setFlash, onCounted }) {
     {c.stuck && <div className="flash warn"><div className="grow"><div className="t">No connection</div><div className="muted">The last scan may not have gone through.</div></div><button className="btn primary" onClick={() => c.retry().then(good).catch((e) => setFlash({ kind: 'bad', title: e.message }))}>Try again</button></div>}
     <Flash f={flash} />
     <div className="card"><table><thead><tr><th>Product</th><th className="n">Per carton</th><th className="n">Cartons</th><th className="n">Units</th><th className="n">Expected</th><th className="n">No barcode? Add cartons by hand</th></tr></thead>
-      <tbody>{on.map((l) => <tr key={l.sku} data-testid={`count-${l.sku}`}><td><div className="row"><Pic src={l.image} /><div><div className="strong">{l.name}</div><div className="muted small">{l.sku}</div></div></div></td><td className="n">{by(l).length > 1 ? by(l).map((x) => num(x.qty)).join(', ') : l.units ? num(l.units) : '?'}</td><td className="n strong">{num(cartons(l))}</td><td className="n strong">{num(units(l))}</td><td className="n">{l.expected ? num(l.expected - l.already) : <span className="muted">not booked</span>}</td>
+      <tbody>{on.map((l) => <tr key={l.sku} data-testid={`count-${l.sku}`}><td><div className="row"><button type="button" className="picbtn" aria-label={`Photo of ${l.name}`} onClick={() => onPhoto(l.sku)}><Pic src={l.image} /></button><div><div className="strong">{l.name}</div><div className="muted small">{l.sku}</div></div></div></td><td className="n">{by(l).length > 1 ? by(l).map((x) => num(x.qty)).join(', ') : l.units ? num(l.units) : '?'}</td><td className="n strong">{num(cartons(l))}</td><td className="n strong">{num(units(l))}</td><td className="n">{l.expected ? num(l.expected - l.already) : <span className="muted">not booked</span>}</td>
         <td className="n"><div className="row" style={{ justifyContent: 'flex-end' }}><input className="input" style={{ width: 80 }} inputMode="numeric" aria-label={`Cartons of ${l.name}`} value={hand[l.sku] || ''} onChange={(e) => setHand({ ...hand, [l.sku]: digits(e.target.value) })} data-testid={`hand-${l.sku}`} /><button className="btn sm" disabled={c.busy || !source || !(Number(hand[l.sku]) > 0)} onClick={async () => { const k = Number(hand[l.sku]); setHand({ ...hand, [l.sku]: '' }); await send({ sku: l.sku, cartons: k, qty: qty || undefined }); }} data-testid={`hand-go-${l.sku}`}>Add</button></div></td></tr>)}</tbody></table></div>
     {r.last.length > 0 && <div className="card"><div className="head"><h3>Last cartons</h3></div><table><tbody>{r.last.map((x) => <tr key={x.id}><td className="muted">{when(x.at)}</td><td>{x.sku}</td><td className="muted">{KIND[x.source]?.[0]}</td><td className="n strong">{num(x.qty)}</td><td className="muted">{x.user_name}</td><td className="n"><button className="linkbtn" onClick={() => act('rcv_drop', { carton_id: x.id })}>Remove</button></td></tr>)}</tbody></table></div>}
     {ask?.t === 'over' && <Modal title="More than expected" onClose={() => setAsk(null)} foot={<><button className="btn" onClick={() => setAsk(null)} data-testid="over-cancel">Do not count it</button><button className="btn primary" onClick={answer} data-testid="over-ok">Count it anyway</button></>}><div>This delivery expects <b>{num(ask.expected)}</b> of {ask.name} and already has <b>{num(ask.received)}</b>. This would make <b>{num(ask.received + ask.qty)}</b>.</div><div className="muted">If this carton was already scanned, do not count it.</div></Modal>}

@@ -9,6 +9,7 @@ import { forkSession, sessionOf } from './fork.ts';
 import { billingBoard } from './billing.ts';
 import { todayBoard } from './today.ts';
 import { receiving } from './receiving.ts';
+import { photoFee, savePhoto } from './photo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const admin = createClient(SUPABASE_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -63,7 +64,7 @@ type Who = { id: string | null; name: string; admin: boolean; station?: boolean;
 // On a prep station the person whose PIN opened the screen is who did it, and their role says what they may do (station_roles, set
 // under Admin settings, Prep stations). Every other login may do everything here.
 const CAN_SAY: Record<string, string> = { receive: 'receive deliveries', scan: 'scan cartons out or put them back', pack: 'log packed boxes', move: 'move stock', close: 'close a delivery', products: 'change products, kits or carton codes' };
-const NEEDS: Record<string, string> = { receive: 'receive', scan_out: 'scan', put_back: 'scan', move: 'move', pack_log: 'pack', po_close: 'close', product_save: 'products', kit_save: 'products', codes_refresh: 'products', to_prep: 'pack', prep_out: 'pack' };
+const NEEDS: Record<string, string> = { receive: 'receive', scan_out: 'scan', put_back: 'scan', move: 'move', pack_log: 'pack', po_close: 'close', product_save: 'products', kit_save: 'products', codes_refresh: 'products', to_prep: 'pack', prep_out: 'pack', photo_save: 'receive' };
 const PREP = /^prep station \d+$/i;
 const allowed = (who: Who, perm: string) => !who.can || who.can.includes(perm);
 const mine = (who: Who, l: any) => (who.person ? l.person_id === who.person : !l.person_id && l.user_id === who.id);
@@ -228,7 +229,7 @@ async function handle(req: Request): Promise<Response> {
   const need = () => { const a = acts.find((x) => x.id === b.account); if (!a) throw new Stop('Pick a client.'); return a; };
   if (String(b.action).startsWith('rcv_')) return json(await receiving({ admin, who, a: need(), b, warehouse: WAREHOUSE, sh, product, poGet, poBump, invChange, run, posInt, norm, secret, stop: (m, x) => new Stop(m, x), canProducts: allowed(who, 'products') }));
   switch (b.action) {
-    case 'boot': return json({ ok: true, user: who.name, admin: who.admin, station: !!who.station, person: who.person || null, role: who.role || null, can: who.can || null, clients: acts.map(({ id, name, test }) => ({ id, name, test })) });
+    case 'boot': return json({ ok: true, user: who.name, admin: who.admin, station: !!who.station, person: who.person || null, role: who.role || null, can: who.can || null, clients: acts.map(({ id, name, test }) => { const f = photoFee(id, test); return { id, name, test, photo: who.station ? { on: f.on, why: f.why } : f }; }) });
     case 'billing': { // the dashboard's Admin, Billing. Admins only.
       if (!who.admin) throw new Stop('Only shipbay admins can see billing.');
       const live = acts.filter((a) => !a.test && a.org_id); const { data: orgs } = await admin.from('orgs').select('id, name, slug, status').order('name');
@@ -239,6 +240,7 @@ async function handle(req: Request): Promise<Response> {
       if (who.station) throw new Stop('Not on a prep station.');
       return json(await todayBoard((q, v) => sh(q, v), admin, acts.filter((x) => !x.test && x.org_id)));
     }
+    case 'photo_save': return json(await savePhoto({ admin, who, a: need(), b, warehouse: WAREHOUSE, sh, product, run, stop: (m) => new Stop(m) }));
     case 'locations': return json({ ok: true, locations: await allLocations() });
     case 'floor': { const [locations, items] = await Promise.all([allLocations(), floor(acts)]); return json({ ok: true, locations, items, at: new Date().toISOString() }); }
     case 'products': {

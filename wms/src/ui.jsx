@@ -1,6 +1,7 @@
 // Shared pieces of the floor screens: scan line, result banner, pickers, label printing.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
+import CamScan from './CamScan.jsx';
 import { call, newKey } from './api.js';
 
 export const num = (n) => Number(n || 0).toLocaleString('en-US');
@@ -9,7 +10,9 @@ export const when = (t) => new Date(t).toLocaleString('en-US', { month: 'short',
 export const many = (n, w) => `${num(n)} ${w}${Number(n) === 1 ? '' : 's'}`;
 export const ACTION = { receive: 'Received', scan_out: 'Scanned out', put_back: 'Put back', move: 'Moved', pack: 'Packed', po_close: 'Delivery closed' };
 
+export const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches; // an iPad or phone
 let audio;
+if (typeof window !== 'undefined') window.addEventListener('pointerdown', () => { try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch { /* no sound is fine */ } }); // an iPad only allows sound after a touch
 export function beep(ok) {
   try {
     audio ||= new (window.AudioContext || window.webkitAudioContext)();
@@ -38,25 +41,37 @@ export function Modal({ title, children, foot, onClose, wide }) {
   );
 }
 
-/** The scan line. A scanner types fast and ends with Enter; typing by hand works the same. Keys pressed with nothing focused land here. */
+/** The scan line. A scanner types fast and ends with Enter; typing by hand works the same. Keys pressed anywhere else land here, also
+ *  on an iPad, which does not let a page move the cursor by itself: the letters are then added by hand. On a touch screen the on-screen
+ *  keyboard stays away until Type is tapped, and Camera reads barcodes with the iPad itself. */
 export function ScanBox({ onScan, busy, placeholder, hint, disabled }) {
-  const ref = useRef(null); const last = useRef({ code: '', at: 0 });
-  useEffect(() => {
-    const k = (e) => { const t = e.target; if (t === ref.current || /INPUT|SELECT|TEXTAREA|BUTTON/.test(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key.length === 1) ref.current?.focus(); };
-    window.addEventListener('keydown', k); ref.current?.focus(); return () => window.removeEventListener('keydown', k);
-  }, []);
-  useEffect(() => { if (!busy && !disabled) ref.current?.focus(); }, [busy, disabled]);
-  const submit = (e) => {
-    e.preventDefault(); const code = ref.current.value.trim(); ref.current.value = ''; if (!code || busy || disabled) return;
+  const ref = useRef(null); const last = useRef({ code: '', at: 0 }); const [typing, setTyping] = useState(false); const [cam, setCam] = useState(false);
+  const send = (code) => {
+    if (!code || busy || disabled) return;
     const now = Date.now(); if (code === last.current.code && now - last.current.at < 250) return; // a scanner firing twice on one pull
     last.current = { code, at: now }; onScan(code);
   };
+  const take = () => { const code = ref.current.value.trim(); ref.current.value = ''; send(code); }; const now = useRef(take); now.current = take;
+  useEffect(() => {
+    const k = (e) => {
+      const t = e.target; if (t === ref.current || /INPUT|SELECT|TEXTAREA/.test(t.tagName) || e.ctrlKey || e.metaKey || e.altKey || !ref.current || ref.current.disabled) return;
+      if (e.key.length === 1 && !(t.tagName === 'BUTTON' && e.key === ' ')) { e.preventDefault(); ref.current.value += e.key; ref.current.focus(); }
+      else if (e.key === 'Enter' && ref.current.value) { e.preventDefault(); now.current(); }
+    };
+    window.addEventListener('keydown', k); ref.current?.focus(); return () => window.removeEventListener('keydown', k);
+  }, []);
+  useEffect(() => { if (!busy && !disabled) ref.current?.focus(); }, [busy, disabled]);
   return (
-    <form className={`scanbox${busy ? ' busy' : ''}`} onSubmit={submit}>
-      <svg viewBox="0 0 24 24"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M18 6v12M20 6v12" /></svg>
-      <input ref={ref} data-testid="scan" placeholder={busy ? 'Working…' : placeholder} autoComplete="off" autoCapitalize="off" spellCheck="false" disabled={disabled} />
-      {hint && <span className="hint">{hint}</span>}
-    </form>
+    <div className="stack" style={{ gap: 10 }}>
+      <form className={`scanbox${busy ? ' busy' : ''}`} onSubmit={(e) => { e.preventDefault(); take(); if (typing) setTyping(false); }}>
+        <svg viewBox="0 0 24 24"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M18 6v12M20 6v12" /></svg>
+        <input ref={ref} data-testid="scan" placeholder={busy ? 'Working…' : placeholder} inputMode={TOUCH && !typing ? 'none' : 'text'} enterKeyHint="go" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck="false" disabled={disabled} />
+        {hint && !TOUCH && <span className="hint">{hint}</span>}
+        {TOUCH && <button type="button" className={typing ? 'on' : ''} disabled={disabled} onClick={() => { setTyping(!typing); ref.current.inputMode = typing ? 'none' : 'text'; ref.current.blur(); ref.current.focus(); }} data-testid="scan-type">Type</button>}
+        <button type="button" className={cam ? 'on' : ''} disabled={disabled} aria-pressed={cam} onClick={() => setCam(!cam)} data-testid="scan-cam">Camera</button>
+      </form>
+      {cam && !disabled && <CamScan onCode={send} busy={busy} onClose={() => setCam(false)} />}
+    </div>
   );
 }
 
@@ -100,6 +115,16 @@ export async function saveList(items, setItems, send) {
   return done;
 }
 
+/** iPad: the labels as a PDF, to print from the share sheet or a label app. */
+export function LabelSheet() {
+  const [f, setF] = useState(undefined); const [url, setUrl] = useState('');
+  useEffect(() => { const h = (e) => { setF(e.detail); setUrl(e.detail ? URL.createObjectURL(e.detail) : ''); }; window.addEventListener('labels-ready', h); return () => window.removeEventListener('labels-ready', h); }, []);
+  if (f === undefined) return null; const close = () => { if (url) URL.revokeObjectURL(url); setF(undefined); }; const share = f && navigator.canShare?.({ files: [f] });
+  return (
+    <Modal title={f ? 'Labels ready' : 'Labels'} onClose={close} foot={<><button className="btn" onClick={close}>Close</button>{f && <a className="btn" href={url} target="_blank" rel="noopener" data-testid="labels-open">Open</a>}{share && <button className="btn primary" onClick={() => navigator.share({ files: [f] }).catch(() => {})} data-testid="labels-share">Print or share</button>}</>}>
+      <div>{f ? 'Print from the iPad, or send them to the computer with the label printer. Each label is 2.25 x 1.25 in.' : 'The labels could not be made. Check the connection and try again.'}</div></Modal>);
+}
+
 export function ShelfChip({ shelf, locations, onPick, need }) {
   const [open, setOpen] = useState(false);
   return (
@@ -135,6 +160,7 @@ export function useCommit() {
 }
 
 export function printLabels(code, title, sub, count) {
+  if (TOUCH) { import('./labels.js').then((m) => m.labelPdf(code, title, sub, count)).then((file) => window.dispatchEvent(new CustomEvent('labels-ready', { detail: file }))).catch(() => window.dispatchEvent(new CustomEvent('labels-ready', { detail: null }))); return; } // an iPad cannot print a part of a page: it gets a PDF
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   JsBarcode(svg, code, { format: 'CODE128', width: 2, height: 60, displayValue: false, margin: 0 });
   const bars = new XMLSerializer().serializeToString(svg).replace('<svg', '<svg preserveAspectRatio="none" style="width:1.95in;height:.5in"');

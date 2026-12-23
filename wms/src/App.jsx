@@ -6,7 +6,7 @@ import { useStationLock, LockScreen } from './stationLock.jsx';
 import Floor from './Floor.jsx';
 import Receive from './Receive.jsx';
 import Carry from './Carry.jsx';
-import { num, when, ACTION, beep, Icon, ICONS, Modal, ScanBox, Flash, ShelfChip, LocPicker, useCommit, printLabels, NewProduct, SaveBar, saveList, useUnsaved } from './ui.jsx';
+import { num, when, ACTION, beep, Icon, ICONS, Modal, ScanBox, Flash, ShelfChip, LocPicker, useCommit, printLabels, NewProduct, SaveBar, saveList, useUnsaved, LabelSheet } from './ui.jsx';
 import logo from './logo-horizontal.svg';
 
 /* ───────────────────────── Today ───────────────────────── */
@@ -277,13 +277,13 @@ export default function App() {
   const client = boot.clients.find((c) => c.id === clientId) || boot.clients.find((c) => !c.test) || boot.clients[0];
   if (!client) return <div className="signin"><div className="card"><h2>No client is connected to ShipHero yet</h2></div></div>;
   const can = (p) => !boot.can || boot.can.includes(p);
-  const ctx = { client, user: boot.user, locations, can };
+  const ctx = { client, user: boot.user, station: !!boot.station, locations, can };
   const stale = who?.station && lk.open && (boot.person || 'shared') !== opener;   // the last person's screen, until the new one is read
   if (stale) return <div className="signin"><div className="muted">Opening the warehouse…</div></div>;
   const NEED = { receive: 'receive', out: 'scan', pack: 'pack' }; const shown = PAGES.filter(([k]) => !NEED[k] || can(NEED[k]) || (k === 'out' && can('move'))); const at = shown.some(([k]) => k === page) ? page : 'today';
   const Page = { today: Today, floor: Floor, receive: Receive, out: MoveOut, pack: Pack, products: Products, activity: Activity }[at];
   return (
-    <>{lockUp}{leave && !lockUp && <Modal title="Not saved yet" onClose={() => setLeave(null)} foot={<><button className="btn" onClick={() => { const f = leave; setLeave(null); window.__wmsUnsaved = false; f(); }} data-testid="leave-drop">Leave without saving</button><button className="btn primary" onClick={() => setLeave(null)} data-testid="leave-stay">Go back and save</button></>}><div>You scanned something that is not in ShipHero yet. Press Save to WMS before you leave, or it is lost.</div></Modal>}<div className="shell" inert={lockUp ? true : undefined} style={lockUp ? { visibility: 'hidden' } : undefined}>
+    <>{lockUp}{!lockUp && <LabelSheet />}{leave && !lockUp && <Modal title="Not saved yet" onClose={() => setLeave(null)} foot={<><button className="btn" onClick={() => { const f = leave; setLeave(null); window.__wmsUnsaved = false; f(); }} data-testid="leave-drop">Leave without saving</button><button className="btn primary" onClick={() => setLeave(null)} data-testid="leave-stay">Go back and save</button></>}><div>You scanned something that is not in ShipHero yet. Press Save to WMS before you leave, or it is lost.</div></Modal>}<div className="shell" inert={lockUp ? true : undefined} style={lockUp ? { visibility: 'hidden' } : undefined}>
       <aside className="rail">
         <img className="logo" src={logo} alt="ShipBay" />
         <div className="label">Client</div>
