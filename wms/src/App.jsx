@@ -135,7 +135,7 @@ function Pack({ ctx }) {
   const undo = async (id) => { try { await call('undo', { account: acct, log_id: id }); const r = await call('drops', { account: acct }); setDrops(r.drops); setMsg({ kind: 'warn', title: 'Batch taken back' }); } catch (e) { setMsg({ kind: 'bad', title: e.message }); } };
   return (
     <div className="stack">
-      <Carry ctx={ctx} prep />
+      <Carry ctx={ctx} prep drops={drops} />
       <h2 style={{ marginTop: 12 }}>Boxes packed</h2>
       <Flash f={msg} onUndo={undo} />
       {!drops && <div className="card"><div className="empty">Loading…</div></div>}
@@ -150,7 +150,7 @@ function Pack({ ctx }) {
               <button className="btn primary" style={{ alignSelf: 'flex-end' }} disabled={c.busy || !(Number(n[d.id]) > 0)} onClick={() => log(d)} data-testid={`log-${d.id}`}>Log batch</button></div>
             <table><thead><tr><th>Part</th><th className="n">On the shelves</th><th className="n">Covers</th></tr></thead><tbody>{d.parts.map((p) => { const cov = Math.floor(p.on_hand / p.per); return (
               <tr key={p.sku}><td><div className="strong">{p.name}</div><div className="muted small">{p.sku}</div></td><td className="n">{num(p.on_hand)}</td><td className="n"><span className={`pill ${cov >= left ? 'ok' : cov > 0 ? 'warn' : 'bad'}`}>{num(cov)} boxes</span></td></tr>); })}</tbody></table>
-            <div className="muted small">Unopened stock covers {num(can)} more boxes. Logging a batch records what shipped; stock goes down when a carton is scanned out at a prep station.</div>
+            <div className="muted small">Unopened stock covers {num(can)} more boxes. Logging a batch records what shipped; stock goes down when a carton at a prep station is marked assembled or scanned out.</div>
           </div>
         </div>); })}
     </div>
