@@ -4,11 +4,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
 import Drops, { useDropsEnabled } from './Drops';
-import { num, day, dayLong, Glyph, Steps, orderDone, orderPill, orderUnits, isOpen, Modal, CountUp, isTransfer, transferPill, useDeliveries } from '../clientKit';
+import { num, day, dayLong, Glyph, Steps, orderDone, orderPill, orderUnits, isOpen, Modal, CountUp, isTransfer, transferPill, useDeliveries, OrderRow, orderTitle } from '../clientKit';
 
 const TABS = [['all', 'All'], ['open', 'In progress'], ['shipped', 'Shipped'], ['hold', 'On hold']];
 const BURST = Array.from({ length: 18 }, (_, i) => { const a = (i / 18) * Math.PI * 2; const r = 90 + (i % 3) * 34; return { x: Math.round(Math.cos(a) * r), y: Math.round(Math.sin(a) * r), r: (i * 47) % 360, c: i % 4 }; });
-const kindOf = (o) => (isTransfer(o) ? 'Transfer' : o.source === 'bulk' ? 'Bulk order' : o.marketplace || (o.channel === 'veeqo' ? 'Veeqo' : o.channel === 'manual' ? 'Manual order' : 'Online order'));
 
 export default function ClientOrdersNew({ me }) {
   const org = me?.org_id;
@@ -34,8 +33,11 @@ export default function ClientOrdersNew({ me }) {
   if (!org) return <div className="card"><div className="empty">This login is not attached to a brand.</div></div>;
   const all = rows || []; const transfers = all.filter(isTransfer); const open = all.filter((o) => isOpen(o) && !isTransfer(o)); const hold = all.filter((o) => ['on_hold', 'backordered'].includes(o.status));
   const count = { all: all.length, open: open.length, shipped: shipped.length, hold: hold.length, transfers: transfers.length };
-  const tabs = transfers.length ? [...TABS, ['transfers', 'Transfers']] : TABS;
+  const tabs = [...TABS, ['transfers', 'Transfers']].filter(([k]) => k === 'all' || k === tab || count[k] > 0);
   const list = tab === 'open' ? open : tab === 'shipped' ? shipped : tab === 'hold' ? hold : tab === 'transfers' ? transfers : all;
+  // Everything at once reads as two groups: what is open first, then what has gone.
+  const gone = (o) => ['shipped', 'cancelled'].includes(o.status);
+  const groups = (tab === 'all' ? [['Open', list.filter((o) => !gone(o))], ['Finished', list.filter(gone)]] : [['', list]]).filter(([, g]) => g.length);
   const pillOf = (o) => (isTransfer(o) ? transferPill(o, ship[o.id]) : orderPill(o));
   const doneAt = (o) => (isTransfer(o) && ship[o.id]?.delivered_at) || o.shipped_at;
   const heroLines = (hero && lines[hero.id]) || []; const heroUnits = hero ? orderUnits(hero) : 0;
@@ -63,7 +65,7 @@ export default function ClientOrdersNew({ me }) {
           <div>
             <div className="top">
               <div className="cv-badge">{Glyph.check}</div>
-              <div><div className="cv-kicker">Shipped{hero.shipped_at ? ` ${dayLong(hero.shipped_at)}` : ''}</div><h2>{hero.order_number}</h2></div>
+              <div><div className="cv-kicker">Shipped{hero.shipped_at ? ` ${dayLong(hero.shipped_at)}` : ''}</div><h2>{orderTitle(hero)}</h2></div>
             </div>
             <b className="cv-count"><CountUp to={heroUnits} /></b>
             <div className="cv-unit">units shipped</div>
@@ -81,33 +83,31 @@ export default function ClientOrdersNew({ me }) {
         </div>)}
 
       <div className="card" style={{ marginTop: 16 }}>
-        <div className="cardhead">
+        <div className="cardhead cv-flush">
           <div className="cv-seg" role="group" aria-label="Which orders">{tabs.map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>{l}<i>{num(count[k])}</i></button>)}</div>
         </div>
         {rows === null ? <div className="empty">Loading…</div> : list.length === 0 ? <div className="empty">{tab === 'all' ? 'No orders yet.' : 'Nothing here right now.'}</div> : (
-          <div className="cv-olist">{list.map((o) => { const p = pillOf(o); return (
-            <button key={o.id} className={`cv-orow${o.status === 'shipped' ? ' shipped' : ''}`} onClick={() => setSel(o.id)}>
-              <span className="who"><b>{o.order_number}</b><small>{kindOf(o)} · {day(doneAt(o) || o.placed_at)}</small></span>
-              <span className="what">{num(o.line_count)} {Number(o.line_count) === 1 ? 'product' : 'products'}</span>
-              <Steps done={orderDone(o)} mini />
-              <span className="u"><b>{num(orderUnits(o))}</b><small>units</small></span>
-              <span className="st"><span className={`statuspill ${p[1]}`}>{p[0]}</span></span>
-            </button>); })}
+          <div className="cv-olist">{groups.map(([label, group]) => (
+            <section key={label || tab}>
+              {label && <h3 className="cv-ogroup">{label}</h3>}
+              {group.map((o) => <OrderRow key={o.id} o={o} s={ship[o.id]} onClick={() => setSel(o.id)} />)}
+            </section>))}
           </div>)}
       </div>
 
       {picked && (
         <Modal onClose={() => setSel(null)} wide>
           <div className="cv-kicker" style={{ color: picked.status === 'shipped' ? undefined : 'var(--muted)' }}>{pillOf(picked)[0]}{doneAt(picked) ? ` ${dayLong(doneAt(picked))}` : ''}</div>
-          <h3>{picked.order_number}</h3>
+          <h3>{orderTitle(picked)}</h3>{orderTitle(picked) !== picked.order_number && <p className="cv-code">{picked.order_number}</p>}
           <div style={{ margin: '18px 0 6px' }}><Steps done={orderDone(picked)} /></div>
           <div className="cv-facts">
             <div><b>{num(orderUnits(picked))}</b><small>Units</small></div>
             <div><b>{num(picked.line_count)}</b><small>Products</small></div>
-            {isTransfer(picked)
-              ? <><div><b>{day(picked.shipped_at) || '—'}</b><small>Left ShipBay</small></div><div><b>{day(ship[picked.id]?.delivered_at) || '—'}</b><small>Delivered</small></div><div><b>{picked.carrier || '—'}</b><small>Carrier</small></div></>
-              : <div><b>{day(picked.placed_at) || '—'}</b><small>Came in</small></div>}
-            <div><b>{picked.tracking ? (picked.tracking_url ? <a href={picked.tracking_url} target="_blank" rel="noreferrer">{picked.tracking}</a> : picked.tracking) : '—'}</b><small>Tracking</small></div>
+            {!isTransfer(picked) && <div><b>{day(picked.placed_at) || '—'}</b><small>Came in</small></div>}
+            {isTransfer(picked) && picked.shipped_at && <div><b>{day(picked.shipped_at)}</b><small>Left ShipBay</small></div>}
+            {isTransfer(picked) && ship[picked.id]?.delivered_at && <div><b>{day(ship[picked.id].delivered_at)}</b><small>Delivered</small></div>}
+            {isTransfer(picked) && picked.carrier && <div><b>{picked.carrier}</b><small>Carrier</small></div>}
+            {picked.tracking && <div><b>{picked.tracking_url ? <a href={picked.tracking_url} target="_blank" rel="noreferrer">{picked.tracking}</a> : picked.tracking}</b><small>Tracking</small></div>}
           </div>
           {!lines[picked.id] ? <div className="empty">Loading…</div> : (
             <div className="tablewrap" style={{ marginTop: 14 }}><table className="ordertable cv-table">

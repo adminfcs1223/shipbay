@@ -2,7 +2,7 @@
 // things a client adds here (a shipment on its way to us, or a purchase order). Read from the same rows the floor works on.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib';
-import { num, day, dayLong, Pic, usePics, joinStock, splitStock, stockTotals, unitWord, orderPill, orderUnits, isOpen, Steps, orderDone, Modal, isTransfer, transferPill, useDeliveries, teamRows, useAccuracy } from '../clientKit';
+import { num, day, dayLong, Pic, usePics, joinStock, splitStock, stockTotals, unitWord, orderUnits, isOpen, OrderRow, Modal, isTransfer, transferPill, useDeliveries, teamRows, useAccuracy } from '../clientKit';
 import { pct, ACCURACY_AUDIT } from '../accuracy';
 import { ToConfirm, isWaiting, awaiting, AWAITING } from '../adminKit';
 
@@ -17,7 +17,7 @@ export default function ClientDash({ me, go }) {
     if (!org) return;
     const [o, q, lv, sk, inb, mv, pr, rt] = await Promise.all([
       supabase.from('orgs').select('id, name, status, contact_name, sales_rep, sales_rep_email, ops_manager, warehouse_manager').eq('id', org).maybeSingle(),
-      supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, line_count, units, units_verified, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
+      supabase.from('v_orders_queue').select('id, order_number, status, source, channel, placed_at, shipped_at, ship_by, line_count, units, units_verified, tracking, carrier, tracking_url').eq('org_id', org).order('placed_at', { ascending: false }).limit(1000),
       supabase.from('inventory_levels').select('sku_id, sku, name, on_hand, reserved, active, assembled, low_stock_threshold').eq('org_id', org),
       supabase.from('skus').select('id, image_url, units_per_case, kind, is_kit').eq('org_id', org),
       supabase.from('inbound_shipments').select(`id, reference, status, carrier, tracking, expected_at, received_at, pallets, cartons, approved_at, delivered_at, created_at, inbound_lines(qty_expected, qty_received${me.admin ? ', skus(sku, name)' : ''})${me.admin ? ', org_id, notes, created_by' : ''}`).eq('org_id', org).order('expected_at', { ascending: false }).limit(100),
@@ -109,16 +109,9 @@ export default function ClientDash({ me, go }) {
           </div>
 
           <div className="card">
-            <div className="cardhead"><h3>Recent orders</h3><button className="cv-link" onClick={() => go('corders')}>All orders</button></div>
+            <div className="cardhead cv-flush"><h3>Recent orders</h3><button className="cv-link" onClick={() => go('corders')}>All orders</button></div>
             {orders.length === 0 ? <div className="empty">No orders yet.</div> : (
-              <div className="cv-olist">{orders.slice(0, 5).map((o) => { const p = orderPill(o); return (
-                <button key={o.id} className={`cv-orow${o.status === 'shipped' ? ' shipped' : ''}`} onClick={() => go('corders')}>
-                  <span className="who"><b>{o.order_number}</b><small>{day(o.shipped_at || o.placed_at)}</small></span>
-                  <span className="what">{num(o.line_count)} {Number(o.line_count) === 1 ? 'product' : 'products'}</span>
-                  <Steps done={orderDone(o)} mini />
-                  <span className="u"><b>{num(orderUnits(o))}</b><small>units</small></span>
-                  <span className="st"><span className={`statuspill ${p[1]}`}>{p[0]}</span></span>
-                </button>); })}
+              <div className="cv-olist">{[...open, ...orders.filter((o) => !isOpen(o))].slice(0, 5).map((o) => <OrderRow key={o.id} o={o} onClick={() => go('corders')} />)}
               </div>)}
           </div>
 

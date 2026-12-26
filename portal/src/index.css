@@ -1406,7 +1406,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--orange); }
 /* ======================================================================
    v3.1 — heavy. (Derek, 02:31) Full-width, bigger type, fewer words.
    ====================================================================== */
-.app { grid-template-columns: 264px minmax(0, 1fr); }
+@media (min-width: 901px) { .app { grid-template-columns: 264px minmax(0, 1fr); } }
 .content { max-width: none; padding: 34px clamp(32px, 3.2vw, 64px) 72px; }
 .sidenav { padding: 26px 18px 20px; }
 .sidenav .logo img { height: 34px; }
@@ -1770,21 +1770,22 @@ table.cv-table a { color: var(--orange-deep); font-weight: 600; }
 /* order rows and the four steps */
 /* Each row fits the card it is in, whatever the window width: columns drop out as the card narrows (see the @container rules). */
 .cv-olist { display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size; }
-.cv-orow { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, .7fr) 104px 110px 156px; align-items: center; gap: 16px; padding: 15px 20px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background .2s; }
+.cv-orow { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 104px 110px 172px; align-items: center; gap: 16px; padding: 15px 20px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background .2s; }
 .cv-orow:last-child { border-bottom: 0; border-radius: 0 0 17px 17px; }
 .cv-orow:hover { background: var(--bg); }
 /* shipped marker: a short rounded bar inside the row, clear of the card's corners (an edge stripe bent round the last row's corner) */
-.cv-orow.shipped { position: relative; }
-.cv-orow.shipped::before { content: ''; position: absolute; left: 8px; top: 14px; bottom: 14px; width: 4px; border-radius: 99px; background: var(--green); }
+.cv-orow.is-shipped { position: relative; } /* not `shipped`: that is the Pack & Ship panel's box */
+.cv-orow.is-shipped::before { content: ''; position: absolute; left: 8px; top: 14px; bottom: 14px; width: 4px; border-radius: 99px; background: var(--green); }
 .cv-orow .who { display: grid; gap: 2px; min-width: 0; } .cv-orow .who b { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-orow small { font-size: 12.5px; color: var(--muted); font-weight: 500; }
 .cv-orow > * { min-width: 0; }
-.cv-orow .what { font-size: 13.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-orow .u { display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; } .cv-orow .u b { font-size: 20px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .cv-orow .st { text-align: right; }
-@container (max-width: 760px) { .cv-orow { grid-template-columns: minmax(0, 1fr) 104px 110px 156px; } .cv-orow .what { display: none; } }
+.cv-ogroup { margin: 0; padding: 18px 20px 6px; font-size: 13px; font-weight: 700; color: var(--muted); } .cv-olist section + section { border-top: 1px solid var(--line); } .cv-olist section:not(:last-child) .cv-orow:last-child { border-radius: 0; }
+.card .cardhead.cv-flush { margin-bottom: 0; }
+.cv-code { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 @container (max-width: 600px) { .cv-orow { grid-template-columns: minmax(0, 1fr) auto; } .cv-orow .cv-steps { display: none; } .cv-orow .st { grid-column: 1 / -1; text-align: left; } }
-@supports not (container-type: inline-size) { @media (max-width: 1100px) { .cv-orow { grid-template-columns: minmax(0, 1fr) auto; } .cv-orow .what, .cv-orow .cv-steps { display: none; } .cv-orow .st { grid-column: 1 / -1; text-align: left; } } }
+@supports not (container-type: inline-size) { @media (max-width: 1100px) { .cv-orow { grid-template-columns: minmax(0, 1fr) auto; } .cv-orow .cv-steps { display: none; } .cv-orow .st { grid-column: 1 / -1; text-align: left; } } }
 .cv-steps { list-style: none; margin: 0; padding: 0; display: flex; }
 .cv-steps li { flex: 1; position: relative; display: grid; justify-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted-2); }
 .cv-steps li::before { content: ''; position: absolute; top: 12px; right: 50%; width: 100%; height: 4px; background: var(--line-2); }
