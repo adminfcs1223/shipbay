@@ -9,7 +9,6 @@ import ClientWarehouse from './pages/ClientWarehouse';
 import ClientDash from './pages/ClientDash';
 import ClientOrdersNew from './pages/ClientOrdersNew';
 import ClientProductsNew from './pages/ClientProductsNew';
-import ClientWarehouseNew from './pages/ClientWarehouseNew';
 import ClientFreight from './pages/ClientFreight';
 import ClientReturns from './pages/ClientReturns';
 import ClientAccuracy from './pages/ClientAccuracy';
@@ -263,7 +262,6 @@ const ADMIN_CLIENT_NAV = [
   { key: 'home', label: 'Overview', icon: Ico.home, page: ClientDash },
   { key: 'corders', label: 'Orders', icon: Ico.orders, page: ClientOrdersNew },
   { key: 'products', label: 'Products', icon: Ico.skus, page: ClientProductsNew },
-  { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: ClientWarehouseNew },
   { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight },
   { key: 'returns', label: 'Returns', icon: Ico.receiving, page: ClientReturns },
   { key: 'accuracy', label: 'Accuracy', icon: Ico.compliance, page: ClientAccuracy },
@@ -279,9 +277,10 @@ const SALES_NAV = [
   { key: 'clients', label: 'My Clients', icon: Ico.admin, page: AdminClients },
 ];
 function DealsPage(props) { return <Quotes {...props} mode="deals" />; }
-// New client pages (2026-12-16): the dashboard, Orders, Products, Warehouse, Freight, Accuracy and Settings pages show when an admin opens a brand
+// New client pages (2026-12-16): the dashboard, Orders, Products, Freight, Accuracy and Settings pages show when an admin opens a brand
 // with "View as client" (me.viewOnly), and for a client login whose brand has orgs.client_portal_v2 switched on (me.newPortal). Vinyl Moon is on;
 // every other brand's client logins keep the earlier pages until Derek says to switch them.
+// The Warehouse tab was taken out (Derek, 2026-12-26). Only the earlier pages keep it: it is where those logins book deliveries.
 const newPages = (me) => !!(me?.viewOnly || me?.newPortal || me?.admin);
 const reviewed = (Old, New) => function Reviewed(props) { return newPages(props.me) ? <New {...props} /> : <Old {...props} />; };
 const CLIENT_NAV = [
@@ -289,7 +288,7 @@ const CLIENT_NAV = [
   { key: 'home', label: 'Overview', icon: Ico.home, page: reviewed(ClientHome, ClientDash) },
   { key: 'corders', label: 'Orders', icon: Ico.orders, page: reviewed(ClientOrders, ClientOrdersNew) },
   { key: 'products', label: 'Products', icon: Ico.skus, page: reviewed(ClientProducts, ClientProductsNew) },
-  { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: reviewed(ClientWarehouse, ClientWarehouseNew) },
+  { key: 'warehouse', label: 'Warehouse', icon: Ico.home, page: ClientWarehouse, earlierOnly: true },
   { key: 'freight', label: 'Freight & Transfers', icon: Ico.receiving, page: ClientFreight, viewOnly: true },
   { key: 'returns', label: 'Returns', icon: Ico.receiving, page: ClientReturns },
   { key: 'accuracy', label: 'Accuracy', icon: Ico.compliance, page: ClientAccuracy, viewOnly: true },
@@ -324,7 +323,7 @@ function ViewAs({ me }) {
   );
 }
 function Shell({ me, viewAs, viewAsSales }) {
-  const allowed = (n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales) && (!n.viewOnly || newPages(me));
+  const allowed = (n) => (!n.adminOnly || me?.role === 'shipbay_admin') && (!n.ownerOnly || me?.is_owner) && (!n.salesOnly || me?.is_sales) && (!n.viewOnly || newPages(me)) && (!n.earlierOnly || !newPages(me));
   // staff only: the client that is open, { id, name }. While one is open the menu is that client's pages.
   const [client, setClient] = useState(null);
   const inClient = !!((me?.isStaff || me?.isSalesOnly) && client);
