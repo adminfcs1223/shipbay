@@ -10,7 +10,7 @@ export default function ClientFreight({ me }) {
   const [rows, setRows] = useState(null); const [lines, setLines] = useState({}); const [err, setErr] = useState(null);
   useEffect(() => {
     if (!org) return;
-    supabase.from('v_orders_queue').select('id, order_number, status, source, notes, placed_at, shipped_at, line_count, units, tracking, carrier').eq('org_id', org).eq('source', 'transfer').order('placed_at', { ascending: false }).limit(200)
+    supabase.from('v_orders_queue').select('id, order_number, status, source, notes, placed_at, shipped_at, ship_by, line_count, units, units_verified, tracking, carrier').eq('org_id', org).eq('source', 'transfer').order('placed_at', { ascending: false }).limit(200)
       .then(({ data, error }) => { setErr(error ? error.message : null); setRows(data || []); });
   }, [org]);
   const ship = useDeliveries(org, rows);

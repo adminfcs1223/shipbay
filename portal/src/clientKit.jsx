@@ -63,9 +63,31 @@ const DONE = { new: 1, on_hold: 1, backordered: 1, picked: 2, packed: 3, shipped
 // Part of the order is packed (boxes logged in the WMS under Pack; order_lines.qty_verified).
 export const partPacked = (o) => (['new', 'picked'].includes(o.status) && Number(o.units_verified) > 0 && Number(o.units_verified) < Number(o.units) ? Number(o.units_verified) : 0);
 export const orderDone = (o) => (partPacked(o) ? 2 : DONE[o.status] || 0);
-export const orderPill = (o) => (partPacked(o) ? [`${num(partPacked(o))} of ${num(o.units)} packed`, 'warn'] : { shipped: ['Shipped', 'ok'], packed: ['Packed', 'ok'], picked: ['Picked, ready to pack', 'warn'], new: ['Waiting to be picked', 'muted'], on_hold: ['On hold', 'warn'], backordered: ['Backordered', 'bad'], cancelled: ['Cancelled', 'muted'] }[o.status] || [o.status, 'muted']);
+// A drop or a transfer shows the day it is due to leave, not how much of it is packed (Derek, 2026-12-26). The day is the
+// order's ship_by; once that day has passed the order goes back to its plain status.
+const isDrop = (o) => /\bDROP\b/i.test(o?.order_number || '');
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+export const estShip = (o) => ((isDrop(o) || isTransfer(o)) && isOpen(o) && o.ship_by && o.ship_by >= today() ? o.ship_by : null);
+export const orderPill = (o) => (estShip(o) ? [`Est. ship ${dayLong(estShip(o))}`, 'ok'] : partPacked(o) ? ['Packing', 'warn'] : { shipped: ['Shipped', 'ok'], packed: ['Packed', 'ok'], picked: ['Picked, ready to pack', 'warn'], new: ['Waiting to be picked', 'muted'], on_hold: ['On hold', 'warn'], backordered: ['Backordered', 'bad'], cancelled: ['Cancelled', 'muted'] }[o.status] || [o.status, 'muted']);
 export const orderUnits = (o) => Number(o.units ?? o.total_units ?? 0);
 export const isOpen = (o) => ['new', 'picked', 'packed'].includes(o.status);
+// A drop's order number is a warehouse code (VM136-DROP-VIP). The brand reads its plain name; the code is shown when the order is open.
+export const orderTitle = (o) => {
+  const m = /^VM(\d+)-DROP-(STD|VIP)(-OUTSIDE)?$/i.exec(o?.order_number || '');
+  return m ? `Vol. ${m[1]} ${m[2].toUpperCase() === 'VIP' ? 'VIP' : 'Standard'} drop${m[3] ? ', vinyl outside jacket' : ''}` : o?.order_number;
+};
+export const orderKind = (o) => (isTransfer(o) ? 'Transfer' : isDrop(o) ? 'Drop' : o.source === 'bulk' ? 'Bulk order' : o.marketplace || (o.channel === 'veeqo' ? 'Veeqo' : o.channel === 'manual' ? 'Manual order' : 'Online order'));
+// One line in a list of orders: name, how far along it is, units and status.
+export function OrderRow({ o, s, onClick }) {
+  const p = isTransfer(o) ? transferPill(o, s) : orderPill(o); const shipped = o.status === 'shipped'; const at = s?.delivered_at || o.shipped_at;
+  return (
+    <button className={`cv-orow${shipped ? ' is-shipped' : ''}`} onClick={onClick}>
+      <span className="who"><b title={orderTitle(o)}>{orderTitle(o)}</b><small>{orderKind(o)} · {shipped && at ? `${s?.delivered_at ? 'Delivered' : 'Shipped'} ${day(at)}` : `Came in ${day(o.placed_at)}`}</small></span>
+      <Steps done={orderDone(o)} mini />
+      <span className="u"><b>{num(orderUnits(o))}</b><small>{orderUnits(o) === 1 ? 'unit' : 'units'}</small></span>
+      <span className="st"><span className={`statuspill ${p[1]}`}>{p[0]}</span></span>
+    </button>);
+}
 export function Steps({ done, mini }) {
   return (
     <ol className={`cv-steps${mini ? ' mini' : ''}`} aria-label={`${ORDER_STEPS[Math.max(0, done - 1)]}`}>
