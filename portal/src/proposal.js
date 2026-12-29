@@ -82,6 +82,66 @@ export function rateSchedule(q) {
   return { groups: g, introMonths: introM };
 }
 
+/** The standard rate card, every line of it (Derek, 2026-12-29: v3 has to show on the previewed card). Read straight from
+ *  the rate_cards row, so what the Deals screen saves is what prints. B2B / FBA stay in the services list. */
+export function cardSchedule(card) {
+  const ex = card.extras || {};
+  const groups = [];
+  const row = (label, v, unit = '', note = '', d = 2) => (n(v) > 0 ? { label, rate: rate(v, d), unit, note } : null);
+  const grp = (title, rows) => { const keep = rows.filter(Boolean); if (keep.length) groups.push({ title, rows: keep }); };
+  const waived = (v) => (n(v) > 0 ? `Waived for your first ${n(v)} months` : '');
+  const term = n(ex.setup_waived_on_term);
+  grp('Account & setup', [
+    n(card.monthly_minimum) > 0 ? row('Monthly minimum', card.monthly_minimum, 'per month', waived(card.minimum_waived_months) || 'Fulfillment and storage charges count toward it; postage and the account fee do not.', 0) : { label: 'Monthly minimum', rate: 'none', unit: '' },
+    row('Account fee', ex.account_fee, 'per month', 'Portal, integrations and account management. Billed on top of the minimum.', 0),
+    row('Onboarding', ex.setup, 'one-time', term ? `Waived on a ${term}-month term.` : '', 0),
+    n(ex.escalator_pct) > 0 ? { label: 'Annual rate adjustment', rate: `${n(ex.escalator_pct)}%`, unit: 'per year', note: 'On the agreement anniversary.' } : null,
+    row('Project labor', ex.kitting_hr, 'per hour', n(ex.hourly_increment_min) > 0 ? `Billed in ${n(ex.hourly_increment_min)}-minute increments, quoted before we start.` : ''),
+    row('EDI setup', ex.edi_setup, 'one-time', '', 0),
+  ]);
+  const tiers = card.tiers?.length ? card.tiers : [{ label: 'Standard', max_orders: null, pick_first: card.pick_pack_first, pick_addl: card.pick_pack_addl }];
+  grp('Pick & pack', [
+    ...tiers.map((t, i) => {
+      const from = i ? n(tiers[i - 1].max_orders) + 1 : 0;
+      const span = t.max_orders != null ? (from ? `${num(from)} to ${num(t.max_orders)} orders a month` : `up to ${num(t.max_orders)} orders a month`) : (from ? `${num(from)}+ orders a month` : 'any volume');
+      return row(`${t.label}, ${span}`, t.pick_first, 'per order', `First unit. Each additional unit in the same order is ${rate(t.pick_addl)}.`);
+    }),
+    row('International order surcharge', card.intl_surcharge, 'per order'),
+  ]);
+  grp('Packaging', [
+    ex.mailer_included ? { label: 'Standard poly mailer and void fill', rate: 'included', unit: '' } : row('Poly mailer', card.packaging_mailer, 'per order'),
+    ex.packaging_quoted && !n(card.packaging_box_single) ? { label: 'Boxes or packaging we supply', rate: 'quoted', unit: '', note: 'Priced to your SKUs once we know the sizes.' } : row('Shipper box, single-wall', card.packaging_box_single, 'per order'),
+    row('Shipper box, double-wall', card.packaging_box_double, 'per order'),
+    { label: 'Your own branded packaging', rate: 'no charge', unit: '' },
+  ]);
+  grp('Returns', [row('Return received & logged', card.returns_fee, 'per return'), row('Each additional unit in the return', ex.returns_addl, 'per unit')]);
+  grp('Storage', [
+    row(n(ex.storage_pallet_60) > 0 ? 'Pallet position, up to 48 in tall' : 'Pallet position', card.storage_pallet, 'per month', waived(card.storage_waived_months)),
+    row('Pallet position, up to 60 in tall', ex.storage_pallet_60, 'per month'),
+    row('Pallet position, up to 72 in tall', ex.storage_pallet_72, 'per month'),
+    row('Half pallet', ex.storage_half, 'per month'),
+    row('Shelf', card.storage_shelf, 'per month'),
+    row('Bin', card.storage_bin, 'per month'),
+    row('Oversize', ex.oversize_cuft, 'per cu ft, per month', n(ex.oversize_min) > 0 ? `${rate(ex.oversize_min, 0)} minimum.` : ''),
+    n(ex.storage_aged_pct) > 0 ? { label: 'Aged inventory, over 180 days', rate: `+${n(ex.storage_aged_pct)}%`, unit: 'on that position' } : null,
+    row('Storage minimum', ex.storage_min, 'per month'),
+  ]);
+  const cap = [n(ex.container_cartons_20) && `${num(ex.container_cartons_20)} cartons in a 20 ft`, n(ex.container_cartons_40) && `${num(ex.container_cartons_40)} in a 40 ft`].filter(Boolean).join(', ');
+  grp('Receiving', [
+    row('Palletized inbound, one SKU', card.receiving_pallet, 'per pallet'),
+    row('Each additional SKU on the pallet', ex.receiving_addl_sku, 'per SKU'),
+    row('Mixed-SKU pallet', ex.receiving_mixed, 'per pallet'),
+    row('Loose cartons', card.receiving_carton, 'per carton', n(ex.receiving_carton_min) > 0 ? `${rate(ex.receiving_carton_min, 0)} minimum.` : ''),
+    n(ex.blind_receipt) > 0 ? { label: 'Blind receipt, no inbound notice', rate: `+${rate(ex.blind_receipt)}`, unit: 'per receipt' } : null,
+    row('SKU labeling', ex.sku_label, 'per unit'),
+    row('20 ft container', ex.container_20, 'per container'),
+    row('40 ft container', ex.container_40, 'per container'),
+    n(ex.floor_loaded) > 0 ? { label: 'Floor-loaded container', rate: `+${rate(ex.floor_loaded)}`, unit: 'per container' } : null,
+    row('Container cartons over the cap', ex.container_carton_over, 'per carton', cap ? `Cap: ${cap}.` : ''),
+  ]);
+  return { groups, introMonths: 0 };
+}
+
 const CSS = `
 @page { size: letter; margin: 0; }
 * { box-sizing: border-box; }
@@ -197,18 +257,20 @@ export function proposalHtml(q, opts = {}) {
   const qm = generic ? q : { ...q, services: {} };
   const m = compute(qm, vol, phs[0].key);
   const mStd = compute(qm, vol, 'standard');
-  const sched = rateSchedule(q);
+  const card = generic ? q.card : null;
+  const sched = card ? cardSchedule(card) : rateSchedule(q);
+  const effective = card?.effective_from ? new Date(`${card.effective_from}T12:00:00`) : today;
   const svcs = serviceList(q).filter((s) => s.on);
   const inc = INCLUDED.filter((x) => (P.included || []).includes(x.key));
-  const title = generic ? 'Rate card' : P.title || 'Fulfillment proposal';
+  const title = generic ? card?.label || 'Rate card' : P.title || 'Fulfillment proposal';
   const company = generic ? 'Growing brands' : q.company;
-  const foot = (pg, total) => `<div class="foot"><span><b>ShipBay</b> · 115 Stryker Lane, Hillsborough Township, NJ 08844 · shipbay3pl.com</span><span>${esc(title)} · ${esc(company)} · ${ref}</span><span>${pg} / ${total}</span></div>`;
+  const foot = (pg, total) => `<div class="foot"><span><b>ShipBay</b> · 115 Stryker Lane, Hillsborough Township, NJ 08844 · shipbay3pl.com</span><span>${esc(title)} · ${generic ? '' : `${esc(company)} · `}${ref}</span><span>${pg} / ${total}</span></div>`;
   const periodWord = oneTime ? 'project' : 'month';
   let secNo = 0; const sec = (h, lede) => `<div class="sec"><span class="no">0${++secNo}</span><h2>${h}</h2>${lede ? `<div class="lede">${lede}</div>` : ''}</div>`;
 
   /* ---- page 1: masthead, title, letter, glance ---- */
   const glance = generic ? `
-    <div><small>Pick & pack from</small><b>${rate(q.rates?.pick_first)}</b><span>per order</span></div>
+    <div><small>Pick & pack from</small><b>${rate(card?.tiers?.length ? Math.min(...card.tiers.map((t) => n(t.pick_first, Infinity))) : q.rates?.pick_first)}</b><span>per order</span></div>
     <div><small>Pallet storage</small><b>${rate(q.rates?.storage_pallet, 0)}</b><span>per pallet, per month</span></div>
     <div><small>Monthly minimum</small><b>${n(q.rates?.minimum) ? rate(q.rates.minimum, 0) : 'None'}</b><span>${n(q.rates?.minimum_waived_months) ? `waived first ${n(q.rates.minimum_waived_months)} months` : (n(q.rates?.account_fee) ? `plus ${rate(q.rates.account_fee, 0)} account fee` : 'pay for what we do')}</span></div>
     <div><small>Contract</small><b>Monthly</b><span>or 12 months, onboarding waived</span></div>`
@@ -221,7 +283,7 @@ export function proposalHtml(q, opts = {}) {
     <div class="mast"><div class="logo">${LOGO}</div><div class="ref"><b>${esc(title)}</b><br>${longDate(today)}<br>Ref. ${ref}</div></div>
     <div class="cover-title"><div class="kicker">${generic ? 'E-commerce fulfillment · Hillsborough, New Jersey' : esc(model.label) + ' fulfillment'}</div><h1>${generic ? 'Fulfillment that<br>fits a growing brand<i>.</i>' : `Prepared for<br>${esc(q.company)}<i>.</i>`}</h1></div>
     <div class="cover-for">
-      ${generic ? `<div><small>Prepared by</small><b>${esc(P.prepared_by)}</b><div>${esc(P.prepared_title)}</div></div><div><small>Rates effective</small><b>${longDate(today)}</b><div>Reviewed quarterly</div></div>`
+      ${generic ? `<div><small>Prepared by</small><b>${esc(P.prepared_by)}</b><div>${esc(P.prepared_title)}</div></div><div><small>Rates effective</small><b>${longDate(effective)}</b><div>${esc(card?.label || 'Standard rate card')}</div></div>`
         : `<div><small>Attention</small><b>${esc(q.contact_name || 'The founders')}</b><div>${esc(q.contact_email || '')}</div></div><div><small>Prepared by</small><b>${esc(P.prepared_by)}</b><div>${esc(P.prepared_title)} · ${esc(P.prepared_email)}${P.prepared_phone ? ' · ' + esc(P.prepared_phone) : ''}</div></div><div><small>Valid through</small><b>${longDate(validUntil)}</b></div><div><small>Basis</small><b>${num(vol)} ${model.unit}${oneTime ? '' : ' a month'}</b><div>${esc(model.label)}</div></div>`}
     </div>
     <div class="letter">${generic
@@ -246,7 +308,7 @@ export function proposalHtml(q, opts = {}) {
     ${inc.length ? `<h3 style="font-family:'Archivo',sans-serif;font-size:13pt;font-weight:700;margin:26pt 0 8pt">Included with every account</h3><ul class="inc">${inc.map((x) => `<li><b>${esc(x.label)}</b><span>${esc(x.desc)}</span></li>`).join('')}</ul>` : ''}
   </section>`;
   const IMG = (f) => `${typeof location !== 'undefined' && /^https?:/.test(location.origin) ? location.origin : ''}/proposal/${f}`;
-  const pageDash = generic ? '' : `<section class="page">
+  const pageDash = `<section class="page">
     ${sec('Your dashboard', 'Sign in any time and see exactly where every order and unit is. Shown here with a demo brand.')}
     <figure class="shot big"><img src="${IMG('dash-overview.jpg')}" alt="Overview"><figcaption><b>Overview.</b> Stock on hand, open orders, deliveries on the way and anything that needs you, on one screen.</figcaption></figure>
     <div class="shots2">
@@ -262,7 +324,7 @@ export function proposalHtml(q, opts = {}) {
   const schedPages = [[]]; let used = 0;
   for (const g of sched.groups) {
     const h = 0.8 + g.rows.reduce((a, r) => a + (r.note ? 1.55 : 1), 0);
-    const cap = schedPages.length === 1 ? 21 : 25;
+    const cap = schedPages.length === 1 ? (card ? 24 : 21) : 25; // the card's notes are all one line, so its first page holds more
     if (used && used + h > cap) { schedPages.push([]); used = 0; }
     schedPages[schedPages.length - 1].push(g); used += h;
   }
@@ -290,8 +352,8 @@ export function proposalHtml(q, opts = {}) {
   const tbl = (rows) => `<table><thead><tr><th>Service</th><th class="n">Rate</th><th style="padding-left:10pt">Unit</th></tr></thead><tbody>${rows}</tbody></table>`;
   let page3, page3b = [], incPlaced = false;
   if (generic) {
-    const all = serviceList(q); const per = 12;
-    const row = (s) => `<tr><td>${esc(s.label)}<span class="d">${esc(s.desc)}</span></td><td class="n">${s.price > 0 ? money(s.price) : 'included'}</td><td class="u">${esc(s.unit)}</td></tr>`;
+    const all = serviceList(q).filter((s) => !(s.key === 'onboarding' && n(card?.extras?.setup) > 0)).map((s) => (s.key === 'kitting' && card && !n(card.extras?.kit_rate) ? { ...s, price: 0, quoted: true } : s)); const per = 12;
+    const row = (s) => `<tr><td>${esc(s.label)}<span class="d">${esc(s.desc)}</span></td><td class="n">${s.quoted ? 'quoted' : s.price > 0 ? money(s.price) : 'included'}</td><td class="u">${s.quoted ? 'per project' : esc(s.unit)}</td></tr>`;
     page3 = `<section class="page">${svcSec}${tbl(all.slice(0, per).map(row).join(''))}</section>`;
     for (let i = per; i < all.length; i += per) { const last = i + per >= all.length && all.length - i <= 5; page3b.push(`<section class="page"><div class="sec"><span class="no">0${secNo - 1}</span><h2>Value-added services, continued</h2></div>${tbl(all.slice(i, i + per).map(row).join(''))}${last ? `<div style="margin-top:22pt">${incBlock}</div>` : ''}</section>`); if (last) incPlaced = true; }
   } else {
@@ -365,7 +427,7 @@ export function proposalHtml(q, opts = {}) {
 
   const inner = [page1, pageWhat, pageDash, page2, ...page2b, page3, ...page3b, generic ? page4 : '', pageMove, page5].filter(Boolean);
   const pages = inner.map((h, i) => (i === 0 ? h : h.replace(/<\/section>$/, `${foot(i + 1, inner.length)}</section>`)));
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)} — ${esc(company)} — ShipBay</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${generic ? esc(title) : `${esc(title)} — ${esc(company)} — ShipBay`}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>${CSS}</style></head><body>

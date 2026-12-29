@@ -741,7 +741,8 @@ function RateCard({ card, onSaved, onErr, me }) {
     setBusy(false); if (error) return onErr(error.message); onSaved();
   };
   const printCard = (print) => {
-    const q = { generic: true, id: 'card', company: 'Growing brands', model: 'dtc', inputs: { ...DEFAULT_INPUTS, orders: 500 }, rates: ratesFromCard(d, 500), costs: DEFAULT_COSTS, services: {}, proposal: { ...DEFAULT_PROPOSAL, standardCard, included: DEFAULT_INCLUDED } };
+    const cx = d.extras || {}; const at = (v) => (v == null || v === '' ? {} : { price: v });
+    const q = { generic: true, card: d, id: 'card', company: 'Growing brands', model: 'dtc', inputs: { ...DEFAULT_INPUTS, orders: 500 }, rates: ratesFromCard(d, 500), costs: DEFAULT_COSTS, services: { rush: at(cx.priority), cancel: at(cx.cancel_fee), manual_entry: at(cx.manual_entry), fba_prep: at(cx.fba_prep), pallet_build: at(cx.pallet_build), ...(Number(cx.kit_rate) > 0 ? { kitting: at(cx.kit_rate) } : {}) }, proposal: { ...DEFAULT_PROPOSAL, standardCard, included: DEFAULT_INCLUDED } };
     if (!openProposal(q, { print })) onErr('Your browser blocked the new tab — allow pop-ups and try again.');
   };
   const ex = d.extras || {};
