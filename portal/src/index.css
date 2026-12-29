@@ -2026,7 +2026,7 @@ body:has(.overlay) { overflow: hidden; }
 .setupcheck small { color: #6B7280; font-size: 14px; }
 /* Freight quote requests */
 .freightq { list-style: none; margin: 0; padding: 0; }
-.freightq li { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 16px 0; border-top: 1px solid var(--line, #E6E4DE); }
+.freightq li { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; padding: 16px 24px; border-top: 1px solid var(--line, #E6E4DE); }
 .freightq li:first-child { border-top: 0; }
 .freightq .fq-main { display: flex; flex-direction: column; gap: 3px; }
 .freightq .fq-main b { font-size: 17px; }
