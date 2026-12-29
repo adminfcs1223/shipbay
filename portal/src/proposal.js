@@ -215,7 +215,7 @@ export function proposalHtml(q, opts = {}) {
     : `
     <div><small>Ships same day</small><b>2 pm ET</b><span>orders in by 2 pm leave that afternoon</span></div>
     <div><small>Carriers</small><b>3 carriers</b><span>USPS, UPS and FedEx, every label rate-shopped</span></div>
-    <div><small>Your dashboard</small><b>Live 24/7</b><span>every order, unit and pallet, in real time</span></div>
+    <div><small>Your dashboard</small><b>Live 24/7</b><span>every order and unit, in real time</span></div>
     <div><small>Pick & pack</small><b>${rate(q.rates?.pick_first)}</b><span>${modelOf(q) === 'subscription' ? 'per box' : 'per order, first unit'}</span></div>`;
   const page1 = `<section class="page">
     <div class="mast"><div class="logo">${LOGO}</div><div class="ref"><b>${esc(title)}</b><br>${longDate(today)}<br>Ref. ${ref}</div></div>
@@ -247,12 +247,12 @@ export function proposalHtml(q, opts = {}) {
   </section>`;
   const IMG = (f) => `${typeof location !== 'undefined' && /^https?:/.test(location.origin) ? location.origin : ''}/proposal/${f}`;
   const pageDash = generic ? '' : `<section class="page">
-    ${sec('Your dashboard', 'Sign in any time and see exactly where every order, unit and pallet is. Shown here with a demo brand.')}
+    ${sec('Your dashboard', 'Sign in any time and see exactly where every order and unit is. Shown here with a demo brand.')}
     <figure class="shot big"><img src="${IMG('dash-overview.jpg')}" alt="Overview"><figcaption><b>Overview.</b> Stock on hand, open orders, deliveries on the way and anything that needs you, on one screen.</figcaption></figure>
     <div class="shots2">
       <figure class="shot"><img src="${IMG('dash-orders.jpg')}" alt="Orders"><figcaption><b>Orders.</b> Received to shipped, with tracking.</figcaption></figure>
       <figure class="shot"><img src="${IMG('dash-products.jpg')}" alt="Products"><figcaption><b>Products.</b> Every SKU with live on-hand counts.</figcaption></figure>
-      <figure class="shot"><img src="${IMG('dash-warehouse.jpg')}" alt="Warehouse"><figcaption><b>Warehouse.</b> Your pallets and what's on each.</figcaption></figure>
+      <figure class="shot"><img src="${IMG('dash-freight.jpg')}" alt="Freight and transfers"><figcaption><b>Freight.</b> Request a quote and follow each move.</figcaption></figure>
     </div>
   </section>`;
 
@@ -369,9 +369,17 @@ export function proposalHtml(q, opts = {}) {
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>${CSS}</style></head><body>
-  <div class="toolbar"><button class="alt" onclick="window.close()">Close</button><button onclick="window.print()">Save as PDF</button></div>
+  <div class="toolbar"><button class="alt" onclick="window.close()">Close</button><button onclick="savePdf()">Save as PDF</button></div>
   ${pages.join('')}
-  <script>${opts.autoPrint ? "document.fonts.ready.then(function(){ setTimeout(function(){ window.print(); }, 250); });" : ''}</script>
+  <script>
+  // The print dialog waits for the dashboard screenshots as well as the fonts (ten seconds at most), so they are always in the PDF.
+  function savePdf() {
+    var shots = Array.prototype.map.call(document.images, function (im) { return im.decode().catch(function () {}); });
+    var ready = Promise.all([document.fonts.ready].concat(shots));
+    var limit = new Promise(function (done) { setTimeout(done, 10000); });
+    Promise.race([ready, limit]).then(function () { setTimeout(function () { window.print(); }, 250); });
+  }
+  ${opts.autoPrint ? 'savePdf();' : ''}</script>
   </body></html>`;
 }
 
