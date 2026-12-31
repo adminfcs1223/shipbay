@@ -7,7 +7,7 @@ const f = (key, label, extra = {}) => ({ key, label, ...extra });
 const SECRET = { secret: true };
 
 export const SHIPPING = [
-  { id: 'shipstation', name: 'ShipStation', auth: 'api_key', fields: [f('api_key', 'API key'), f('api_secret', 'API secret', SECRET)], help: 'ShipStation → Account → API Settings.' },
+  { id: 'shipstation', name: 'ShipStation', auth: 'api_key', fields: [f('api_key', 'API key'), f('api_secret', 'API secret', SECRET)], help: 'In ShipStation: Settings → Account → API Settings, choose V1, then Generate. Only the account owner can do this.' },
   { id: 'shipengine', name: 'ShipEngine', auth: 'api_key', fields: [f('api_key', 'API key', SECRET)], help: 'ShipEngine dashboard → API Management.' },
   { id: 'shippo', name: 'Shippo', auth: 'api_key', fields: [f('api_key', 'Live API token', SECRET)], help: 'Shippo → Settings → API → Live token.' },
   { id: 'easypost', name: 'EasyPost', auth: 'api_key', fields: [f('api_key', 'Production API key', SECRET)], help: 'EasyPost → Account Settings → API Keys.' },

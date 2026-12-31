@@ -1,9 +1,10 @@
-// Client Settings: one section, Product details. The brand corrects a product's name, item number, variant, barcode, weight,
+// Client Settings: Product details, and the ShipStation connection for a brand whose orders come from there. The brand corrects a product's name, item number, variant, barcode, weight,
 // size and declared value, and sets its low stock number: the product shows as Low stock once its count is at or under that
 // number, and 0 turns the alert off. Counts, units per case, the assembled mark and pictures are ShipBay's and cannot be
 // changed here.
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib';
+import ShipStationCard from '../ShipStationCard';
 import { num, Pic, usePics, joinStock, isPackaging, lowAt, stockState, unitWord, Modal } from '../clientKit';
 
 // What the brand may change on a product: [column, label, kind, longest text or largest number, hint]. A 'whole' number is required.
@@ -96,6 +97,7 @@ export default function ClientAlerts({ me }) {
       {err && <div className="msg err">{err}</div>}
       {me.viewOnly && <div className="msg ok">You are viewing this as the client. Saving here changes this brand’s real product details.</div>}
       {msg && <div className={`msg ${msg.kind} flash`}>{msg.text}<button onClick={() => setMsg(null)} aria-label="Dismiss">×</button></div>}
+      <ShipStationCard me={me} />
 
       <div className="card">
         <div className="cardhead"><h3>Product details</h3></div>

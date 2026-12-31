@@ -634,10 +634,10 @@ export function PortalModal({ org, onClose }) {
 }
 
 /* ---------- Connect a shipping-label service or commerce channel ---------- */
-export function ConnectModal({ org, taskKey, onClose, onDone }) {
+export function ConnectModal({ org, taskKey, only = null, onClose, onDone }) {
   const cat = CATEGORY[taskKey];
-  const [prov, setProv] = useState(null);
-  const [mode, setMode] = useState('oauth'); // for providers that offer both: oauth | api_key
+  const [prov, setProv] = useState(only ? cat.list.find((p) => p.id === only) : null);
+  const [mode, setMode] = useState(prov?.auth || 'oauth'); // for providers that offer both: oauth | api_key
   const [vals, setVals] = useState({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -661,7 +661,7 @@ export function ConnectModal({ org, taskKey, onClose, onDone }) {
       window.location.assign(r.url); // provider sign-in → back to the dashboard with the result
       return;
     }
-    const r = await fn('integrations', { action: 'connect', org_id: org.id, category: cat.key, provider: prov.id, credentials: vals });
+    const r = await fn('integrations', { action: 'connect', org_id: org.id, category: cat.key, provider: prov.id, credentials: Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, String(v).trim()])) });
     setBusy(false);
     if (r.error) return setErr(r.error);
     onDone({ kind: 'ok', text: `${prov.name} connected${r.integration?.label ? ` — ${r.integration.label}` : ''}.` });
@@ -671,7 +671,7 @@ export function ConnectModal({ org, taskKey, onClose, onDone }) {
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal wide">
         <h3>{cat.title}<span className="dot">.</span></h3>
-        <p className="lead">{prov ? <><button className="linkbtn" onClick={() => setProv(null)}>← all {cat.key === 'shipping' ? 'services' : 'channels'}</button></> : `Choose what ${org.name} uses, then sign in. Credentials are verified live and kept server-side — never in the browser.`}</p>
+        <p className="lead">{only ? 'Credentials are verified live and kept server-side.' : prov ? <><button className="linkbtn" onClick={() => setProv(null)}>← all {cat.key === 'shipping' ? 'services' : 'channels'}</button></> : `Choose what ${org.name} uses, then sign in. Credentials are verified live and kept server-side — never in the browser.`}</p>
         {!prov && (
           <div className="provgrid">
             {cat.list.map((p) => (
