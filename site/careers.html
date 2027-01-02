@@ -1,13 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (GTM-TDTQSNT9) -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDTQSNT9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+<script src="js/consent.js" defer></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Careers — ShipBay 3PL</title>
@@ -19,8 +13,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
   :root{
-    --ease:cubic-bezier(.2,.7,.2,1);--shadow-1:0 1px 2px rgba(15,27,42,.04),0 8px 24px -12px rgba(15,27,42,.18);--shadow-2:0 2px 4px rgba(15,27,42,.05),0 24px 48px -16px rgba(15,27,42,.28);--bg:#FFFFFF;--bg-soft:#F8F7F5;--line:#E8E6E1;--ink:#101C2B;--muted:#5A6473;--muted-2:#8A93A3;
-    --orange:#FF6B15;--orange-soft:#D14E00;--orange-tint:#FFF0E4;--orange-hover:#E85E0A;--green:#1E9E6F}
+    --ease:cubic-bezier(.2,.7,.2,1);--shadow-1:0 1px 2px rgba(15,27,42,.04),0 8px 24px -12px rgba(15,27,42,.18);--shadow-2:0 2px 4px rgba(15,27,42,.05),0 24px 48px -16px rgba(15,27,42,.28);--bg:#FFFFFF;--bg-soft:#F8F7F5;--line:#E8E6E1;--ink:#101C2B;--muted:#5A6473;--muted-2:#646E7E;
+    --orange:#FF6B15;--orange-soft:#BF4700;--orange-tint:#FFF0E4;--orange-hover:#E85E0A;--green:#1E9E6F}
   *{margin:0;padding:0;box-sizing:border-box}
   html{scroll-behavior:smooth}
   body{font-family:'Archivo',system-ui,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -129,6 +123,7 @@
   @keyframes rise{to{opacity:1;transform:none}}
   @media(max-width:960px){.nav-links,.nav-cta .login{display:none}.role-grid{grid-template-columns:1fr;gap:28px}.apply{position:static}.role-head{grid-template-columns:1fr 44px}.pay{grid-column:1;text-align:left}.chev{grid-row:1;grid-column:2}.c-count{text-align:left}}
   @media(max-width:560px){.f2{grid-template-columns:1fr}}
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #BF4700 !important;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -196,14 +191,14 @@
           '<div class="facts">' + fact('Where', r.location) + fact('How', r.work_mode) + fact('Type', r.employment_type) + fact('Schedule', r.schedule) + fact('Pay', r.pay) + '</div>' +
         '</div>' +
         '<form class="apply" novalidate><h3>Apply<span class="dot">.</span></h3><div class="slot"></div>' +
-          '<div class="f"><label>Full name</label><input name="name" autocomplete="name" required maxlength="200"></div>' +
-          '<div class="f2"><div class="f"><label>Email</label><input name="email" type="email" autocomplete="email" required maxlength="320"></div>' +
-          '<div class="f"><label>Phone</label><input name="phone" type="tel" autocomplete="tel" maxlength="40"></div></div>' +
-          '<div class="f"><label>Where you&rsquo;re based</label><input name="city" autocomplete="address-level2" maxlength="200"></div>' +
-          '<div class="f"><label>Resume or LinkedIn link</label><input name="link" type="url" placeholder="https://" maxlength="500"></div>' +
-          '<div class="f"><label>Why this role</label><textarea name="message" maxlength="5000"></textarea></div>' +
+          '<div class="f"><label for="a-' + i + '-name">Full name</label><input id="a-' + i + '-name" name="name" autocomplete="name" required maxlength="200"></div>' +
+          '<div class="f2"><div class="f"><label for="a-' + i + '-email">Email</label><input id="a-' + i + '-email" name="email" type="email" autocomplete="email" required maxlength="320"></div>' +
+          '<div class="f"><label for="a-' + i + '-phone">Phone</label><input id="a-' + i + '-phone" name="phone" type="tel" autocomplete="tel" maxlength="40"></div></div>' +
+          '<div class="f"><label for="a-' + i + '-city">Where you&rsquo;re based</label><input id="a-' + i + '-city" name="city" autocomplete="address-level2" maxlength="200"></div>' +
+          '<div class="f"><label for="a-' + i + '-link">Resume or LinkedIn link</label><input id="a-' + i + '-link" name="link" type="url" placeholder="https://" maxlength="500"></div>' +
+          '<div class="f"><label for="a-' + i + '-message">Why this role</label><textarea id="a-' + i + '-message" name="message" maxlength="5000"></textarea></div>' +
           '<button class="btn btn-orange" type="submit">Send application</button>' +
-          '<div class="note">We read every application and reply by email.</div>' +
+          '<div class="note">We read every application and reply by email. We use what you send only to consider you for a job. See our <a href="privacy.html">Privacy Policy</a>.</div>' +
         '</form></div></div></div></article>';
     }).join('');
 
@@ -283,8 +278,8 @@
     </div>
     <div class="foot-legal">
       <span class="foot-logo"><img src="assets/brand/01-horizontal.svg" alt="shipbay."></span>
-      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
-      <span class="foot-social" data-social aria-label="ShipBay on social media"></span>
+      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="#" role="button" data-cookie-settings>Cookie settings</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
+      <span class="foot-social" data-social role="group" aria-label="ShipBay on social media"></span>
 
 <script>
 (function(){ // footer social links: only the handles that exist in js/config.js are shown

@@ -1,13 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (GTM-TDTQSNT9) -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDTQSNT9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+<script src="js/consent.js" defer></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Terms of Service — ShipBay 3PL</title>
@@ -18,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-  :root{--bg:#FFFFFF;--bg-soft:#F6F7F9;--line:#E6E8EC;--ink:#101C2B;--muted:#5A6473;--muted-2:#8A93A3;--orange:#FF6B15;--orange-soft:#D14E00;--orange-tint:#FFF0E4}
+  :root{--bg:#FFFFFF;--bg-soft:#F6F7F9;--line:#E6E8EC;--ink:#101C2B;--muted:#5A6473;--muted-2:#646E7E;--orange:#FF6B15;--orange-soft:#BF4700;--orange-tint:#FFF0E4}
   *{margin:0;padding:0;box-sizing:border-box}
   body{font-family:'Archivo',system-ui,sans-serif;color:var(--ink);background:var(--bg);line-height:1.7;-webkit-font-smoothing:antialiased}
   a{color:var(--orange-soft)}
@@ -37,6 +31,7 @@
   main p b{color:var(--ink)}
   footer{border-top:1px solid var(--line);background:var(--bg-soft);padding:34px 24px;text-align:center;font-size:13px;color:var(--muted-2)}
   footer a{color:inherit}
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #BF4700 !important;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -77,7 +72,7 @@
 <p>Questions about these Terms: <a href="mailto:derekh@shipbay3pl.com">derekh@shipbay3pl.com</a>.</p>
 
 </main>
-<footer>&copy; 2026 shipbay. All rights reserved. &middot; <a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; <a href="careers.html">Careers</a> &middot; Hillsborough Township, NJ<script>
+<footer>&copy; 2026 shipbay. All rights reserved. &middot; <a href="privacy.html">Privacy</a> &middot; <a href="terms.html">Terms</a> &middot; <a href="#" role="button" data-cookie-settings>Cookie settings</a> &middot; <a href="careers.html">Careers</a> &middot; Hillsborough Township, NJ<script>
 (function(){ // footer social links: only the handles that exist in js/config.js are shown
   var S = (window.SHIPBAY_SOCIAL) || {};
   var I = {

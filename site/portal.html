@@ -1,13 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (GTM-TDTQSNT9) -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDTQSNT9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+<script src="js/consent.js" defer></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
@@ -21,8 +15,8 @@
 <style>
   :root{
     --bg:#FFFFFF; --bg-soft:#F6F7F9; --line:#E6E8EC;
-    --ink:#101C2B; --muted:#5A6473; --muted-2:#8A93A3;
-    --orange:#FF6B15; --orange-soft:#D14E00; --orange-tint:#FFF0E4; --orange-hover:#E85E0A;
+    --ink:#101C2B; --muted:#5A6473; --muted-2:#646E7E;
+    --orange:#FF6B15; --orange-soft:#BF4700; --orange-tint:#FFF0E4; --orange-hover:#E85E0A;
     --green:#1E9E6F;
   }
   *{margin:0;padding:0;box-sizing:border-box}
@@ -90,6 +84,8 @@
     .mock{display:none}
     .formside{padding:36px 24px}
   }
+  .legal a{text-decoration:underline}
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #BF4700 !important;outline-offset:2px}
 </style>
 </head>
 <body>

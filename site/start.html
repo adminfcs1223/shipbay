@@ -1,13 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (GTM-TDTQSNT9) -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDTQSNT9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+<script src="js/consent.js" defer></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Apply for an Account — ShipBay 3PL</title>
@@ -20,8 +14,8 @@
 <script src="js/config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
-  :root{--bg:#FFFFFF;--bg-soft:#F6F7F9;--line:#E6E8EC;--ink:#101C2B;--muted:#5A6473;--muted-2:#8A93A3;
-    --orange:#FF6B15;--orange-soft:#D14E00;--orange-tint:#FFF0E4;--orange-hover:#E85E0A;--green:#1E9E6F}
+  :root{--bg:#FFFFFF;--bg-soft:#F6F7F9;--line:#E6E8EC;--ink:#101C2B;--muted:#5A6473;--muted-2:#646E7E;
+    --orange:#FF6B15;--orange-soft:#BF4700;--orange-tint:#FFF0E4;--orange-hover:#E85E0A;--green:#1E9E6F}
   *{margin:0;padding:0;box-sizing:border-box}
   body{font-family:'Archivo',system-ui,sans-serif;color:var(--ink);background:var(--bg);line-height:1.55;-webkit-font-smoothing:antialiased}
   a{color:inherit;text-decoration:none}
@@ -152,6 +146,7 @@
     .rev dl{grid-template-columns:1fr;gap:2px}
     .rev dt{margin-top:8px}
   }
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #BF4700 !important;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -256,7 +251,9 @@ const STEPS = [
   { n:'Review', t:'Review and confirm', meta:'Review & submit', render: r6, valid: () => '' },
 ];
 
-function field(label, hint, inner){ return `<div class="qlabel">${label}</div>${hint?`<div class="qhint">${hint}</div>`:''}${inner}`; }
+function field(label, hint, inner){
+  const id = (/^\s*<(?:input|textarea|select)[^>]*\sid="([^"]+)"/.exec(inner) || [])[1];   // one control: a real label; chips and cards: plain text
+  return `${id ? `<label class="qlabel" for="${id}">${label}</label>` : `<div class="qlabel">${label}</div>`}${hint?`<div class="qhint">${hint}</div>`:''}${inner}`; }
 function chips(list, selArr, key){
   return `<div class="chips" data-chips="${key}">` + list.map(c =>
     `<button type="button" class="chip ${selArr.includes(c)?'sel':''}" data-v="${esc(c)}">${esc(c)}</button>`).join('') + `</div>`;
@@ -294,8 +291,8 @@ function chanCard(key, name, tag, tagcls, desc, body){
 }
 function r2(){
   const c = S.channels;
-  const vol = (k,label) => `<label>${label}</label><small>Enter 0 if pre-launch.</small>
-    <input class="txt small-in" data-cv="${k}" inputmode="numeric" value="${esc((c[k]&&c[k].vol)||'')}" placeholder="e.g. 2500">`;
+  const vol = (k,label) => `<label for="cv-${k}">${label}</label><small>Enter 0 if pre-launch.</small>
+    <input class="txt small-in" id="cv-${k}" data-cv="${k}" inputmode="numeric" value="${esc((c[k]&&c[k].vol)||'')}" placeholder="e.g. 2500">`;
   return `
   <div class="eyebrow">${STEPS[1].n}</div><h1>Where do you sell your products?<span class="dot">.</span></h1>
   <p class="lede">Select every channel you use or plan to launch soon — each expands for volume details.</p>
@@ -309,7 +306,7 @@ function r2(){
     ${chanCard('fbm','Fulfillment By Merchant (FBM)','3PL SHIPS TO CUSTOMER','ship','You sell on Amazon and your 3PL ships directly to the end customer.', vol('fbm','FBM orders per month'))}
     ${chanCard('b2b','Retail / Wholesale (B2B)','3PL SENDS BULK SHIPMENTS','bulk','You ship to retailers, distributors, or wholesale accounts.',
       vol('b2b','Small parcel shipments / mo') +
-      `<label>LTL shipments / mo</label><small>Less-than-truckload (palletized).</small><input class="txt small-in" data-cx="ltl" inputmode="numeric" value="${esc((c.b2b&&c.b2b.ltl)||'')}">
+      `<label for="cx-ltl">LTL shipments / mo</label><small>Less-than-truckload (palletized).</small><input class="txt small-in" id="cx-ltl" data-cx="ltl" inputmode="numeric" value="${esc((c.b2b&&c.b2b.ltl)||'')}">
        <label>Do you require EDI?</label><small>Common for Target, Walmart, Whole Foods, Costco.</small>
        <div class="yesno"><button type="button" class="yn ${(c.b2b&&c.b2b.edi)==='Yes'?'sel':''}" data-edi="Yes">Yes</button><button type="button" class="yn ${(c.b2b&&c.b2b.edi)==='No'?'sel':''}" data-edi="No">No</button></div>`)}
   </div>
@@ -352,7 +349,7 @@ function r4(){ return `
           `<div class="topt ${S.tempconds.includes(t)?'sel':''}" data-tc="${esc(t)}"><span class="box">✓</span>${esc(t)}</div>`).join('')}
       </div>
       <div class="qlabel">Temperature description</div>
-      <textarea class="txt" id="f-tempdesc" placeholder="e.g. Product must stay under 95°F — excessive heat causes it to degrade or melt.">${esc(S.tempdesc)}</textarea>
+      <textarea class="txt" id="f-tempdesc" aria-label="Describe the temperature your product needs" placeholder="e.g. Product must stay under 95°F — excessive heat causes it to degrade or melt.">${esc(S.tempdesc)}</textarea>
     </div>
   </div>
   ${field('Do you need lot / expiration tracking?','Common for supplements, food, and cosmetics.',
@@ -404,7 +401,7 @@ function r6(){
     <dl>${rows.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>`;
   return `
   <div class="eyebrow">Final check</div><h1>Review and confirm<span class="dot">.</span></h1>
-  <p class="lede">Look over your answers — any section can still be edited. Submit when everything looks right.</p>
+  <p class="lede">Look over your answers — any section can still be edited. Submit when everything looks right. By sending this you agree that we may email or call you about your request. See our <a href="privacy.html" style="text-decoration:underline">Privacy Policy</a>.</p>
   ${rev(1,'Who you are',0,[['Name',d(S.name)],['Email',d(S.email)],['Phone',d(S.phone)],['Business',d(S.biz)],['Website',d(S.site)],['Status',d(S.status)]])}
   ${rev(2,'Where and how you sell',1,[['Warehouse location',d(S.geo)],['Channels',esc(chanSummary())],['Platforms',d(S.platforms.join(', '))]])}
   ${rev(3,'What you ship',2,[['Categories',d(S.cats.join(', '))],['Specialty',d(S.specs.join(', '))],['Description',d(S.shipdesc)],['Active SKUs',d(S.skus)],['Weights',d(S.weights.join(', '))]])}
@@ -418,8 +415,8 @@ function doneScreen(){
   $('pctNum').textContent='100%';
   document.querySelectorAll('.seg i').forEach(el=>el.style.width='100%');
   $('main').innerHTML = `
-    <div class="done-badge"><i></i>REQUEST APPROVED</div>
-    <h1>You're on our floor's calendar now<span class="dot">.</span></h1>
+    <div class="done-badge"><i></i>REQUEST RECEIVED</div>
+    <h1>We have your request<span class="dot">.</span></h1>
     <p class="lede">Your match profile is with our team — here's exactly what happens next.</p>
     <div class="steps-done">
       <div class="sd on"><span class="ic">✓</span><span><small>STEP 1 · DONE</small><b>You told us about your brand</b></span></div>

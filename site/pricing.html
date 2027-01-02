@@ -1,13 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (GTM-TDTQSNT9) -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDTQSNT9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+<script src="js/consent.js" defer></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pricing — ShipBay 3PL</title>
@@ -18,8 +12,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-  :root{--bg:#FFFFFF;--bg-soft:#F8F7F5;--line:#E8E6E1;--ink:#101C2B;--muted:#5A6473;--muted-2:#8A93A3;
-    --orange:#FF6B15;--orange-soft:#D14E00;--orange-tint:#FFF0E4;--orange-hover:#E85E0A;--green:#1E9E6F}
+  :root{--bg:#FFFFFF;--bg-soft:#F8F7F5;--line:#E8E6E1;--ink:#101C2B;--muted:#5A6473;--muted-2:#646E7E;
+    --orange:#FF6B15;--orange-soft:#BF4700;--orange-tint:#FFF0E4;--orange-hover:#E85E0A;--green:#1E9E6F}
   *{margin:0;padding:0;box-sizing:border-box}
   html{scroll-behavior:smooth}
   body{font-family:'Archivo',system-ui,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -213,6 +207,7 @@
   .rc-form input,.rc-form select{width:100%;padding:14px 16px;border:1.5px solid var(--line);border-radius:11px;font-family:'Archivo',sans-serif;font-size:15px;color:var(--ink);background:#fff}
   .rc-form input:focus,.rc-form select:focus{outline:none;border-color:var(--orange)}
   @media(max-width:640px){.rc-row{grid-template-columns:1fr}}
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #BF4700 !important;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -298,12 +293,12 @@
     </div>
     <form id="rcForm" class="rc-form" onsubmit="return rcSubmit(event)">
       <div class="rc-row">
-        <input type="text" id="rc-name" placeholder="Full name" required>
-        <input type="email" id="rc-email" placeholder="Work email" required>
+        <input type="text" id="rc-name" aria-label="Full name" autocomplete="name" placeholder="Full name" required>
+        <input type="email" id="rc-email" aria-label="Work email" autocomplete="email" placeholder="Work email" required>
       </div>
       <div class="rc-row">
-        <input type="text" id="rc-brand" placeholder="Brand / company" required>
-        <select id="rc-vol" required>
+        <input type="text" id="rc-brand" aria-label="Brand / company" autocomplete="organization" placeholder="Brand / company" required>
+        <select id="rc-vol" aria-label="Monthly order volume" required>
           <option value="">Monthly order volume&hellip;</option>
           <option>Under 500</option>
           <option>500 &ndash; 1,000</option>
@@ -312,7 +307,7 @@
         </select>
       </div>
       <button class="btn btn-orange" type="submit" id="rcBtn" style="width:100%;justify-content:center">Email me the full rate card</button>
-      <p class="finenote" style="text-align:center;margin-top:12px">No spam &mdash; the rate card and one follow-up from your account manager.</p>
+      <p class="finenote" style="text-align:center;margin-top:12px">No spam &mdash; the rate card and one follow-up from your account manager. By sending this you agree that we may email or call you about your request. See our <a href="privacy.html" style="text-decoration:underline">Privacy Policy</a>.</p>
     </form>
     <div id="rcDone" style="display:none;text-align:center;background:#fff;border:1.5px solid var(--orange);border-radius:18px;padding:44px 30px">
       <h3 style="font-family:'Archivo',sans-serif;font-size:24px;margin-bottom:8px">On its way<span class="dot">.</span></h3>
@@ -372,8 +367,8 @@
     </div>
     <div class="foot-legal">
       <span class="foot-logo"><img src="assets/brand/01-horizontal.svg" alt="shipbay."></span>
-      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
-      <span class="foot-social" data-social aria-label="ShipBay on social media"></span>
+      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="#" role="button" data-cookie-settings>Cookie settings</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
+      <span class="foot-social" data-social role="group" aria-label="ShipBay on social media"></span>
 
 <script>
 (function(){ // footer social links: only the handles that exist in js/config.js are shown
