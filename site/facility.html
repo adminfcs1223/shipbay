@@ -1,13 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (GTM-TDTQSNT9) -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDTQSNT9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+<script src="js/consent.js" defer></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Our Facilities — ShipBay 3PL</title>
@@ -19,8 +13,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
   :root{
-    --ease:cubic-bezier(.2,.7,.2,1);--shadow-1:0 1px 2px rgba(15,27,42,.04),0 8px 24px -12px rgba(15,27,42,.18);--shadow-2:0 2px 4px rgba(15,27,42,.05),0 24px 48px -16px rgba(15,27,42,.28);--bg:#FFFFFF;--bg-soft:#F8F7F5;--line:#E8E6E1;--ink:#101C2B;--muted:#5A6473;--muted-2:#8A93A3;
-    --orange:#FF6B15;--orange-soft:#D14E00;--orange-tint:#FFF0E4;--orange-hover:#E85E0A;--green:#1E9E6F}
+    --ease:cubic-bezier(.2,.7,.2,1);--shadow-1:0 1px 2px rgba(15,27,42,.04),0 8px 24px -12px rgba(15,27,42,.18);--shadow-2:0 2px 4px rgba(15,27,42,.05),0 24px 48px -16px rgba(15,27,42,.28);--bg:#FFFFFF;--bg-soft:#F8F7F5;--line:#E8E6E1;--ink:#101C2B;--muted:#5A6473;--muted-2:#646E7E;
+    --orange:#FF6B15;--orange-soft:#BF4700;--orange-tint:#FFF0E4;--orange-hover:#E85E0A;--green:#1E9E6F}
   *{margin:0;padding:0;box-sizing:border-box}
   html{scroll-behavior:smooth}
   body{font-family:'Archivo',system-ui,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -210,6 +204,7 @@
   .svc b{font-family:'Archivo',sans-serif;font-size:15px;display:block;margin-bottom:5px}
   .svc small{font-size:12.5px;color:var(--muted)}
   @media(max-width:960px){.emb-grid{grid-template-columns:1fr}.why-grid2{grid-template-columns:1fr}.svc-grid{grid-template-columns:1fr 1fr}}
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #BF4700 !important;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -379,8 +374,8 @@
     </div>
     <div class="foot-legal">
       <span class="foot-logo"><img src="assets/brand/01-horizontal.svg" alt="shipbay."></span>
-      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
-      <span class="foot-social" data-social aria-label="ShipBay on social media"></span>
+      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="#" role="button" data-cookie-settings>Cookie settings</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
+      <span class="foot-social" data-social role="group" aria-label="ShipBay on social media"></span>
 
 <script>
 (function(){ // footer social links: only the handles that exist in js/config.js are shown

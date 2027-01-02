@@ -1,13 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (GTM-TDTQSNT9) -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDTQSNT9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+<script src="js/consent.js" defer></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ShipBay 3PL</title>
@@ -35,8 +29,8 @@
   /* ============ tokens ============ */
   :root{
     --bg:#FFFFFF; --bg-soft:#F7F6F3; --bg-deep:#0F1B2A; --line:#E8E6E1; --line-2:#D9D6CF;
-    --ink:#0F1B2A; --ink-2:#182536; --muted:#5A6473; --muted-2:#8A93A3;
-    --orange:#FF6B15; --orange-deep:#D14E00; --orange-hover:#E85E0A; --orange-tint:#FBE6D6; --orange-glow:rgba(255,107,21,.28);
+    --ink:#0F1B2A; --ink-2:#182536; --muted:#5A6473; --muted-2:#646E7E;
+    --orange:#FF6B15; --orange-deep:#BF4700; --orange-hover:#E85E0A; --orange-tint:#FBE6D6; --orange-glow:rgba(255,107,21,.28);
     --green:#1E9E6F;
     --font:'Archivo',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;
     --ease:cubic-bezier(.16,1,.3,1); --ease-io:cubic-bezier(.65,0,.35,1);
@@ -446,13 +440,6 @@
   .foot-social svg{width:18px;height:18px;fill:currentColor}
 
   /* ============ cookie ============ */
-  .cookiebox{position:fixed;left:18px;bottom:18px;z-index:220;max-width:380px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px 22px;box-shadow:var(--shadow-2);display:none}
-  .cookiebox.open{display:block;animation:rise .5s var(--ease)}
-  .cookiebox b{font-size:15px;display:block;margin-bottom:6px;letter-spacing:-.01em}
-  .cookiebox p{font-size:13px;color:var(--muted);line-height:1.55;margin-bottom:14px}
-  .cookiebox p a{color:var(--orange-deep);text-decoration:underline}
-  .cookiebox .row{display:flex;gap:9px}
-  .cookiebox button{flex:1;padding:10px;border-radius:9px;font-weight:700;font-size:13.5px;cursor:pointer}
   .ck-yes{border:none;background:var(--orange);color:#fff}
   .ck-no{border:1.5px solid var(--line);background:#fff;color:var(--muted)}
   @keyframes fade{from{opacity:0}to{opacity:1}}
@@ -496,6 +483,7 @@
     .line-mask>span{transform:none}
     .og-bar,.dm-bars i{transform:none!important}
   }
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #BF4700 !important;outline-offset:2px}
 </style>
 </head>
 <body>
@@ -619,12 +607,12 @@
         <form class="qmail" id="qMail" onsubmit="return qSend(event)">
           <b>Get this quote in your inbox</b>
           <div class="qm-grid">
-            <input type="text" id="q-name" placeholder="Full name" required>
-            <input type="text" id="q-brand" placeholder="Brand / company" required>
-            <input type="email" id="q-email" placeholder="Work email" required>
+            <input type="text" id="q-name" aria-label="Full name" autocomplete="name" placeholder="Full name" required>
+            <input type="text" id="q-brand" aria-label="Brand / company" autocomplete="organization" placeholder="Brand / company" required>
+            <input type="email" id="q-email" aria-label="Work email" autocomplete="email" placeholder="Work email" required>
           </div>
           <button type="submit" id="qBtn">Email me this quote</button>
-          <small>Your quote and one follow-up from the founder. No spam.</small>
+          <small>Your quote and one follow-up from the founder. No spam. By sending this you agree that we may email or call you about your request. See our <a href="privacy.html" style="text-decoration:underline">Privacy Policy</a>.</small>
         </form>
       </div>
     </div>
@@ -952,8 +940,8 @@
     </div>
     <div class="foot-legal">
       <span class="foot-logo"><img src="assets/brand/01-horizontal.svg" alt="shipbay."></span>
-      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
-      <span class="foot-social" data-social aria-label="ShipBay on social media"></span>
+      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="#" role="button" data-cookie-settings>Cookie settings</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
+      <span class="foot-social" data-social role="group" aria-label="ShipBay on social media"></span>
     </div>
   </div>
 <script>
@@ -1036,7 +1024,7 @@
     const el = e.target, to = parseFloat(el.dataset.count), dec = +(el.dataset.dec || 0), pre = el.dataset.prefix || '', suf = el.dataset.suffix || '';
     if (reduce || !(to > 0)) { el.textContent = pre + fmtNum(to, dec) + suf; return; }
     const t0 = performance.now(), dur = 1400;
-    const step = (t) => { const p = Math.min(1, (t - t0) / dur), k = 1 - Math.pow(1 - p, 4); el.textContent = pre + fmtNum(to * k, dec) + suf; if (p < 1) requestAnimationFrame(step); };
+    const step = (t) => { const p = Math.max(0, Math.min(1, (t - t0) / dur)), k = 1 - Math.pow(1 - p, 4); el.textContent = pre + fmtNum(to * k, dec) + suf; if (p < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   }), { threshold: .6 });
   document.querySelectorAll('[data-count]').forEach((el) => cio.observe(el));
@@ -1178,7 +1166,7 @@
     const el = $id('qoTotal'), from = lastTotal, to = qTotal; lastTotal = to;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(to - from) < 1) { el.innerHTML = fmt(to) + '<em>/mo</em>'; return; }
     const t0 = performance.now();
-    const step = (t) => { const p = Math.min(1, (t - t0) / 420), k = 1 - Math.pow(1 - p, 3); el.innerHTML = fmt(from + (to - from) * k) + '<em>/mo</em>'; if (p < 1) requestAnimationFrame(step); };
+    const step = (t) => { const p = Math.max(0, Math.min(1, (t - t0) / 420)), k = 1 - Math.pow(1 - p, 3); el.innerHTML = fmt(from + (to - from) * k) + '<em>/mo</em>'; if (p < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   }
   calc();
@@ -1219,19 +1207,7 @@
   document.getElementById('mq').innerHTML = [...cities, ...cities].map(c => `<span class="mq-item">${c}</span>`).join('');
 </script>
 
-<div class="cookiebox" id="cookiebox" role="dialog" aria-label="Cookies and storage">
-  <b>Cookies &amp; storage on shipbay</b>
-  <p>We use essential browser storage to run the site &mdash; like saving your Get&nbsp;started progress. No advertising trackers. Details in our <a href="privacy.html">Privacy Policy</a>.</p>
-  <div class="row">
-    <button class="ck-yes" onclick="ckChoose('accepted')">Got it</button>
-    <button class="ck-no" onclick="ckChoose('essentials')">Essentials only</button>
-  </div>
-</div>
-<script>
-  function ckChoose(v){ try{localStorage.setItem('shipbay-cookies',v);}catch(e){} document.getElementById('cookiebox').classList.remove('open'); }
-  (function(){ let seen=null; try{seen=localStorage.getItem('shipbay-cookies');}catch(e){}
-    if(!seen) setTimeout(()=>document.getElementById('cookiebox').classList.add('open'), 3800); })();
-</script>
+
 
 </body>
 </html>

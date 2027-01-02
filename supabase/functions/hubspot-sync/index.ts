@@ -7,7 +7,7 @@
 // NOTE: cold-outreach leads never go through here (rule 2026-09-28) — only website inbound.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET") || "2e90b9f6bb971ea18e658c43ea8ac57506b07660cf5e44d8"; // same value the leads trigger sends
+const WEBHOOK_SECRET = Deno.env.get("WEBHOOK_SECRET") ?? ""; // same value the leads trigger sends; unset = every call is refused
 const HS = "https://api.hubapi.com";
 // v7: deals go into the "ShipBay Sales" pipeline the portal syncs with (Contacted), not the default one.
 const SB_PIPELINE = "2672086748";

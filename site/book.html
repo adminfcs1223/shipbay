@@ -1,13 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (GTM-TDTQSNT9) -->
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDTQSNT9"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-</script>
+<script src="js/consent.js" defer></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Book a Call — ShipBay 3PL</title>
@@ -20,8 +14,8 @@
 <style>
   :root{
     --bg:#FFFFFF; --bg-soft:#F8F7F5; --line:#E8E6E1;
-    --ink:#101C2B; --muted:#5A6473; --muted-2:#8A93A3;
-    --orange:#FF6B15; --orange-soft:#D14E00; --orange-tint:#FAE3D0; --orange-hover:#E85E0A;
+    --ink:#101C2B; --muted:#5A6473; --muted-2:#646E7E;
+    --orange:#FF6B15; --orange-soft:#BF4700; --orange-tint:#FAE3D0; --orange-hover:#E85E0A;
     --green:#1E9E6F;
   }
   *{margin:0;padding:0;box-sizing:border-box}
@@ -150,6 +144,7 @@
   .exp b{display:block;font-family:'Archivo',sans-serif;font-size:14px;margin-bottom:4px}
   .exp small{font-size:12px;color:var(--muted-2)}
   @media(max-width:700px){.frow{grid-template-columns:1fr}.days{grid-template-columns:repeat(3,1fr)}.slots{grid-template-columns:repeat(2,1fr)}.expect{grid-template-columns:1fr}}
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #BF4700 !important;outline-offset:2px}
 </style>
 <script src="js/config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -248,6 +243,7 @@
           <button type="button" class="btn ghost" onclick="goStep(1)">← Back</button>
           <button class="btn btn-orange" type="submit">Confirm my consultation</button>
         </div>
+        <p style="font-size:12.5px;color:var(--muted);margin-top:12px">By sending this you agree that we may email or call you about your request. See our <a href="privacy.html" style="text-decoration:underline">Privacy Policy</a>.</p>
       </form>
     </div>
 
@@ -303,8 +299,8 @@
     </div>
     <div class="foot-legal">
       <span class="foot-logo"><img src="assets/brand/01-horizontal.svg" alt="shipbay."></span>
-      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
-      <span class="foot-social" data-social aria-label="ShipBay on social media"></span>
+      <span>&copy; 2026 ShipBay 3PL. All rights reserved. &middot; <a href="privacy.html" style="color:inherit;text-decoration:underline">Privacy</a> &middot; <a href="terms.html" style="color:inherit;text-decoration:underline">Terms</a> &middot; <a href="#" role="button" data-cookie-settings>Cookie settings</a> &middot; <a href="careers.html" style="color:inherit;text-decoration:underline">Careers</a></span>
+      <span class="foot-social" data-social role="group" aria-label="ShipBay on social media"></span>
     </div>
   </div>
 <script>
