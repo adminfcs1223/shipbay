@@ -1,0 +1,46 @@
+{
+  "voice": "am_michael",
+  "speed": 1.08,
+  "cover_at": 1.0,
+  "scenes": [
+    {
+      "say": "What happens after your customer hits buy?",
+      "head": "What happens after they hit <span class=or>buy?</span>",
+      "show": "order"
+    },
+    {
+      "say": "First, your stock is already here. Counted, and live on your dashboard.",
+      "head": "1. Your stock is here",
+      "show": "video",
+      "src": "facility-floor.mp4",
+      "start": 1
+    },
+    {
+      "say": "The order comes in, and we pick it and scan it.",
+      "head": "2. Picked and scanned",
+      "show": "photo",
+      "src": "facility-racking.jpg"
+    },
+    {
+      "say": "Then we pack it in your box. Your brand, not ours.",
+      "head": "3. Packed in <span class=or>your</span> box",
+      "show": "photo",
+      "src": "boxes/simple-good.jpg"
+    },
+    {
+      "say": "In by two p.m., out the same day. Monday through Saturday.",
+      "caption": "In by 2pm, out the same day. Monday through Saturday.",
+      "head": "4. In by <span class=or>2pm</span>, out the same day",
+      "show": "video",
+      "src": "facility-floor-2.mp4",
+      "start": 5
+    },
+    {
+      "say": "Ship Bay. Fulfillment in Hillsborough, New Jersey.",
+      "caption": "ShipBay. Fulfillment in Hillsborough, New Jersey.",
+      "head": "Your orders, handled",
+      "show": "end"
+    }
+  ],
+  "post": "What happens after your customer hits buy? 📦\n\nYour stock sits with us, counted and live on your dashboard. The order comes in, we pick it, scan it, and pack it in your box. In by 2pm ET, out the same day, Monday through Saturday.\n\nShipBay, Hillsborough NJ. Prices are on the site: shipbay3pl.com\n\n#3pl #fulfillment #ecommerce #shopify #dtcbrand #newjersey"
+}
