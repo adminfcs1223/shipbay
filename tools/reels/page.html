@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><style>
+@font-face{font-family:Archivo;src:url(data:font/woff2;base64,__FONT__);font-weight:100 900}
+*{box-sizing:border-box;margin:0}body{width:1080px;height:1920px;background:transparent;font-family:Archivo;color:#fff;overflow:hidden}
+.abs{position:absolute;left:0;width:1080px}
+#logo{top:150px;text-align:center;font-weight:800;font-size:58px;letter-spacing:-2px}#logo i,.or{color:#FF6B15;font-style:normal}
+#head{top:250px;height:280px;padding:0 70px;display:flex;align-items:center;justify-content:center;text-align:center;font-weight:800;font-size:88px;line-height:1.02;letter-spacing:-2px;word-spacing:6px}
+#media{top:560px;height:764px;overflow:hidden}
+#cap{top:1370px;padding:0 90px;text-align:center;font-weight:800;font-size:66px;line-height:1.2;letter-spacing:-1px}
+#cap span{opacity:.38}#cap span.on{opacity:1}#cap span.now{color:#FF6B15}
+#bar{top:1324px;height:8px;background:#FF6B15;transform-origin:left}
+.note{position:absolute;left:90px;right:90px;background:#fff;color:#0F1B2A;border-radius:40px;padding:38px 44px;display:flex;gap:32px;align-items:center;font-size:40px;line-height:1.25}
+.note b{display:block;font-size:48px}.sq{width:104px;height:104px;border-radius:26px;background:#FF6B15;flex:none;display:grid;place-items:center;font-size:60px;font-weight:900;color:#fff}
+.center{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 60px}
+.big{font-size:270px;font-weight:900;letter-spacing:-12px;line-height:1}.small{font-size:54px;font-weight:600;color:#C9D0DA;margin-top:22px}
+img{width:100%;height:100%;object-fit:cover}
+</style><div id="logo" class="abs">ship<i>bay</i></div><div id="head" class="abs"></div><div id="media" class="abs"></div><div id="bar" class="abs"></div><div id="cap" class="abs"></div>
+<script>
+const S=__SPEC__.scenes,$=i=>document.getElementById(i),ease=x=>1-Math.pow(1-Math.min(1,Math.max(0,x)),4),end=S[S.length-1].t1;
+let cur=-1;
+const html=s=>({order:'<div class="note" id="n" style="top:270px"><div class="sq">$</div><div><b>New order</b>Your store just made a sale</div></div>',
+ video:'',photo:`<img id="n" src="${s.img}">`,big:`<div class="center"><div class="big or" id="n">${s.big}</div><div class="small">${s.small||''}</div></div>`,
+ end:'<div class="center"><div class="big" id="n" style="font-size:210px">ship<span class="or">bay</span></div><div class="small">shipbay3pl.com</div></div>'})[s.show];
+function seek(t){
+ let i=S.findIndex(s=>t<s.t1);if(i<0)i=S.length-1;const s=S[i],u=t-s.t0;
+ if(i!==cur){cur=i;$('head').innerHTML=`<div>${s.head}</div>`;$('media').innerHTML=html(s)}
+ const e=i?ease(u/.4):1;$('head').style.transform=`translateY(${(1-e)*50}px)`;$('head').style.opacity=e;
+ const n=document.getElementById('n');
+ if(n)n.style.transform=s.show=='photo'?`scale(${1.02+u*.025})`:s.show=='order'?`translateY(${(1-ease(u/.5))*-260}px) scale(${1+.02*Math.sin(Math.min(u,3)*3)})`:`scale(${.8+.2*ease(u/.45)})`;
+ $('bar').style.transform=`scaleX(${t/end})`;
+ // captions: groups of up to 5 words, broken at sentence ends
+ const g=[[]];s.words.forEach((w,k)=>{g[g.length-1].push(w);if((g[g.length-1].length>=5||/[.?!]$/.test(w.w)||(/,$/.test(w.w)&&g[g.length-1].length>2))&&k<s.words.length-1)g.push([])});
+ const now=g.filter(x=>x[0].t<=t+.001).pop()||g[0],last=now.filter(w=>w.t<=t+.001).pop();
+ $('cap').innerHTML=now.map(w=>`<span class="${w.t<=t+.001?'on':''} ${w===last?'now':''}">${w.w}</span>`).join(' ');
+}
+</script>
